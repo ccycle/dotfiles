@@ -4,18 +4,6 @@ on:
   push:
     branches:
       - "**"
-    # Files that never need formatting checks. When adding a new formatter to
-    # flake.nix's treefmt config, verify whether its target file types fall under
-    # any of these exclusions — if not, no update is needed (they'll be checked
-    # automatically). Only add a new entry here when a new file type should be
-    # *excluded* from triggering the formatter gate.
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "issues/**"
-      - ".agents/skills/**"
-      - "modules/agents/skills/*/**"
-      - ".claude/**"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

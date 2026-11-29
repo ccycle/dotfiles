@@ -48,6 +48,33 @@ function check_no_override_input() {
   echo ""
 }
 
+function check_formatting() {
+  echo "=== 🎨 Checking formatting (same treefmt as the CI Formatter job) ==="
+  local formatter scratch
+  formatter="$(nix build "${REPO_ROOT}#formatter.${SYSTEM}" --no-link --print-out-paths)"
+  scratch="$(mktemp -d)"
+  git -C "${REPO_ROOT}" ls-files -z -co --exclude-standard |
+    while IFS= read -r -d '' f; do
+      if [ -e "${REPO_ROOT}/$f" ] || [ -L "${REPO_ROOT}/$f" ]; then printf '%s\0' "$f"; fi
+    done |
+    tar -C "${REPO_ROOT}" --null -T - -cf - | tar -C "${scratch}" -xf -
+  git -C "${scratch}" init -q
+  git -C "${scratch}" add -A
+  (cd "${scratch}" && "${formatter}/bin/treefmt" >/dev/null)
+  local changed
+  changed="$(git -C "${scratch}" diff --name-only)"
+  if [ -n "${changed}" ]; then
+    git -C "${scratch}" --no-pager diff
+    rm -rf "${scratch}"
+    echo "${changed}" | sed 's/^/❌ unformatted: /'
+    echo '❌ The CI Formatter job (.forgejo/workflows/lint.yaml) would fail. Run `nix fmt` and commit the result.' >&2
+    return 1
+  fi
+  rm -rf "${scratch}"
+  echo "✅ Formatting check passed."
+  echo ""
+}
+
 function check_recipients() {
   echo "=== 🔐 Checking sops recipient drift against age key ledger ==="
   "${REPO_ROOT}/.agents/skills/credentials-manager/scripts/check-recipients.sh"
@@ -210,6 +237,8 @@ check_md_links
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
+
+check_formatting
 
 # 2.6. Sops recipient check against the age key ledger
 check_recipients
