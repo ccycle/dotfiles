@@ -79,6 +79,12 @@ on every script, never an assumed `main`: repositories differ (`main`,
 `master`, ...), and a wrong guess would classify an unmerged branch as
 merged or the reverse. Callers in this repo pass `--base main` explicitly.
 
+## Syncing the Main Checkout
+
+[cleanup-worktree.sh](scripts/cleanup-worktree.sh) fast-forwards local main because it classifies against it, but it runs only when the user removes the worktree, which can be long after the merge.
+Home-manager links skills and configs into the main checkout, and comin deploys a merge on its own schedule, so a stale main checkout leaves those links dangling until something pulls it.
+The fast-forward that closes this gap therefore lives in the retro skill's [wait-for-merge.sh](../../../modules/agents/skills/retro/scripts/wait-for-merge.sh), which runs the moment the merge is detected; it is plain git and works in any repository, so it does not belong to this repo-scoped skill.
+
 ## Scope
 
 The skill is repo-scoped (`.agents/skills/`), not global: removal also tears

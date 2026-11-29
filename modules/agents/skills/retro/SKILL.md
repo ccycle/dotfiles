@@ -17,7 +17,8 @@ Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bas
 ~/.claude/skills/retro/scripts/wait-for-merge.sh <N>
 ```
 
-- Exit 0, merged: continue below.
+- Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
+- Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
 - Exit 1, closed without merging: tell the user and stop.
 - Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 

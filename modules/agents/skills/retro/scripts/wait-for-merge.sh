@@ -6,7 +6,8 @@ usage() {
 Usage: wait-for-merge.sh <pr-number> [--interval <seconds>]
 
 Poll pull request <pr-number> of the current repository's origin until it is
-no longer open. The host is taken from origin:
+no longer open. Once it is merged, fast-forward the checkout of its base
+branch with fast-forward-base.sh. The host is taken from origin:
 
   github.com        gh pr view (state)
   other https host  Forgejo/Gitea API /api/v1/repos/<owner>/<repo>/pulls/<n>
@@ -16,6 +17,7 @@ Exit status:
   1  closed without merging
   2  usage error, unsupported origin, or a failed status query
      (e.g. gh cannot read its token because rbw is locked)
+  3  merged, but the base branch checkout could not be fast-forwarded
 
 --interval defaults to 60 seconds.
 EOF
@@ -58,29 +60,26 @@ case "$origin" in
 https://github.com/* | https://*@github.com/* | git@github.com:*)
   command -v gh >/dev/null || die "gh not found in PATH"
   pr_state() {
-    case "$(gh pr view "$pr" --json state -q .state)" in
-    MERGED) echo merged ;;
-    CLOSED) echo closed ;;
-    OPEN) echo open ;;
-    *) return 1 ;;
-    esac
+    gh pr view "$pr" --json state,baseRefName -q '"\(.state | ascii_downcase) \(.baseRefName)"'
   }
   ;;
 https://*)
   host=${origin%/*/*}
   api="$host/api/v1/repos/${origin#"$host"/}/pulls/$pr"
   pr_state() {
-    curl -fsS "$api" | jq -er 'if .merged then "merged" else .state end'
+    curl -fsS "$api" | jq -er '"\(if .merged then "merged" else .state end) \(.base.ref)"'
   }
   ;;
 *) die "unsupported origin: $origin" ;;
 esac
 
 while :; do
-  state=$(pr_state) || die "could not read the state of PR #$pr"
+  pr_info=$(pr_state) || die "could not read the state of PR #$pr"
+  read -r state base <<<"$pr_info"
   case "$state" in
   merged)
-    printf 'PR #%s is merged.\n' "$pr"
+    printf 'PR #%s is merged into %s.\n' "$pr" "$base"
+    "$(dirname "$0")/fast-forward-base.sh" "$base" || exit 3
     exit 0
     ;;
   closed)
