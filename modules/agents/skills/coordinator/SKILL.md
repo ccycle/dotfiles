@@ -111,7 +111,7 @@ herdr agent prompt auth-module "fix the failing tests" --wait --timeout 600000
 
 ```bash
 # Tell agent to open a Forgejo PR for its own branch
-herdr agent prompt auth-module "/merge-and-cleanup" --wait --timeout 600000
+herdr agent prompt auth-module "/forgejo-create-pr" --wait --timeout 600000
 ```
 
 ## Workflow Patterns
@@ -130,7 +130,7 @@ Spawn multiple agents, wait for all, review, open PRs:
 # 5. Review results
 #    herdr: herdr agent read <name> --source recent-unwrapped --lines 50
 # 6. Open PRs for successful agents (one at a time, wait between each)
-#    herdr: herdr agent prompt <name> "/merge-and-cleanup" --wait --timeout 600000
+#    herdr: herdr agent prompt <name> "/forgejo-create-pr" --wait --timeout 600000
 # 7. Send follow-up if needed
 ```
 
@@ -141,7 +141,7 @@ Spawn multiple agents, wait for all, review, open PRs:
 2. **Spawn agents in background** so you stay in your own session.
 3. **Always confirm agents started** before waiting for completion.
 4. **Capture and review output** before opening a PR. Do not blindly open PRs.
-5. **Open one PR at a time** by sending `/merge-and-cleanup` to each agent
+5. **Open one PR at a time** by sending `/forgejo-create-pr` to each agent
    sequentially. Wait for each PR to be created before starting the next.
    Never merge the PRs yourself — leave review and merging to the user.
 6. **Use timeouts** to avoid waiting forever. Handle timeout exits gracefully.

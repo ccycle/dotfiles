@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Run a retrospective on the current herdr worktree session after its Forgejo PR is merged — find what went wrong or slow, let the user pick the improvements to do now, and dispatch each picked task to its own herdr worktree. Use for /retro (sent automatically by the retro-trigger launchd agent after a merge), "retrospective", "振り返り", or when merge-and-cleanup reports the PR as merged. Requires HERDR_ENV=1.
+description: Run a retrospective on the current herdr worktree session once its pull request (GitHub or Forgejo) is merged — wait for the merge in the background, find what went wrong or slow, let the user pick the improvements to do now, and dispatch each picked task to its own herdr worktree. Use for /retro, "retrospective", "振り返り", or right after opening the PR for this session's work. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 
@@ -8,16 +8,22 @@ allowed-tools: Bash, Read, Write, AskUserQuestion
 
 Run inside the herdr worktree whose task just finished, before it is removed: this conversation is the main evidence, and it dies with the worktree.
 
-## 1. Check the merge
+## 1. Wait for the merge
 
-The retro-trigger launchd agent ([scripts/retro-trigger.sh](scripts/retro-trigger.sh)) sends `/retro` to this session once the branch's PR is merged; it can also be run by hand.
+Take the PR number from this conversation (the PR this session opened); if there is none, ask the user.
+Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session:
 
-Run `~/.claude/skills/merge-and-cleanup/scripts/merge-and-cleanup.sh` once.
-Continue only if it reports the PR as merged; otherwise stop and tell the user the PR state.
+```bash
+~/.claude/skills/retro/scripts/wait-for-merge.sh <N>
+```
+
+- Exit 0, merged: continue below.
+- Exit 1, closed without merging: tell the user and stop.
+- Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
 ## 2. Collect findings
 
-This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR with its comments (`fj pr view <N>` and `fj pr view <N> comments`) and the names of failed CI runs on the branch.
+This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR comments and the failed CI runs (GitHub: `gh pr view <N> --comments` and `gh pr checks <N>`; Forgejo: `fj pr view <N> comments` and `<api>/actions/runs?status=failure` filtered to this branch or `#<N>`).
 Read a failed run's log only when the conversation does not explain the failure, and then only the tail of the failing step.
 
 List each place where work was lost:
@@ -27,6 +33,8 @@ List each place where work was lost:
 - a check failed after you reported done
 - time went into finding something the repo could have told you
 - a skill or script was wrong, missing, or unclear
+
+If nothing qualifies, say so in one line and stop here.
 
 Each finding states what happened, with evidence (the message, command, or CI run), and one concrete improvement.
 Skip findings whose fix would only be "be more careful": an improvement must change a file, a check, or a memory.
@@ -48,11 +56,11 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
 
 - Memory entries: write them now.
 - Everything else: one herdr worktree per picked task.
-  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to run `~/.claude/skills/merge-and-cleanup/scripts/merge-and-cleanup.sh` when done) and run:
+  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to open a PR when done and then use the retro skill) and run:
   ```bash
   ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base main --kind claude
   ```
   `--base main`, never the current branch: it is the merged branch, and main may have moved past it.
 
 Report the findings, what was picked, and the branches dispatched.
-Then remind the user that `merge-and-cleanup.sh --remove` deletes this worktree.
+Then tell the user this worktree can now be removed (`/cleanup-worktrees` where the repo has it); never remove it yourself.

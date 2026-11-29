@@ -43,10 +43,7 @@ Two layers work together:
      human decides _when_ to clean up; the script decides _whether_ it is
      safe. The agent makes neither decision, so it has no judgment to get
      wrong and no procedure to re-derive.
-   - The user-invoked `/merge-and-cleanup` skill calls the same script once
-     the PR is merged, and removes only on an explicit, user-confirmed
-     `--remove` re-run.
-     The script is the only code path that removes a worktree.
+   - The script is the only code path that removes a worktree.
 
 The all-branch scanning scripts (`cleanup-merged-worktrees.sh`,
 `detect-stale-worktrees.sh`) from the earlier hook-driven design are kept as
@@ -118,8 +115,8 @@ checks the home-manager live-config links, none of which exist elsewhere.
   another way. The script's exit code is the decision.
 - **Merge skill removing the worktree implicitly after merge.** Rejected:
   merging and deleting are different decisions.
-  `/merge-and-cleanup` classifies after the merge but deletes only when
-  re-run with `--remove` after the user confirms.
+  Deletion stays the user-typed `/cleanup-worktrees`, even after the retro
+  skill has seen the merge.
 - **Detecting merged branch via ORIG_HEAD in post-merge.** Rejected in
   favor of checking the current branch against `git merge-base
 --is-ancestor` main. The ORIG_HEAD approach is fragile for squash merges;

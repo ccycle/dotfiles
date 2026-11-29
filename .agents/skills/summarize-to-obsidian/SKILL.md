@@ -1,15 +1,14 @@
 ---
 name: summarize-to-obsidian
-description: Create a result page in the Obsidian vault's AgentDrafts/ summarizing what was implemented for a task, derived from the git diff, with a link back to the source task. Call after the Forgejo PR is opened (or merged) and before cleanup-worktrees, from inside the worktree of the task's branch.
+description: Create a result page in the Obsidian vault's AgentDrafts/ summarizing what was implemented for a task, derived from the git diff, with a link back to the source task. Use only when the user asks for it, from inside the worktree of the task's branch before it is removed; no development flow calls it.
 allowed-tools: Bash, Read, Write
 ---
 
 # Summarize to Obsidian
 
 Create a durable result page for a task whose implementation is complete.
-Called inside a herdr worktree after the Forgejo PR is opened and before
-`cleanup-worktrees` — the worktree still exists and is still on the feature
-branch.
+Run it only on the user's request, inside the herdr worktree while it still
+exists and is still on the feature branch.
 
 The source TODO note title is determined automatically from the worktree's
 branch slug via `dispatched.json`. No input is required.

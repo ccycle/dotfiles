@@ -72,14 +72,12 @@ handles that.
 
 ## Flags
 
-**`--pr`**: When passed, add an instruction to run the `merge-and-cleanup`
-script at the end to open a Forgejo PR for the branch.
-The skill itself is user-invoked only, so the worktree agent runs its script
-directly.
+**`--pr`**: When passed, add an instruction to open a PR at the end and then
+start the retro skill, which waits for the merge before looking back.
 
 ```
 ...
-Then run ~/.claude/skills/merge-and-cleanup/scripts/merge-and-cleanup.sh to open a Forgejo PR for the branch.
+Then open a PR for the branch (the forgejo-create-pr skill on Forgejo, `gh pr create` on GitHub), and use the retro skill (/retro).
 ```
 
 Only add this instruction if the user explicitly requested it in the task.
