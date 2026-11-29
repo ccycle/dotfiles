@@ -21,12 +21,10 @@ class ToggleHandler(http.server.BaseHTTPRequestHandler):
         self.send_body(200, "application/json", json.dumps({"enabled": enabled}).encode())
 
     def do_GET(self) -> None:
-        if self.path == "/":
-            self.send_body(200, "text/html; charset=utf-8", self.page)
-        elif self.path == "/enabled":
+        if self.path == "/enabled":
             self.send_state()
         else:
-            self.send_body(404, "text/plain", b"not found")
+            self.send_body(200, "text/html; charset=utf-8", self.page)
 
     def do_PUT(self) -> None:
         if self.path != "/enabled":
