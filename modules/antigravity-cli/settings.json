@@ -1,4 +1,5 @@
 {
+  "model": "Gemini 4 Hydrogen (High)",
   "permissions": {
     "allow": ["command(*)"],
     "ask": [
@@ -31,5 +32,6 @@
       "command(diskutil eraseVolume)",
       "command(gh auth token)"
     ]
-  }
+  },
+  "trustedWorkspaces": ["/Users/ccycle/repositories/github.com/ccycle/dotfiles"]
 }
