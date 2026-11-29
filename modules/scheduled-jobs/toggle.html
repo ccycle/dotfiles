@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scheduled Jobs</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f7f5;
+        --fg: #1d1d1b;
+        --muted: #6b6b66;
+        --on: #1f7a4d;
+        --off: #9a3b2e;
+        --card: #ffffff;
+        --border: #deded8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161614;
+          --fg: #ececea;
+          --muted: #a3a39d;
+          --on: #4fc08d;
+          --off: #e0786a;
+          --card: #20201e;
+          --border: #34342f;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          "Hiragino Sans",
+          sans-serif;
+      }
+      main {
+        max-width: 44rem;
+        margin: 3rem auto;
+        padding: 0 16px;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.25rem;
+      }
+      .lead {
+        color: var(--muted);
+        margin: 0 0 1.25rem;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 1rem 1.25rem;
+      }
+      li + li {
+        border-top: 1px solid var(--border);
+      }
+      .info {
+        flex: 1;
+        min-width: 0;
+      }
+      .name {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .state {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .state.on {
+        color: var(--on);
+      }
+      .state.off {
+        color: var(--off);
+      }
+      button {
+        font: inherit;
+        padding: 0.5rem 1rem;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #error {
+        color: var(--off);
+        margin-top: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>定期実行ジョブ</h1>
+      <p class="lead">無効にしたジョブは、次の実行時刻になっても何もせずに終了します。</p>
+      <ul id="jobs"></ul>
+      <div id="error" role="alert"></div>
+    </main>
+    <script>
+      const list = document.getElementById("jobs");
+      const errorEl = document.getElementById("error");
+      const weekdays = ["日", "月", "火", "水", "木", "金", "土", "日"];
+
+      function pad(n) {
+        return String(n ?? 0).padStart(2, "0");
+      }
+
+      function schedule(job) {
+        if (job.calendar) {
+          return job.calendar
+            .map((c) => {
+              const time =
+                c.Hour == null ? `毎時 ${pad(c.Minute)} 分` : `${pad(c.Hour)}:${pad(c.Minute)}`;
+              const day =
+                c.Weekday != null
+                  ? `毎週${weekdays[c.Weekday]}曜 `
+                  : c.Day != null
+                    ? `毎月 ${c.Day} 日 `
+                    : "毎日 ";
+              return day + time;
+            })
+            .join(" / ");
+        }
+        const s = job.interval;
+        if (s % 86400 === 0) return s === 86400 ? "1 日ごと" : `${s / 86400} 日ごと`;
+        if (s % 3600 === 0) return `${s / 3600} 時間ごと`;
+        if (s % 60 === 0) return `${s / 60} 分ごと`;
+        return `${s} 秒ごと`;
+      }
+
+      function render(jobs) {
+        list.replaceChildren(
+          ...jobs.map((job) => {
+            const li = document.createElement("li");
+            const info = document.createElement("div");
+            info.className = "info";
+            const name = document.createElement("div");
+            name.className = "name";
+            name.textContent = job.name;
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent = `${schedule(job)} · ${job.description}`;
+            info.append(name, meta);
+            const state = document.createElement("span");
+            state.className = `state ${job.enabled ? "on" : "off"}`;
+            state.textContent = job.enabled ? "有効" : "無効";
+            const button = document.createElement("button");
+            button.textContent = job.enabled ? "無効にする" : "有効にする";
+            button.addEventListener("click", () => {
+              list.querySelectorAll("button").forEach((b) => (b.disabled = true));
+              call(job.enabled ? "DELETE" : "PUT", `/api/jobs/${encodeURIComponent(job.name)}`);
+            });
+            li.append(info, state, button);
+            return li;
+          }),
+        );
+      }
+
+      async function call(method, path) {
+        errorEl.textContent = "";
+        try {
+          const res = await fetch(path, { method, credentials: "same-origin" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          render(await res.json());
+        } catch (e) {
+          errorEl.textContent = `更新に失敗しました: ${e.message}`;
+          list.querySelectorAll("button").forEach((b) => (b.disabled = false));
+        }
+      }
+
+      call("GET", "/api/jobs");
+    </script>
+  </body>
+</html>

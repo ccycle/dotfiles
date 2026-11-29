@@ -618,6 +618,8 @@ in
       };
     })
     (mkIf cfg.backupEnable {
+      services.scheduledJobs.jobs.forgejo-backup.description = "Forgejo のダンプを取る";
+
       environment.etc."newsyslog.d/forgejo-backup.conf".text = ''
         # logfilename                    [owner:group]  mode  count  size  when  flags
         /var/log/forgejo-backup.log                      644   7      10240 *     GZ
@@ -636,6 +638,7 @@ in
           ];
         };
         script = ''
+          ${config.services.scheduledJobs.jobs.forgejo-backup.guard}
           set -euo pipefail
 
           ${optionalString (cfg.mountPoint != "") (waitForMount cfg.mountPoint)}

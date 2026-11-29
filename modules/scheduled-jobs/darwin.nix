@@ -1,0 +1,192 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+with lib;
+
+let
+  cfg = config.services.scheduledJobs;
+  user = config.system.primaryUser;
+  flagDir = "/Users/${user}/.local/state/scheduled-jobs";
+  domain = "${config.networking.hostName}.internal";
+  siteUrl = "https://jobs.${domain}";
+  oauth2ProxyPort = 4185;
+  toggleHandlerPort = 4186;
+  secretsFile = "secrets-${config.networking.hostName}.yaml";
+
+  hmAgents = config.home-manager.users.${user}.launchd.agents or { };
+  launchdScheduleOf =
+    name:
+    if config.launchd.daemons ? ${name} then
+      config.launchd.daemons.${name}.serviceConfig
+    else if config.launchd.user.agents ? ${name} then
+      config.launchd.user.agents.${name}.serviceConfig
+    else if hmAgents ? ${name} then
+      hmAgents.${name}.config
+    else
+      { };
+  isScheduled = sc: (sc.StartCalendarInterval or null) != null || (sc.StartInterval or null) != null;
+
+  jobsJson = pkgs.writeText "scheduled-jobs.json" (
+    builtins.toJSON (
+      mapAttrsToList (
+        name: job:
+        let
+          sc = launchdScheduleOf name;
+        in
+        {
+          inherit name;
+          inherit (job) description;
+          calendar = sc.StartCalendarInterval or null;
+          interval = sc.StartInterval or null;
+        }
+      ) cfg.jobs
+    )
+  );
+in
+{
+  options.services.scheduledJobs = {
+    jobs = mkOption {
+      description = ''
+        Scheduled launchd jobs that can be paused from the page at https://jobs.<hostname>.internal.
+        The attribute name is the job's launchd name (launchd.daemons,
+        launchd.user.agents, or the primary user's home-manager
+        launchd.agents). The owning module puts `guard` at the top of the
+        job's script.
+      '';
+      default = { };
+      type = types.attrsOf (
+        types.submodule (
+          { name, ... }:
+          {
+            options = {
+              description = mkOption {
+                type = types.str;
+                description = "One line shown next to the toggle.";
+              };
+              disabledFlag = mkOption {
+                type = types.str;
+                readOnly = true;
+                default = "${flagDir}/${name}.disabled";
+                description = "File whose existence pauses the job.";
+              };
+              guard = mkOption {
+                type = types.str;
+                readOnly = true;
+                default = ''
+                  if [ -e ${escapeShellArg "${flagDir}/${name}.disabled"} ]; then
+                    echo "$(date -u +%FT%TZ) ${name}: paused (${flagDir}/${name}.disabled exists); skipping this run"
+                    exit 0
+                  fi
+                '';
+                description = "Shell snippet that exits 0 while the job is paused.";
+              };
+            };
+          }
+        )
+      );
+    };
+
+    web.enable = mkEnableOption "the Pocket ID-gated page at https://jobs.<hostname>.internal that lists services.scheduledJobs.jobs and pauses or resumes each one";
+  };
+
+  config = mkMerge [
+    {
+      assertions = mapAttrsToList (name: _: {
+        assertion = isScheduled (launchdScheduleOf name);
+        message = "services.scheduledJobs.jobs.${name}: no launchd.daemons, launchd.user.agents, or home-manager launchd.agents entry named ${name} with StartCalendarInterval or StartInterval.";
+      }) cfg.jobs;
+    }
+
+    (mkIf cfg.web.enable {
+      launchd.user.agents.scheduled-jobs-toggle = {
+        serviceConfig = {
+          KeepAlive = true;
+          RunAtLoad = true;
+          StandardOutPath = "/var/tmp/scheduled-jobs-toggle.log";
+          StandardErrorPath = "/var/tmp/scheduled-jobs-toggle.log";
+        };
+        script = ''
+          exec ${pkgs.python3}/bin/python3 -I ${./toggle.py} ${toString toggleHandlerPort} ${escapeShellArg flagDir} ${jobsJson} ${./toggle.html}
+        '';
+      };
+
+      environment.etc."caddy/sites/scheduled-jobs.caddy".text = ''
+        ${siteUrl} {
+          import internal_tls
+
+          handle /oauth2/* {
+            reverse_proxy 127.0.0.1:${toString oauth2ProxyPort} {
+              header_up X-Real-IP {remote_host}
+              header_up X-Forwarded-Uri {uri}
+            }
+          }
+
+          handle {
+            forward_auth 127.0.0.1:${toString oauth2ProxyPort} {
+              uri /oauth2/auth
+              header_up X-Real-IP {remote_host}
+              @error status 401
+              handle_response @error {
+                redir * /oauth2/sign_in?rd={scheme}://{host}{uri}
+              }
+            }
+
+            reverse_proxy 127.0.0.1:${toString toggleHandlerPort}
+          }
+        }
+      '';
+
+      services.pocket-id.oidcClients = [
+        {
+          name = "Scheduled Jobs";
+          clientId = "jobs";
+          isPublic = false;
+          pkceEnabled = false;
+          callbackURLs = [ "${siteUrl}/oauth2/callback" ];
+          logoutCallbackURLs = [ siteUrl ];
+          secretFile = "modules/scheduled-jobs/${secretsFile}";
+          secretKey = "jobs_oidc_client_secret";
+        }
+      ];
+
+      sops.secrets.jobs_oidc_client_secret.sopsFile = ./${secretsFile};
+      sops.secrets.jobs_oauth_cookie_secret.sopsFile = ./${secretsFile};
+
+      launchd.daemons.scheduled-jobs-oauth2-proxy = {
+        serviceConfig = {
+          KeepAlive = true;
+          RunAtLoad = true;
+          StandardOutPath = "/var/log/scheduled-jobs-oauth2-proxy.log";
+          StandardErrorPath = "/var/log/scheduled-jobs-oauth2-proxy.log";
+        };
+        script = ''
+          exec ${pkgs.oauth2-proxy}/bin/oauth2-proxy \
+            --provider=oidc \
+            --oidc-issuer-url=https://auth.${domain} \
+            --provider-ca-file=/var/lib/caddy/caddy/pki/authorities/${config.networking.hostName}/root.crt \
+            --client-id=jobs \
+            --client-secret-file=${config.sops.secrets.jobs_oidc_client_secret.path} \
+            --redirect-url=${siteUrl}/oauth2/callback \
+            --http-address=127.0.0.1:${toString oauth2ProxyPort} \
+            --upstream=static://202 \
+            --email-domain='*' \
+            --insecure-oidc-allow-unverified-email=true \
+            --set-xauthrequest=true \
+            --pass-authorization-header=true \
+            --reverse-proxy=true \
+            --trusted-proxy-ip=127.0.0.1/32 \
+            --cookie-secret-file=${config.sops.secrets.jobs_oauth_cookie_secret.path} \
+            --cookie-secure=true \
+            --cookie-csrf-per-request=false \
+            --skip-provider-button=true \
+            --provider-display-name="Pocket ID" \
+            --whitelist-domain=jobs.${domain}
+        '';
+      };
+    })
+  ];
+}

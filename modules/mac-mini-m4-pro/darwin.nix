@@ -101,6 +101,8 @@
     model = "ornith-1.5:35b-mlx";
   };
 
+  services.scheduledJobs.web.enable = true;
+
   # Enable macOS Remote Login (SSH on port 22)
   system.activationScripts.postActivation.text = ''
     if ! systemsetup -getremotelogin | grep -q "On"; then

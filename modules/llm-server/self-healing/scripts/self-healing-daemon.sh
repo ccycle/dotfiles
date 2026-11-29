@@ -31,6 +31,12 @@ log() {
   echo "$1" | jq -c '. + {component: "self-healing"}'
 }
 
+: "${SELF_HEALING_DISABLED_FLAG:?SELF_HEALING_DISABLED_FLAG is required (file whose existence pauses self-healing)}"
+if [ -e "$SELF_HEALING_DISABLED_FLAG" ]; then
+  log "$(jq -nc --arg ts "$(TS)" --arg flag "$SELF_HEALING_DISABLED_FLAG" '{level: "info", ts: $ts, msg: "paused from the scheduled-jobs page", flag: $flag}')"
+  exit 0
+fi
+
 is_in_scope_project() {
   local project="$1"
   for p in $TARGET_PROJECTS; do

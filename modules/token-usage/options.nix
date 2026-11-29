@@ -31,6 +31,8 @@ in
       }
     ];
 
+    services.scheduledJobs.jobs.token-usage.description = "Claude Code / opencode のトークン使用量とコストを集計する";
+
     launchd.user.agents.token-usage = {
       serviceConfig = {
         RunAtLoad = true;
@@ -39,6 +41,7 @@ in
         StandardErrorPath = "/var/tmp/token-usage.log";
       };
       script = ''
+        ${config.services.scheduledJobs.jobs.token-usage.guard}
         set -euo pipefail
         ${pkgs.python3}/bin/python3 ${aggregateScript} \
           --prices ${pricesFile} \

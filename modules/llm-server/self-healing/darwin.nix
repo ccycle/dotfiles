@@ -42,6 +42,7 @@ let
     export FIX_BASE_BRANCH="${cfg.fixBaseBranch}"
     export FIX_ALLOW_LIST="${concatStringsSep " " cfg.fixAllowList}"
     export FIX_MODEL="${cfg.fixModel}"
+    export SELF_HEALING_DISABLED_FLAG=${escapeShellArg config.services.scheduledJobs.jobs.self-healing.disabledFlag}
   '';
 in
 {
@@ -85,6 +86,9 @@ in
     # see design.md. docker-compose itself works fine per-user under
     # OrbStack, unlike Docker Desktop on Linux, so nothing else needed root
     # either.
+    services.scheduledJobs.jobs.self-healing.description =
+      "発火中のアラートを調べて修正を提案する (Alertmanager webhook 経由の実行も止まる)";
+
     launchd.user.agents.self-healing = {
       serviceConfig = {
         RunAtLoad = true;

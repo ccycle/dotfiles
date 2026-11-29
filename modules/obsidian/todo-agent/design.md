@@ -19,15 +19,13 @@ It is the scheduled, unattended counterpart of the interactive [obsidian-to-herd
 - Draft calls go to the Ollama HTTP API with no tools, so the model can produce text but cannot touch files. The script decides where that text is written.
 - Supervision is two-stage. The draft is cheap to skim in Obsidian. The worktree is there for anything worth discussing. Discarding either one is the user's call, and re-eligibility follows the same rule as the interactive skill (remove the worktree).
 - The per-run cap plus the Todo → In progress move bound the cost. A card is processed at most once, so a daily schedule never re-spends tokens on the same card.
-- The user pauses and resumes the job from a web page, without a darwin-rebuild. The page flips a flag file, and the job checks it first and exits before it opens Obsidian. The launchd agent stays loaded either way, so `enable` still means "installed on this host" and the flag means "runs today".
-- The page has its own vhost with its own oauth2-proxy and Pocket ID client, the same gate as [static-reports](../../static-reports/design.md). Requests go to a stdlib-only loopback handler. `PUT /enabled` and `DELETE /enabled` change the state. A cross-site page can send neither without a CORS preflight, and the handler never answers one, so no CSRF token is needed.
+- The job can be paused from the [scheduled-jobs](../../scheduled-jobs/design.md) page. The pause check runs before Obsidian is opened.
 
 ## Rejected Alternatives
 
 - **Also scanning `#TODO` notes**: those are almost all physical/household tasks that cannot be worked on from a repo. The user scoped the agent to the dotfiles board.
 - **Claude, or the interactive skill's opencode free-tier default, for workers**: both send private vault content off the machine. Local-only was chosen over draft quality. The worker is still opencode, the user's main agent, but pointed at the local Ollama provider.
 - **pi as the worker**: it was the first worker, but the user now works mainly in opencode, so attaching to a pi session meant switching tools.
-- **A path under the reports vhost for the toggle page**: it needs no new OIDC client, but static-reports would then host another module's control endpoint.
 - **opencode `--prompt` instead of `herdr agent prompt`**: herdr refuses multi-line agent arguments, and with an initial prompt `herdr agent start` never sees the idle startup state and fails with a timeout.
 - **Appending results to the source note**: the source idea asked for in-note appends, but that conflicts with the obsidian-manager trust boundary (never edit existing notes). A linked draft in `AgentDrafts/` gives the same low-cognitive-load surface.
 - **Fuzzy slug dedupe by LLM judgment**: the interactive skill uses it. Here only an exact branch match is checked, to keep the unattended path deterministic.

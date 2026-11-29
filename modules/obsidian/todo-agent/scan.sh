@@ -14,15 +14,9 @@ set -euo pipefail
 : "${REPO_DIR:?REPO_DIR is required (dotfiles checkout used for git/herdr)}"
 : "${LLM_URL:?LLM_URL is required (Ollama base URL)}"
 : "${MODEL:?MODEL is required (Ollama model id)}"
-: "${DISABLED_FLAG:?DISABLED_FLAG is required (file whose existence pauses the job)}"
 DRY_RUN="${DRY_RUN:-0}"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
-
-if [ -e "$DISABLED_FLAG" ]; then
-  log "disabled from the web toggle ($DISABLED_FLAG); nothing dispatched"
-  exit 0
-fi
 
 MAX_PER_RUN=3
 vault="$HOME/Obsidian/zettelkasten"
