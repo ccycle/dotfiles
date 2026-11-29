@@ -2,7 +2,7 @@
 name: herdr-worktree
 description: Launch one or more tasks in new git worktrees using herdr, each handed to a fresh agent of a selectable kind (`--kind`) and model (`--model`).
 disable-model-invocation: true
-allowed-tools: Bash, Write
+allowed-tools: Bash, Write, AskUserQuestion
 ---
 
 Launch one or more tasks in new git worktrees.
@@ -91,6 +91,10 @@ Omitted → `claude`. Applies to every task in the invocation.
 check `<kind> --help` and use its equivalent). Omitted → pass nothing and let
 the agent CLI use its own default. Never invent a model ID.
 
+**`--base <ref>`**: Ref that the new worktrees branch from, passed to `dispatch.sh
+--base`. Applies to every task in the invocation. Omitted → resolve it as in
+"Choosing the base" below.
+
 Strip these flags from `$ARGUMENTS` before treating the rest as tasks.
 
 ## Workflow
@@ -98,8 +102,23 @@ Strip these flags from `$ARGUMENTS` before treating the rest as tasks.
 Write ALL temp files first, THEN spawn all worktree agents.
 
 **IMPORTANT:** Run spawn commands from the CURRENT directory. Do NOT `cd` to the
-main repo or any other directory. The new worktree branches from whatever branch
-is checked out in the current directory.
+main repo or any other directory.
+
+### Choosing the base
+
+1. `--base` given → use it.
+2. Otherwise compare the current branch with the default branch:
+
+   ```bash
+   git branch --show-current
+   git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'
+   ```
+
+   - Same → use the current branch.
+   - Different (a feature branch) → do not guess. Ask with AskUserQuestion
+     (see the ask-me-to-do skill): base on the default branch (first option,
+     for tasks unrelated to the feature branch), or on the current branch
+     (for follow-ups that need its unmerged commits). Use the answer as the base.
 
 Step 1 - Write all prompt files (in parallel):
 
@@ -126,8 +145,10 @@ For each task, after writing the prompt file, run from the current directory:
 
 ```bash
 ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <worktree-name> --prompt-file "$tmpfile" \
-  --base "$(git branch --show-current)" --kind <kind> [--model <id>]
+  --base <base> --kind <kind> [--model <id>]
 ```
+
+`<base>` is the ref chosen in "Choosing the base".
 
 `<kind>` is the `--kind` flag's value, or `claude` when it was omitted.
 Pass `--model` only when the user gave one.
