@@ -34,6 +34,7 @@ List each place where work was lost:
 - a check failed after you reported done
 - time went into finding something the repo could have told you
 - a skill or script was wrong, missing, or unclear
+- work waited on a human approval: a permission prompt, a confirmation question, or a handoff (sudo, `rbw unlock`, a pre-typed Herdr tab)
 
 If nothing qualifies, say so in one line and stop here.
 
@@ -45,6 +46,8 @@ Skip findings whose fix would only be "be more careful": an improvement must cha
 - A mistake an agent could repeat: a check that makes it impossible (in a repo that has a `correct` skill, a task for it).
 - A user preference or a fact about the environment that no file records: a memory entry.
 - A broken or unclear skill, script, or doc: a fix to that file.
+- A human approval that blocked progress: the narrowest change that removes it next time, such as an allowlist entry in the Claude Code settings, an approving hook, a script that runs without the prompt (`sudo -n` on a sudoers-allowed command), or a rule moving the action to "Proceed, then explain".
+  Keep the approval when the action is irreversible, security-sensitive, or outward-facing; then say why in the finding instead of proposing a fix.
 - Anything larger: a task with its own branch.
 
 ## 4. Ask
