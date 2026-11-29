@@ -22,20 +22,13 @@ in
 
     model = mkOption {
       type = types.str;
-      description = "Ollama model id used for slugs, drafts, and the opencode worker.";
+      description = "Claude model (claude --model) used for slugs, drafts, and the Claude Code worker. Vault note contents are sent to Anthropic.";
     };
   };
 
   config = mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = config.services.llm-server.enable;
-        message = "services.obsidianTodoAgent requires services.llm-server.enable = true — vault content must only go to the local LLM.";
-      }
-    ];
-
     # User agent: it needs this user's herdr socket, GUI session (to start
-    # Obsidian for LiveSync), and opencode config.
+    # Obsidian for LiveSync), and Claude Code login.
     launchd.user.agents.obsidian-todo-agent = {
       serviceConfig = {
         StartCalendarInterval = [
@@ -51,7 +44,6 @@ in
         ${config.services.scheduledJobs.jobs.obsidian-todo-agent.guard}
         export PATH="/etc/profiles/per-user/${config.system.primaryUser}/bin:${pkgs.jq}/bin:${pkgs.curl}/bin:${pkgs.gawk}/bin:${pkgs.git}/bin:$PATH"
         export REPO_DIR=${escapeShellArg cfg.repoDir}
-        export LLM_URL="http://127.0.0.1:${toString config.services.llm-server.port}"
         export MODEL=${escapeShellArg cfg.model}
         exec ${pkgs.bash}/bin/bash ${./scan.sh}
       '';

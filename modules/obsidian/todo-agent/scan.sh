@@ -3,17 +3,14 @@
 # Picks up to MAX_PER_RUN Todo cards from the `Kanban (dotfiles)` board and,
 # for each one, writes a first-pass plan into AgentDrafts/ and opens a
 # plan-only herdr worktree whose worker starts grilling the user.
-# Everything LLM-side goes to the local Ollama server — vault content never
-# leaves this machine.
 #
-# Env (set by darwin.nix): REPO_DIR, LLM_URL, MODEL.
+# Env (set by darwin.nix): REPO_DIR, MODEL.
 # DRY_RUN=1 prints what would be dispatched (including the generated drafts)
 # without syncing, creating worktrees, or writing to the vault/state file.
 set -euo pipefail
 
 : "${REPO_DIR:?REPO_DIR is required (dotfiles checkout used for git/herdr)}"
-: "${LLM_URL:?LLM_URL is required (Ollama base URL)}"
-: "${MODEL:?MODEL is required (Ollama model id)}"
+: "${MODEL:?MODEL is required (Claude model for slugs, drafts, and the worker)}"
 DRY_RUN="${DRY_RUN:-0}"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
@@ -25,13 +22,13 @@ drafts="$vault/AgentDrafts"
 state_file="$HOME/.local/state/obsidian-todo-dispatch/dispatched.json"
 skills="$REPO_DIR/.agents/skills"
 
-# One Ollama chat turn; $2 is an optional JSON schema for structured output.
 ask_llm() {
-  local body
-  body=$(jq -nc --arg m "$MODEL" --arg p "$1" --argjson f "${2:-null}" \
-    '{model: $m, stream: false, think: false, messages: [{role: "user", content: $p}]}
-     + (if $f == null then {} else {format: $f} end)')
-  curl -fsS -m 900 "$LLM_URL/api/chat" -d "$body" | jq -r '.message.content'
+  local args=(-p --model "$MODEL" --tools "" --no-session-persistence --output-format json
+    --system-prompt "You write documents. You have no tools and cannot read files or run commands; reply with the requested text only."
+    --disable-slash-commands --strict-mcp-config --setting-sources "")
+  if [ -n "${2:-}" ]; then args+=(--json-schema "$2"); fi
+  claude "${args[@]}" "$1" </dev/null |
+    jq -r 'if .is_error then error(.result) elif .structured_output then (.structured_output | tojson) else .result end'
 }
 
 test -f "$board" || {
@@ -114,8 +111,8 @@ $content")
 
   pane=$(herdr worktree create --cwd "$REPO_DIR" --branch "$slug" --base main \
     --label "$title" --no-focus --json | jq -r '.result.root_pane.pane_id')
-  if ! herdr agent start "$slug" --kind opencode --pane "$pane" -- --model "ollama/$MODEL"; then
-    log "skip '$title': opencode failed to start in pane $pane"
+  if ! herdr agent start "$slug" --kind claude --pane "$pane" -- --model "$MODEL" --permission-mode plan; then
+    log "skip '$title': claude failed to start in pane $pane"
     continue
   fi
   prompt="実装方針だけを検討すること。コードは変更しない。
@@ -143,7 +140,7 @@ ${content}"
   fi
 
   tmp=$(mktemp)
-  jq --arg slug "$slug" --arg title "$title" --arg backend "opencode/ollama/$MODEL" \
+  jq --arg slug "$slug" --arg title "$title" --arg backend "claude/$MODEL" \
     --arg ts "$(date -u +%FT%TZ)" \
     '. + {($slug): {title: $title, branch: $slug, backend: $backend, dispatched_at: $ts}}' \
     "$state_file" >"$tmp" && mv "$tmp" "$state_file"

@@ -93,12 +93,12 @@
   # human to make explicitly, not a side effect of enabling detection.
   services.selfHealing.enable = true;
 
-  # Daily Kanban (dotfiles) Todo -> AgentDrafts/ + plan-only worktrees, on
-  # the local LLM only (see modules/obsidian/todo-agent/design.md).
+  # Daily Kanban (dotfiles) Todo -> AgentDrafts/ + plan-only worktrees
+  # (see modules/obsidian/todo-agent/design.md).
   services.obsidianTodoAgent = {
     enable = true;
     repoDir = "/Users/ccycle/repositories/github.com/ccycle/dotfiles";
-    model = "ornith-1.5:35b-mlx";
+    model = "sonnet";
   };
 
   services.scheduledJobs.web.enable = true;
