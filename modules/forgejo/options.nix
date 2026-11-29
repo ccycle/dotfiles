@@ -421,6 +421,13 @@ in
                   && echo "Created push mirror for ${m.owner}/${m.repo}." \
                   || echo "Failed to create push mirror for ${m.owner}/${m.repo}."
               fi
+
+              repo_config="${cfg.dataDir}/git/repositories/${toLower m.owner}/${toLower m.repo}.git/config"
+              [ -f "$repo_config" ] || { echo "Missing $repo_config for ${m.owner}/${m.repo}." >&2; exit 1; }
+              for mirror_fetch_key in $(${pkgs.git}/bin/git config --file "$repo_config" --name-only --get-regexp '^remote\.remote_mirror_.*\.fetch$' || true); do
+                ${pkgs.git}/bin/git config --file "$repo_config" --unset-all "$mirror_fetch_key"
+                echo "Removed $mirror_fetch_key from ${m.owner}/${m.repo} so mirror pushes stop writing branches back."
+              done
             fi
           '') cfg.pushMirrors}
         '';

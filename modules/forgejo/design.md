@@ -109,8 +109,8 @@ never reports.
 **Push mirrors are set up via the Forgejo web UI, not the API.**
 The `forgejo-mirror-bootstrap` daemon's role is limited to ensuring
 mirrors configured in `services.forgejo.pushMirrors` exist on boot —
-it skips repos that already have one, so GUI-created mirrors are
-left untouched.
+it skips creating one for repos that already have one, and only removes
+the mirror remote's fetch refspec from GUI-created mirrors (see below).
 
 ### Initial Setup
 
@@ -129,6 +129,17 @@ left untouched.
 3. Add a new push mirror with the new PAT (same steps as initial setup).
 
 No rebuild or restart required — the change takes effect immediately.
+Re-adding the mirror brings back the fetch refspec described below, so kickstart `forgejo-mirror-bootstrap` afterwards.
+
+### Why the bootstrap removes the mirror's fetch refspec
+
+Forgejo 16 writes the push-mirror remote into the bare repo with `fetch = +refs/*:refs/*` next to `mirror = true`.
+With that refspec, git treats every local branch as the remote's tracking ref, so when a `sync_on_commit` mirror push finishes it writes the branch values it pushed back into `refs/heads/*`.
+A branch pushed while that mirror push is still running is silently reverted: the client's push and Forgejo's pre- and post-receive hooks all succeed, and one second later the server reflog shows `update by push` restoring the old head.
+This was measured on 2026-11-30, when rebased force pushes to `ci-attic-push-dedupe` and `live-home-gen-regression` were undone and CI ran on the old heads.
+A local reproduction (two bare repos, a 3-second `pre-receive` on the mirror target, a branch update during `git push --mirror`) reverts the branch with the refspec and keeps it without.
+`git push --mirror` does not need a fetch refspec, so the bootstrap deletes it on every run.
+Turning off `sync_on_commit` was rejected because it only shrinks the window to the 8h interval sync and delays GitHub by up to 8h.
 
 ### Verification
 
