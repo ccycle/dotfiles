@@ -57,7 +57,9 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
 
 - Memory entries: write them now.
 - Everything else: one herdr worktree per picked task.
-  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to open a PR when done and then use the retro skill) and run:
+  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to open a PR when done and then use the retro skill).
+  Before writing a claim about what a file or command does, read the file at the cited lines or run the command in this session, and quote what you saw (`path:line` plus the line, or the command plus its output); the conversation's memory of the code is not evidence.
+  Then run:
   ```bash
   ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base main --kind claude
   ```
