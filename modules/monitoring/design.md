@@ -173,6 +173,11 @@ for agent-driven investigation.
   Federated series keep the peer's `job` and `instance` and gain a `peer` label, so `CominDeploymentFailed`, `CominBehindMain`, `EndpointDown`, and `ScrapeTargetDown` (on the federate job itself) each fire once per host, told apart by `peer`, with no second copy of the rules.
   Only absence needs its own rule: `PeerCominMissing` fires while the federate scrape succeeds but returns no comin series, which is what the 2026-11-21 generation looked like from outside.
   The peer's `up` is not federated: its `job` names (`immich-api`, ...) would reach the self-healing daemon, which maps jobs to local compose projects and could restart a healthy local stack for a remote failure.
+- **TLS failures get their own alert, inferred from the probes, because the blackbox exporter exports no failure reason.**
+  On 2026-11-29 Caddy started without the new ntfy site and answered `ntfy.*` with `tls: internal error`; `EndpointDown` fired after 5 minutes, but its text did not say that Caddy was the layer to fix.
+  A handshake failure, an untrusted certificate, and a refused connection all leave `probe_http_status_code` at 0 with no reason metric (measured on 2026-11-29), so `EndpointTLSFailed` counts a probe as a TLS failure when it got no HTTP response while another probed site answered, which shows that Caddy itself is listening.
+  The reason itself is only in the exporter's log line, so the Endpoints dashboard reads it from Loki instead of adding a second probe module per endpoint.
+  `probe_success` stays 1 until a certificate actually expires, so `EndpointCertExpiringSoon` watches `probe_ssl_earliest_cert_expiry`; a value under 30 days means Caddy has failed to renew for a month.
 
 - **Every alert reaches a human through one self-hosted ntfy on `mac-mini-m4-pro`, and still wakes self-healing.**
   The earlier "no alert notifications" non-goal assumed someone would look at Grafana; on 2026-11-29 `mac-mini-m4` had ten alerts firing for seven to seventeen days that nobody saw.
@@ -181,6 +186,9 @@ for agent-driven investigation.
   The Alertmanager container does not trust the host's Caddy CA (curl exit 60 without it on 2026-11-29), so the ntfy host's public root certificate is committed under `ca/` and mounted in; `services.monitoring.notify.ntfyHost` picks both the URL and that certificate.
   ntfy forwards a poll request with each message ID to ntfy.sh (`--upstream-base-url`), because without it iPhone delivery can lag by hours; the alert text itself stays on the tailnet.
   `ntfyHost` has no default, so a host cannot enable monitoring without deciding where its alerts go.
+  Limitation: an alert about ntfy, or about Caddy on the ntfy host, cannot reach a human.
+  On 2026-11-29 `EndpointDown` for `ntfy.*` fired at 10:41, and Alertmanager's posts to ntfy failed with the same `tls: internal error` until Caddy was restarted at 10:44; the phone app fetches messages through that same Caddy site, so posting to ntfy on its loopback port would not have helped either.
+  No second channel exists that stays on the tailnet: posting the alert to ntfy.sh or email would send its text off the tailnet. Until one is chosen, Grafana's Endpoints dashboard and the firing alerts in Prometheus are the only places this failure shows.
 
 ## Rejected Alternatives
 

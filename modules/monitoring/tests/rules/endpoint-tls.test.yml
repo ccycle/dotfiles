@@ -1,0 +1,97 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: ntfy site missing from Caddy after the 2026-11-29 deploy while other sites answer
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="endpoint-probe",instance="https://ntfy.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://ntfy.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+      - series: 'probe_success{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "1x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "200x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EndpointTLSFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: EndpointTLSFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: endpoint-probe
+              instance: https://ntfy.mac-mini-m4-pro.internal
+            exp_annotations:
+              summary: "https://ntfy.mac-mini-m4-pro.internal gets no HTTP response while Caddy serves other sites: TLS handshake or certificate failure, or Caddy has not loaded its site (error on the Endpoints dashboard)"
+
+  - name: Caddy down on every hostname is EndpointDown only, not a TLS failure
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="endpoint-probe",instance="https://ntfy.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://ntfy.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+      - series: 'probe_success{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EndpointTLSFailed
+        exp_alerts: []
+
+  - name: a peer endpoint failing while only this host's Caddy answers is not a TLS failure
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="endpoint-probe",instance="https://immich.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "0x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://immich.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "0x20"
+      - series: 'probe_success{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "1x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "200x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EndpointTLSFailed
+        exp_alerts: []
+
+  - name: a backend answering 502 behind a working certificate is not a TLS failure
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="endpoint-probe",instance="https://immich.mac-mini-m4.internal"}'
+        values: "0x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://immich.mac-mini-m4.internal"}'
+        values: "502x20"
+      - series: 'probe_success{job="endpoint-probe",instance="https://grafana.mac-mini-m4.internal"}'
+        values: "1x20"
+      - series: 'probe_http_status_code{job="endpoint-probe",instance="https://grafana.mac-mini-m4.internal"}'
+        values: "200x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EndpointTLSFailed
+        exp_alerts: []
+
+  - name: a certificate Caddy stopped renewing
+    interval: 1d
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="endpoint-probe",instance="https://ca.mac-mini-m4-pro.internal"}'
+        values: "3456000x40"
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: EndpointCertExpiringSoon
+        exp_alerts: []
+      - eval_time: 11d
+        alertname: EndpointCertExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: endpoint-probe
+              instance: https://ca.mac-mini-m4-pro.internal
+            exp_annotations:
+              summary: "https://ca.mac-mini-m4-pro.internal serves a certificate that expires in 29d 0h 0m 0s; Caddy renews a third of the way before expiry, so renewal is failing"

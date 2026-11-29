@@ -1,0 +1,88 @@
+{
+  "title": "Endpoints",
+  "uid": "endpoints",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": 1,
+      "type": "state-timeline",
+      "title": "Probe status by endpoint",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "down", "color": "red" },
+                "1": { "text": "up", "color": "green" }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": { "showValue": "never" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "probe_success{job=\"endpoint-probe\"}",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "Days until certificate expiry",
+      "description": "Earliest expiry in the served chain. Caddy renews its internal certificates a third of the way before expiry; EndpointCertExpiringSoon fires below 30 days. An endpoint missing here completed no TLS handshake.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 30 },
+              { "color": "green", "value": 60 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "orientation": "horizontal", "displayMode": "basic" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(probe_ssl_earliest_cert_expiry{job=\"endpoint-probe\"} - time()) / 86400",
+          "legendFormat": "{{instance}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Probe failure reason",
+      "description": "The blackbox exporter exports no failure-reason metric; its log line carries the error, such as 'remote error: tls: internal error' when Caddy has no certificate for the hostname.",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 9 },
+      "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{filename=\"/var/log/host/blackbox-exporter.log\"} |= \"Error for HTTP request\" | logfmt | line_format \"{{.target}}  {{.err}}\""
+        }
+      ]
+    }
+  ]
+}

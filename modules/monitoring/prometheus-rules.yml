@@ -9,6 +9,24 @@ groups:
         annotations:
           summary: "{{ $labels.instance }} has failed its reachability probe for 5 minutes"
 
+      - alert: EndpointTLSFailed
+        expr: >-
+          probe_success{job="endpoint-probe"} == 0
+          and probe_http_status_code{job="endpoint-probe"} == 0
+          and on (peer) count by (peer) (probe_success{job="endpoint-probe"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.instance }} gets no HTTP response while Caddy serves other sites: TLS handshake or certificate failure, or Caddy has not loaded its site (error on the Endpoints dashboard)"
+
+      - alert: EndpointCertExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry{job="endpoint-probe"} - time() < 30 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} serves a certificate that expires in {{ $value | humanizeDuration }}; Caddy renews a third of the way before expiry, so renewal is failing"
+
       - alert: ScrapeTargetDown
         expr: up == 0
         for: 5m
