@@ -65,6 +65,16 @@ else
   exit 1
 fi
 
+if ! git -C "${repo_root}" fetch -q origin main; then
+  echo "Could not fetch origin main into ${repo_root}; fix the remote or network, then rerun." >&2
+  exit 1
+fi
+if ! git -C "${repo_root}" merge-base --is-ancestor FETCH_HEAD HEAD; then
+  echo "Refusing to switch: HEAD ($(git -C "${repo_root}" rev-parse --short HEAD)) does not contain origin/main ($(git -C "${repo_root}" rev-parse --short FETCH_HEAD))." >&2
+  echo "Switching would roll back what comin deployed from main. Rebase first: git -C ${repo_root} rebase origin/main" >&2
+  exit 1
+fi
+
 eval sudo -H ${NIX} run "${flake_root}#${app}" -- switch --flake "${flake_root}#${config}" --impure -L
 
 # Best-effort push of the new system and home-manager closures to the attic
