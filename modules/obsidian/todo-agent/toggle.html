@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Todo Agent</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f7f5;
+        --fg: #1d1d1b;
+        --muted: #6b6b66;
+        --on: #1f7a4d;
+        --off: #9a3b2e;
+        --card: #ffffff;
+        --border: #deded8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161614;
+          --fg: #ececea;
+          --muted: #a3a39d;
+          --on: #4fc08d;
+          --off: #e0786a;
+          --card: #20201e;
+          --border: #34342f;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          "Hiragino Sans",
+          sans-serif;
+      }
+      main {
+        max-width: 32rem;
+        margin: 3rem auto;
+        padding: 0 16px;
+      }
+      section {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1.5rem;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.25rem;
+      }
+      p {
+        color: var(--muted);
+        margin: 0 0 1.25rem;
+      }
+      #state {
+        font-weight: 600;
+      }
+      #state.on {
+        color: var(--on);
+      }
+      #state.off {
+        color: var(--off);
+      }
+      button {
+        font: inherit;
+        padding: 0.6rem 1.2rem;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #error {
+        color: var(--off);
+        margin-top: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h1>Obsidian Todo Agent</h1>
+        <p>毎朝 6:00 に Kanban (dotfiles) の Todo カードから worktree を作る定期実行です。</p>
+        <p>現在の状態: <span id="state">読み込み中</span></p>
+        <button id="toggle" disabled>…</button>
+        <div id="error" role="alert"></div>
+      </section>
+    </main>
+    <script>
+      const stateEl = document.getElementById("state");
+      const button = document.getElementById("toggle");
+      const errorEl = document.getElementById("error");
+      let enabled = null;
+
+      function render() {
+        stateEl.textContent = enabled ? "有効" : "無効";
+        stateEl.className = enabled ? "on" : "off";
+        button.textContent = enabled ? "無効にする" : "有効にする";
+        button.disabled = false;
+      }
+
+      async function call(method) {
+        button.disabled = true;
+        errorEl.textContent = "";
+        try {
+          const res = await fetch("/enabled", { method, credentials: "same-origin" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          enabled = (await res.json()).enabled;
+          render();
+        } catch (e) {
+          errorEl.textContent = `更新に失敗しました: ${e.message}`;
+          button.disabled = enabled === null;
+        }
+      }
+
+      button.addEventListener("click", () => call(enabled ? "DELETE" : "PUT"));
+      call("GET");
+    </script>
+  </body>
+</html>

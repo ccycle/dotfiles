@@ -14,7 +14,15 @@ set -euo pipefail
 : "${REPO_DIR:?REPO_DIR is required (dotfiles checkout used for git/herdr)}"
 : "${LLM_URL:?LLM_URL is required (Ollama base URL)}"
 : "${MODEL:?MODEL is required (Ollama model id)}"
+: "${DISABLED_FLAG:?DISABLED_FLAG is required (file whose existence pauses the job)}"
 DRY_RUN="${DRY_RUN:-0}"
+
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
+
+if [ -e "$DISABLED_FLAG" ]; then
+  log "disabled from the web toggle ($DISABLED_FLAG); nothing dispatched"
+  exit 0
+fi
 
 MAX_PER_RUN=3
 vault="$HOME/Obsidian/zettelkasten"
@@ -22,8 +30,6 @@ board="$vault/Kanban (dotfiles).md"
 drafts="$vault/AgentDrafts"
 state_file="$HOME/.local/state/obsidian-todo-dispatch/dispatched.json"
 skills="$REPO_DIR/.agents/skills"
-
-log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 # One Ollama chat turn; $2 is an optional JSON schema for structured output.
 ask_llm() {
@@ -114,10 +120,8 @@ $content")
 
   pane=$(herdr worktree create --cwd "$REPO_DIR" --branch "$slug" --base main \
     --label "$title" --no-focus --json | jq -r '.result.root_pane.pane_id')
-  # Interactive pi (no --print): --print exits after one answer, which would
-  # end the worker before grilling starts.
-  if ! herdr agent start "$slug" --kind pi --pane "$pane" -- --model "ollama/$MODEL"; then
-    log "skip '$title': pi failed to start in pane $pane"
+  if ! herdr agent start "$slug" --kind opencode --pane "$pane" -- --model "ollama/$MODEL"; then
+    log "skip '$title': opencode failed to start in pane $pane"
     continue
   fi
   prompt="実装方針だけを検討すること。コードは変更しない。
@@ -131,13 +135,21 @@ $content")
 
 対象ノート(${title})の中身:
 ${content}"
-  # Trailing newline submits the prompt (same as the interactive skill).
-  # No --wait: the worker keeps running after this run exits (--timeout is
-  # only accepted together with --wait).
-  herdr agent prompt "$slug" "$prompt"$'\n'
+  submitted=0
+  for _ in 1 2 3; do
+    if herdr agent prompt "$slug" "$prompt"$'\n' --wait --until working --until blocked --timeout 30000 >/dev/null; then
+      submitted=1
+      break
+    fi
+    sleep 10
+  done
+  if [ "$submitted" != 1 ]; then
+    log "skip '$title': $slug never started working on the prompt (pane $pane)"
+    continue
+  fi
 
   tmp=$(mktemp)
-  jq --arg slug "$slug" --arg title "$title" --arg backend "pi/ollama/$MODEL" \
+  jq --arg slug "$slug" --arg title "$title" --arg backend "opencode/ollama/$MODEL" \
     --arg ts "$(date -u +%FT%TZ)" \
     '. + {($slug): {title: $title, branch: $slug, backend: $backend, dispatched_at: $ts}}' \
     "$state_file" >"$tmp" && mv "$tmp" "$state_file"
