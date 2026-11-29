@@ -58,6 +58,7 @@
     }
   ];
   services.forgejo.runnerEnable = true;
+  services.forgejo.runnerCapacity = 3;
   services.forgejo.backupEnable = true;
   # Branch protection is managed via the Forgejo GUI (repo Settings >
   # Branches), not services.forgejo.branchProtections - required check

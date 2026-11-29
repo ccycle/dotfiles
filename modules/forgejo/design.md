@@ -59,6 +59,19 @@ boot - that subcommand is documented as idempotent, so repeating it
 with the same secret is safe and picks up label/name changes from a
 rebuild without a manual re-registration step.
 
+**`runnerCapacity` is sized to one push's workflows, not to the host.**
+Measured on 2026-11-29, no run ever overlapped another under the
+generated default of one job at a time, so the seconds-long lint and
+md-links jobs queued behind the minute-long verify job. Three lets all
+workflows of one push start together. The cost is that verify jobs of
+up to three different pushes can now run at once, and each one's
+`nix build` asks the shared nix-daemon for every core (`max-jobs`
+auto, `cores` 0). That is accepted because the evaluated systems are
+mostly substituted from Attic, the `cancel-in-progress` groups drop
+superseded runs of the same ref, and an overloaded CPU only slows jobs
+down, which is no worse than the queue wait it replaces. Raise the
+value only after measurement shows queue wait with all slots busy.
+
 **Both `forgejo-cli` calls run as `-u git`, not the exec default.**
 `docker compose exec` without `-u` attaches as root, and any
 state-mutating `forgejo`/`forgejo-cli` subcommand (as opposed to

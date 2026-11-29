@@ -94,6 +94,11 @@ in
       '';
     };
 
+    runnerCapacity = mkOption {
+      type = types.ints.positive;
+      description = "Number of jobs this runner executes at the same time, written to `.runner.capacity` in its config.yaml.";
+    };
+
     branchProtections = mkOption {
       type = types.listOf (
         types.submodule {
@@ -563,7 +568,8 @@ in
             .server.connections.forgejo.url = strenv(RUNNER_URL) |
             .server.connections.forgejo.uuid = strenv(RUNNER_UUID) |
             .server.connections.forgejo.token_url = strenv(RUNNER_TOKEN_URL) |
-            .runner.labels = ${builtins.toJSON cfg.runnerLabels}
+            .runner.labels = ${builtins.toJSON cfg.runnerLabels} |
+            .runner.capacity = ${toString cfg.runnerCapacity}
           ' "$CONFIG_FILE"
         '';
       };
