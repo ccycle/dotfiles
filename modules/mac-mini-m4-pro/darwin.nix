@@ -40,6 +40,7 @@
   services.monitoring.enable = true;
   services.monitoring.notify.ntfyHost = "mac-mini-m4-pro";
   services.ntfy.enable = true;
+  services.monitoring.federate.hosts = [ "mac-mini-m4" ];
   # Dormant: superseded by Forgejo (modules/forgejo) for git hosting. Kept
   # in place rather than deleted until the Forgejo evaluation gate passes -
   # CI running on real hardware, branch protection active, and backup/

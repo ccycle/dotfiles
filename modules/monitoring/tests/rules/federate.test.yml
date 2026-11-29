@@ -1,0 +1,126 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: mac-mini-m4 stuck on a generation without comin, like 2026-11-21
+    interval: 1m
+    input_series:
+      - series: 'up{job="federate-mac-mini-m4",instance="prometheus.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "1x30"
+      - series: 'comin_last_deployment_failed{job="comin",instance="host-gateway:4243"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: PeerCominMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PeerCominMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: federate-mac-mini-m4
+              instance: prometheus.mac-mini-m4.internal
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "mac-mini-m4 exposes no comin metrics: its running generation predates comin, or comin is down"
+
+  - name: a peer that reports comin raises nothing
+    interval: 1m
+    input_series:
+      - series: 'up{job="federate-mac-mini-m4",instance="prometheus.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "1x30"
+      - series: 'comin_last_deployment_failed{job="comin",instance="host-gateway:4243",peer="mac-mini-m4"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PeerCominMissing
+        exp_alerts: []
+
+  - name: an unreachable peer Prometheus fires ScrapeTargetDown but not PeerCominMissing
+    interval: 1m
+    input_series:
+      - series: 'up{job="federate-mac-mini-m4",instance="prometheus.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ScrapeTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: federate-mac-mini-m4
+              instance: prometheus.mac-mini-m4.internal
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "Scrape target federate-mac-mini-m4 (prometheus.mac-mini-m4.internal) is down"
+      - eval_time: 20m
+        alertname: PeerCominMissing
+        exp_alerts: []
+
+  - name: a failed peer deployment fires once, labeled by peer, beside a healthy local comin
+    interval: 1m
+    input_series:
+      - series: 'comin_last_eval_failed{job="comin",instance="host-gateway:4243"}'
+        values: "0x30"
+      - series: 'comin_last_build_failed{job="comin",instance="host-gateway:4243"}'
+        values: "0x30"
+      - series: 'comin_last_deployment_failed{job="comin",instance="host-gateway:4243"}'
+        values: "0x30"
+      - series: 'comin_last_eval_failed{job="comin",instance="host-gateway:4243",peer="mac-mini-m4"}'
+        values: "0x30"
+      - series: 'comin_last_build_failed{job="comin",instance="host-gateway:4243",peer="mac-mini-m4"}'
+        values: "0x30"
+      - series: 'comin_last_deployment_failed{job="comin",instance="host-gateway:4243",peer="mac-mini-m4"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CominDeploymentFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: comin
+              instance: host-gateway:4243
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "comin eval, build, or activation is failing; see comin status and /var/log/comin.log"
+
+  - name: a peer that stopped fetching is reported stale under its own label
+    interval: 1m
+    input_series:
+      - series: 'comin_last_fetch_failed{job="comin",instance="host-gateway:4243",remote_name="forgejo",peer="mac-mini-m4"}'
+        values: "1x90"
+      - series: 'comin_is_suspended{job="comin",instance="host-gateway:4243",peer="mac-mini-m4"}'
+        values: "0x90"
+      - series: 'comin_fetch_count{job="comin",instance="host-gateway:4243",remote_name="forgejo",status="failed",peer="mac-mini-m4"}'
+        values: "0+1x90"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CominBehindMain
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: comin
+              instance: host-gateway:4243
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "comin has stopped picking up new commits (every remote failing, suspended, or no fetch in 30m)"
+
+  - name: a peer endpoint returning 502 fires EndpointDown under the peer label
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="endpoint-probe",instance="https://immich.mac-mini-m4.internal",peer="mac-mini-m4"}'
+        values: "0x30"
+      - series: 'probe_success{job="endpoint-probe",instance="https://grafana.mac-mini-m4-pro.internal"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EndpointDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: endpoint-probe
+              instance: https://immich.mac-mini-m4.internal
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "https://immich.mac-mini-m4.internal has failed its reachability probe for 5 minutes"

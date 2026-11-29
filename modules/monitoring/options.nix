@@ -59,10 +59,36 @@ let
     ++ lib.optional config.services.opencloud.enable ./scrape/opencloud.yml
     ++ lib.optional config.services.forgejo.enable ./scrape/forgejo.yml
     ++ lib.optional config.services.atticd.enable ./scrape/attic.yml
-    ++ lib.optional config.services.comin.enable ./scrape/comin.yml;
+    ++ lib.optional config.services.comin.enable ./scrape/comin.yml
+    ++ lib.optional (cfg.federate.hosts != [ ]) federateScrapeFile;
+  federateCaFile = host: ./ca + "/${host}-root.pem";
+  federateScrapeFile = pkgs.writeText "federate.yml" (
+    builtins.toJSON {
+      scrape_configs = map (host: {
+        job_name = "federate-${host}";
+        honor_labels = true;
+        metrics_path = "/federate";
+        scheme = "https";
+        params."match[]" = [
+          ''{__name__=~"comin_.+"}''
+          ''probe_success{job="endpoint-probe"}''
+        ];
+        tls_config.ca_file = "/etc/prometheus/scrape.d/${host}-root.pem";
+        static_configs = [
+          {
+            targets = [ "prometheus.${host}.internal" ];
+            labels.peer = host;
+          }
+        ];
+      }) cfg.federate.hosts;
+    }
+  );
   scrapeDir = pkgs.runCommand "prometheus-scrape.d" { } ''
     mkdir $out
     ${lib.concatMapStrings (f: "cp ${f} $out/${baseNameOf f}\n") scrapeFiles}
+    ${lib.concatMapStrings (
+      host: "cp ${federateCaFile host} $out/${host}-root.pem\n"
+    ) cfg.federate.hosts}
   '';
   probeTargets = pkgs.writeText "probe-targets.json" (
     builtins.toJSON [
@@ -101,6 +127,11 @@ in
     notify.ntfyHost = mkOption {
       type = types.str;
       description = "Host running services.ntfy that receives every alert for a human. Its public Caddy root certificate must be committed as modules/monitoring/ca/<host>-root.pem.";
+    };
+
+    federate.hosts = mkOption {
+      type = types.listOf types.str;
+      description = "Peer hosts whose Prometheus this host federates over https://prometheus.<host>.internal, so a peer stuck on a broken generation alerts here. Each peer's public Caddy root certificate must be committed as modules/monitoring/ca/<host>-root.pem.";
     };
 
     prometheusAuthHash = mkOption {

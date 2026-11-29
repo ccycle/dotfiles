@@ -203,6 +203,14 @@ groups:
         annotations:
           summary: "comin has stopped picking up new commits (every remote failing, suspended, or no fetch in 30m)"
 
+      - alert: PeerCominMissing
+        expr: up{job=~"federate-.+"} == 1 unless on (peer) comin_last_deployment_failed
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.peer }} exposes no comin metrics: its running generation predates comin, or comin is down"
+
   - name: host
     rules:
       - alert: HostCpuSaturated

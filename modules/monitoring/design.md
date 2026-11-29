@@ -167,6 +167,12 @@ for agent-driven investigation.
   Redirects are not followed, so a down Pocket ID raises one alert for `auth.*` instead of one for every service behind it.
   Any status below 500 that proves the backend answered counts as reachable: on 2026-11-29 every healthy `mac-mini-m4-pro` endpoint answered an anonymous probe with 200 or, behind oauth2-proxy, 302.
   Probing another host is out of scope here: the native exporter does not trust the peer host's Caddy CA (on 2026-11-29: `x509: "Caddy Local Authority - mac-mini-m4 - ECC Intermediate" certificate is not trusted`).
+- **Each host is watched from the other host, by federating the peer's Prometheus.**
+  A host whose own deploy is broken also runs a broken monitoring config, so it cannot report itself: from 2026-11-21 `mac-mini-m4` ran a generation whose Prometheus still scraped GitLab and had no comin job and no endpoint probe, while immich, opencloud, and auth answered 502 or nothing, and nothing fired.
+  `services.monitoring.federate.hosts` lists the peers, and each peer's public Caddy root certificate is committed as `ca/<host>-root.pem` (the hierarchy check keeps host modules from referencing monitoring files).
+  Federated series keep the peer's `job` and `instance` and gain a `peer` label, so `CominDeploymentFailed`, `CominBehindMain`, `EndpointDown`, and `ScrapeTargetDown` (on the federate job itself) each fire once per host, told apart by `peer`, with no second copy of the rules.
+  Only absence needs its own rule: `PeerCominMissing` fires while the federate scrape succeeds but returns no comin series, which is what the 2026-11-21 generation looked like from outside.
+  The peer's `up` is not federated: its `job` names (`immich-api`, ...) would reach the self-healing daemon, which maps jobs to local compose projects and could restart a healthy local stack for a remote failure.
 
 - **Every alert reaches a human through one self-hosted ntfy on `mac-mini-m4-pro`, and still wakes self-healing.**
   The earlier "no alert notifications" non-goal assumed someone would look at Grafana; on 2026-11-29 `mac-mini-m4` had ten alerts firing for seven to seventeen days that nobody saw.
@@ -178,6 +184,9 @@ for agent-driven investigation.
 
 ## Rejected Alternatives
 
+- **Opening the peer's Prometheus port (9090) or the exporter ports on the tailnet** for cross-host scraping - rejected: the ACL allows server-to-server traffic only on 80, 443, and 53, and that isolation is kept on purpose.
+  `/federate` through the peer's Caddy on 443 needs no ACL change, only the peer's CA.
+- **Probing the peer's endpoints from this host's blackbox exporter** instead of federating the peer's own probes - rejected for now: the native exporter would have to trust every peer CA, and a peer stuck before the endpoint probe existed is already caught by `PeerCominMissing`.
 - **A Celsius CPU temperature from macmon** (sudoless, nixpkgs `macmon` 0.6.1) - rejected after sampling it on `mac-mini-m4-pro` on 2026-11-28: five 1-second samples read 41.8, 28.7, 10.4, 28.7, 28.6 degrees C and `cpu_power` stayed 0.0.
   A 10 degree die is impossible, so the value cannot drive an alert; `thermal_pressure_level` stays the thermal signal.
 - **Shared docker network between stacks** for scraping — rejected to keep
