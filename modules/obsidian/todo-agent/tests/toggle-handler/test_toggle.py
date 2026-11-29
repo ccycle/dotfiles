@@ -66,13 +66,14 @@ class ToggleHandlerTest(unittest.TestCase):
         self.assertFalse(self.enabled("DELETE"))
         self.assertFalse(self.enabled("DELETE"))
 
-    def test_serves_page_at_root(self) -> None:
-        status, body = self.request("GET", "/")
-        self.assertEqual(status, 200)
-        self.assertIn(b"/enabled", body)
+    def test_serves_page_at_any_other_path(self) -> None:
+        for path in ("/", "/index", "/index.html?x=1"):
+            status, body = self.request("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertIn(b"/enabled", body)
 
     def test_other_paths_do_not_touch_flag(self) -> None:
-        for method in ("GET", "PUT", "DELETE"):
+        for method in ("PUT", "DELETE"):
             status, _ = self.request(method, "/enabled/../x")
             self.assertEqual(status, 404)
         self.assertFalse(os.path.exists(self.flag))
