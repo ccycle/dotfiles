@@ -13,6 +13,10 @@ Forgejo PR, send /retro to the worktree's Claude session once:
   no agent             resume the worktree's latest Claude session
                        (claude --resume) in its pane, then prompt /retro
 
+A worktree whose session shows no friction is recorded without firing: no
+tool errors, no interrupts, no user reply after the kickoff prompt, and no
+failed CI run on the branch or its PR.
+
 Fired worktrees are recorded in ~/.local/state/retro-trigger/fired and never
 fired again. The first run, when that file does not exist yet, records every
 already-merged worktree without firing, so only later merges trigger a retro.
@@ -47,9 +51,29 @@ merged_branches() {
   local api=$1
   if [ -z "${merged_by_api[$api]+x}" ]; then
     merged_by_api[$api]=$(/usr/bin/curl -fsS "$api/pulls?state=closed&sort=recentupdate&limit=50" |
-      jq -r '.[] | select(.merged) | .head.label')
+      jq -r '.[] | select(.merged) | "\(.head.label) \(.number)"')
   fi
   printf '%s\n' "${merged_by_api[$api]}"
+}
+
+declare -A failed_refs_by_api=()
+failed_ci_runs() {
+  local api=$1 branch=$2 pr=$3
+  if [ -z "${failed_refs_by_api[$api]+x}" ]; then
+    failed_refs_by_api[$api]=$(/usr/bin/curl -fsS "$api/actions/runs?status=failure" |
+      jq -r '.workflow_runs[].prettyref')
+  fi
+  printf '%s\n' "${failed_refs_by_api[$api]}" | grep -cxF -e "$branch" -e "#$pr" || true
+}
+
+session_friction() {
+  jq -rs '
+    [.[] | select(.type == "user" and (.isMeta | not)) | .message.content
+      | if type == "string" then [{type: "text", text: .}] else . end | .[]]
+    | [ (map(select(.type == "tool_result" and .is_error == true)) | length),
+        (map(select(.type == "text" and (.text | startswith("[Request interrupted")))) | length),
+        (map(select(.type == "text")) | .[1:] | map(select(.text | test("^\\s*(<|\\[Request interrupted)") | not)) | length) ]
+    | @tsv' "$1"
 }
 
 forgejo_api() {
@@ -72,7 +96,7 @@ latest_claude_session() {
 }
 
 fire() {
-  local wt=$1 pane agent status session
+  local wt=$1 api=$2 branch=$3 pr=$4 pane agent status session file errors interrupts replies ci
   pane=$(herdr pane list | jq -c --arg wt "$wt" \
     '[.result.panes[] | select(.cwd == $wt)] | (map(select(.agent != null)) + map(select(.agent == null))) | first // empty')
   agent=$(jq -r '.agent // empty' <<<"${pane:-null}")
@@ -86,15 +110,30 @@ fire() {
       return 1
       ;;
     esac
+  fi
+
+  session=$(jq -r '.agent_session.value // empty' <<<"${pane:-null}")
+  if [ -z "$session" ] && ! session=$(latest_claude_session "$wt"); then
+    log "skip $wt: no Claude session"
+    return 0
+  fi
+  file="$HOME/.claude/projects/$(printf '%s' "$wt" | tr '/.' '--')/$session.jsonl"
+  ci=$(failed_ci_runs "$api" "$branch" "$pr")
+  if [ -f "$file" ]; then
+    IFS=$'\t' read -r errors interrupts replies < <(session_friction "$file")
+    if [ "$errors$interrupts$replies$ci" = 0000 ]; then
+      log "quiet $wt: no friction, not firing"
+      return 0
+    fi
+    log "friction $wt: errors=$errors interrupts=$interrupts replies=$replies ci_failures=$ci"
+  fi
+
+  if [ -n "$agent" ]; then
     log "prompt $wt: $agent in $(jq -r .pane_id <<<"$pane")"
     $dry_run || herdr agent prompt "$(jq -r .pane_id <<<"$pane")" "/retro" >/dev/null
     return 0
   fi
 
-  if ! session=$(latest_claude_session "$wt"); then
-    log "skip $wt: no Claude session to resume"
-    return 0
-  fi
   if [ -n "$pane" ]; then
     pane=$(jq -r .pane_id <<<"$pane")
   elif $dry_run; then
@@ -114,13 +153,14 @@ for wt in "$HOME"/.herdr/worktrees/*/*; do
   branch=$(git -C "$wt" branch --show-current) || continue
   case "$branch" in "" | main | master) continue ;; esac
   api=$(forgejo_api "$wt") || continue
-  merged_branches "$api" | grep -qxF "$branch" || continue
+  pr=$(merged_branches "$api" | awk -v b="$branch" '$1 == b { print $2; exit }')
+  [ -n "$pr" ] || continue
   if $seeding; then
     log "seed $wt"
     $dry_run || printf '%s\n' "$wt" >>"$fired"
     continue
   fi
-  if fire "$wt" && ! $dry_run; then
+  if fire "$wt" "$api" "$branch" "$pr" && ! $dry_run; then
     printf '%s\n' "$wt" >>"$fired"
   fi
 done

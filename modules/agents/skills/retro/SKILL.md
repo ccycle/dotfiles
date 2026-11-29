@@ -17,7 +17,10 @@ Continue only if it reports the PR as merged; otherwise stop and tell the user t
 
 ## 2. Collect findings
 
-Look back over this conversation, the PR (`fj pr view <N>` and its comments), and red CI runs on the branch. List each place where work was lost:
+This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR with its comments (`fj pr view <N>` and `fj pr view <N> comments`) and the names of failed CI runs on the branch.
+Read a failed run's log only when the conversation does not explain the failure, and then only the tail of the failing step.
+
+List each place where work was lost:
 
 - the user corrected you or rejected a tool call
 - an approach was tried, failed, and replaced
