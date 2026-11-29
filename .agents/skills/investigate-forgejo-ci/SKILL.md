@@ -74,6 +74,12 @@ fixed-output derivation '<drv>': specified: <old-hash> got: <new-hash>`.
    [the forgejo-create-pr skill](../../../modules/agents/skills/forgejo-create-pr/SKILL.md),
    not with `ScheduleWakeup` or a fixed `sleep`.
 
+## When CI is slow, not red
+
+Run [ci-timing.sh](scripts/ci-timing.sh) with the number of 50-run pages to scan.
+It splits time into queue wait and run time per workflow, reports push-to-all-green per commit, counts overlapping runs, and prints per-phase durations of the latest verify job.
+Fix the largest bucket first.
+
 ## Reference
 
 - Repo: `ccycle/dotfiles`, remote name `origin`.
