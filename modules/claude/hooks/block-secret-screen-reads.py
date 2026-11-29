@@ -2,7 +2,6 @@
 import json
 import os
 import shlex
-import subprocess
 import sys
 
 SOPS_COMMANDS = {"sops", "sops-with-rbw"}
@@ -12,7 +11,6 @@ SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT = {
 }
 COMMAND_PREFIXES = {"env", "exec", "command", "sudo", "nice", "nohup", "time"}
 SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", ";;", "|&"}
-PANE_SCREEN_READS = {"read", "wait-output"}
 ROTATE = ".agents/skills/credentials-manager/scripts/secret-rotate.sh"
 RENDERED_SECRET_PATHS = ("nix-access-tokens.conf", "/run/secrets")
 METADATA_ONLY_COMMANDS = {"ls", "stat", "test", "[", "readlink"}
@@ -76,30 +74,6 @@ def shows_nix_access_tokens(segment):
     return not names or "access-tokens" in names
 
 
-def reads_pane_screen(segment):
-    i = command_word(segment)
-    return (
-        i is not None
-        and os.path.basename(segment[i]) == "herdr"
-        and segment[i + 1:i + 2] == ["pane"]
-        and bool(PANE_SCREEN_READS.intersection(segment[i + 2:i + 3]))
-    )
-
-
-def herdr(*args):
-    out = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=10, check=True)
-    return json.loads(out.stdout)["result"]
-
-
-def panes_running_sops():
-    found = []
-    for pane in herdr("pane", "list")["panes"]:
-        info = herdr("pane", "process-info", "--pane", pane["pane_id"])["process_info"]
-        if any(os.path.basename(p["argv0"]) == "sops" for p in info.get("foreground_processes", [])):
-            found.append(pane["pane_id"])
-    return found
-
-
 def block(reason):
     print(reason, file=sys.stderr)
     sys.exit(2)
@@ -128,17 +102,6 @@ def main():
                 f"Blocked: `{shlex.join(segment)}` can print a rendered sops secret such as the Nix GitHub/GitLab access tokens. "
                 "Check presence with `test -s <path>` or `ls -l <path>`, "
                 "or read one setting with `nix config show <name>` for a name other than access-tokens."
-            )
-
-    if any(reads_pane_screen(s) for s in found):
-        try:
-            busy = panes_running_sops()
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
-            block(f"Blocked: could not confirm that no Herdr pane is running sops ({e}); not reading a pane screen.")
-        if busy:
-            block(
-                f"Blocked: Herdr pane(s) {', '.join(busy)} are running sops, so a screen may show decrypted secrets. "
-                "Check the outcome with `git status` / `git diff --stat <file>` instead of reading the pane."
             )
 
 
