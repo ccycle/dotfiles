@@ -625,16 +625,7 @@ in
         script = ''
           set -euo pipefail
 
-          # Same guard as forgejo-compose above: at RunAtLoad this job can
-          # race macOS's external-disk remount, and mkdir below would then
-          # create a stale placeholder that blocks the real remount.
           ${optionalString (cfg.mountPoint != "") (waitForMount cfg.mountPoint)}
-
-          # dataDir is the host-visible side of the bind mount at container
-          # path /data (see compose.yaml), so dump files land here directly
-          # without a docker cp step.
-          DUMP_DIR="${cfg.dataDir}/dumps"
-          mkdir -p "$DUMP_DIR"
 
           if ! ${pkgs.curl}/bin/curl -sf "http://127.0.0.1:3000/api/healthz" >/dev/null 2>&1; then
             echo "Forgejo is not healthy, skipping today's backup."
@@ -642,15 +633,14 @@ in
           fi
 
           ${composeExecEnv}
+          forgejoExec() {
+            ${pkgs.docker-compose}/bin/docker-compose -f ${composeFile} exec -T -u git forgejo "$@"
+          }
+          forgejoExec mkdir -p /data/dumps
           DUMP_FILE="/data/dumps/forgejo-dump-$(date +%Y%m%d-%H%M%S).zip"
-          ${pkgs.docker-compose}/bin/docker-compose -f ${composeFile} exec -T -u git forgejo \
-            forgejo dump --file "$DUMP_FILE" --type zip
-
-          ls -1t "$DUMP_DIR"/forgejo-dump-*.zip 2>/dev/null \
-            | tail -n +$((${toString cfg.backupRetentionCount} + 1)) \
-            | ${pkgs.findutils}/bin/xargs -r rm -f
-
-          echo "Backup complete: $DUMP_FILE ($(ls -1 "$DUMP_DIR"/forgejo-dump-*.zip | wc -l) generations retained)"
+          forgejoExec forgejo dump --file "$DUMP_FILE" --type zip
+          retained=$(forgejoExec sh -c ${lib.escapeShellArg (builtins.readFile ./prune-dumps.sh)} sh /data/dumps ${toString cfg.backupRetentionCount})
+          echo "Backup complete: $DUMP_FILE ($retained generations retained)"
         '';
       };
     })
