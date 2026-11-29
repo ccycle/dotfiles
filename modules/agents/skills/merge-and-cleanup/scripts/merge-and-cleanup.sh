@@ -132,7 +132,7 @@ merged)
     exec "$cleanup" --base main --force
   fi
   "$cleanup" --base main --dry-run
-  printf 'Re-run with --remove to delete this worktree.\n'
+  printf 'Run the retro skill (/retro) before removing this worktree; its conversation is the retro'"'"'s evidence.\nThen re-run with --remove to delete this worktree.\n'
   ;;
 *) die "PR #$(jq -r .number <<<"$pr") was closed without merging" ;;
 esac

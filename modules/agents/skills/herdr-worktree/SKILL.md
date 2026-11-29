@@ -124,27 +124,13 @@ anything yourself.
 
 ## herdr backend
 
-For each task, after writing the prompt file:
+For each task, after writing the prompt file, run from the current directory:
 
 ```bash
-# Create worktree + workspace (--no-focus keeps current pane focused).
-# herdr only creates worktrees from the main checkout (linked_worktree_source otherwise),
-# so point --cwd there and keep the current branch as the base explicitly.
-main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-result=$(herdr worktree create --cwd "$main_checkout" --base "$(git branch --show-current)" \
-  --branch <worktree-name> --no-focus --json)
-pane_id=$(echo "$result" | jq -r '.result.root_pane.pane_id')
-
-# Start the agent in the new workspace's pane.
-# <kind> from --kind (default claude). Append `-- --model <id>` only when
-# --model was given. opencode runs unattended, so it also needs `--auto`:
-#   herdr agent start <name> --kind opencode --pane "$pane_id" -- --auto [--model <id>]
-herdr agent start <worktree-name> --kind <kind> --pane "$pane_id" [-- --model <id>]
-
-# Send prompt from file.
-# No --timeout: herdr rejects it without --wait ("--timeout requires --wait").
-herdr agent prompt <worktree-name> "$(cat /tmp/tmp.abc123.md)"
+~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <worktree-name> --prompt-file "$tmpfile" \
+  --base "$(git branch --show-current)" --kind <kind> [--model <id>]
 ```
 
-Do NOT pass `--wait` to `herdr agent prompt` — the dispatcher does not wait for
-agents to finish.
+`<kind>` is the `--kind` flag's value, or `claude` when it was omitted.
+Pass `--model` only when the user gave one.
+`dispatch.sh --help` describes the rest.
