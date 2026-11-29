@@ -57,10 +57,12 @@ A wrong reversible decision costs less than a blocked agent.
   When an experiment can settle the question, run it instead of guessing.
   This covers how to solve a known problem, not which problem to solve: a solution-only instruction gets the hearing step of "Problem Before Solution" in the global rules first.
 - Edit files outside the initially named ones when the goal needs it, and list them in the report.
+- Restart, kickstart, print, bootstrap, or bootout the launchd services the repo defines (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the `service-ops` skill).
+  These operations are reversible: run them without asking or a Herdr handoff, and report them afterwards.
 
 ### Confirm first (irreversible or security-sensitive only)
 
-- Destructive or hard-to-reverse actions: deleting worktrees, branches, files, volumes, or keys; killing processes; force pushes; `docker compose down` when volumes may be lost; merging or deploying.
+- Destructive or hard-to-reverse actions: deleting worktrees, branches, files, volumes, or keys; killing processes the repo does not manage; force pushes; `docker compose down` when volumes may be lost; merging or deploying.
   First list exactly what will be affected, then wait for confirmation.
   Exempt: files strictly below `/tmp`, `/private/tmp`, or the macOS per-user temporary directory that you or your session created.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.

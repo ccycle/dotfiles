@@ -1,6 +1,6 @@
 ---
 name: herdr-tab-handoff
-description: Inside Herdr, when you cannot run a shell command yourself, pre-type it into a new Herdr tab and let the user review it and press Enter. Use when a command was denied by the permission check or a safety rule (even if the user already approved it in conversation), needs sudo or a password, needs an interactive TTY or interactive auth (e.g. `rbw unlock`, `gcloud auth login`), fails because rbw is locked (output such as "rbw is locked", "the vault is locked", "run 'rbw unlock'", or "is rbw unlocked?"; hand off `rbw unlock` instead of asking in chat), or is long-running and the user wants to watch it. Requires HERDR_ENV=1.
+description: Inside Herdr, when you cannot run a shell command yourself, pre-type it into a new Herdr tab and let the user review it and press Enter. Use when a command was denied by the permission check or a safety rule (even if the user already approved it in conversation), needs a sudo password (only after the exact command run with `sudo -n` failed with "a password is required"; `sudo -n launchctl ...` on the repo's launchd services runs without one, so run it directly), needs a password, needs an interactive TTY or interactive auth (e.g. `rbw unlock`, `gcloud auth login`), fails because rbw is locked (output such as "rbw is locked", "the vault is locked", "run 'rbw unlock'", or "is rbw unlocked?"; hand off `rbw unlock` instead of asking in chat), or is long-running and the user wants to watch it. Requires HERDR_ENV=1.
 ---
 
 # Herdr Tab Handoff

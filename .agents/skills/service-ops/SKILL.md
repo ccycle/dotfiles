@@ -25,20 +25,26 @@ grep -rho 'launchd\.user\.agents\.[a-zA-Z0-9-]*' modules --include='*.nix' | sor
 
 ```bash
 # system daemon (all *-compose stacks, caddy, atticd, dnsmasq, ...)
-sudo launchctl kickstart -k system/org.nixos.<name>
+sudo -n launchctl kickstart -k system/org.nixos.<name>
+
+# comin (label set by the comin module, not org.nixos.*)
+sudo -n launchctl kickstart -k system/com.github.nlewo.comin
 
 # user agent (llm-server, mlx-server, opencode-web, ...)
 launchctl kickstart -k gui/$(id -u)/org.nixos.<name>
 ```
 
 `-k` kills the running instance first; without it a running job is left untouched.
-If sudo cannot be run from this session, hand the exact command to the user
-(they can run it with the `!` prefix) and wait for the result.
+sudoers lets `sudo -n launchctl` run without a password, and
+[settings.json](../../../modules/claude/settings.json) allows it for these labels.
+Run it yourself without asking and report the restart afterwards.
+Hand the command to the user (herdr-tab-handoff skill) only if `sudo -n` fails
+with "a password is required".
 
 ## Status
 
 ```bash
-sudo launchctl print system/org.nixos.<name> | head -20   # state, PID, last exit code
+sudo -n launchctl print system/org.nixos.<name> | head -20   # state, PID, last exit code
 docker ps --filter name=<service>                          # containers of a compose stack
 ```
 
