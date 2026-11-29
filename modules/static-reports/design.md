@@ -124,11 +124,22 @@ weakened check relative to the rest of the stack: no other Pocket
 ID-backed client here (OpenCloud, Immich, Grafana, Forgejo) enforces
 `email_verified` either.
 
+## Why Deletion Is a Loopback Python Handler
+
+Reports pile up and clutter the listing, so any authenticated user can delete a file from the browse page.
+Stock Caddy has no way to delete a file: WebDAV is a plugin, and plugins in the shared Caddy were rejected above.
+So the vhost sends `DELETE` requests, after `forward_auth`, to a stdlib-only Python handler on loopback, run as the user that owns `dataDir`.
+`file_server` uses a custom browse template that adds a Delete button, because the default template cannot be extended.
+
+- `DELETE` instead of a form `POST`: a cross-site page can only send it through a CORS preflight, which the handler never answers, so no CSRF token is needed.
+- The handler is the only path check: `reverse_proxy` forwards encoded `..` unchanged, so the handler resolves the real path and refuses anything outside `dataDir`, directories, and symlinks ([tests/delete-handler](tests/delete-handler/test_delete_report.py)).
+- Age-based pruning would also fight clutter, but nothing knows which reports are still wanted; that stays manual until it hurts.
+
 ## Constraints
 
 - **Consumers are responsible for populating and pruning their own
   subdirectory** under `dataDir` — this module only serves whatever is
-  there. It doesn't schedule anything itself; each consumer's own
+  there, plus manual per-file deletion from the browse page. It doesn't schedule anything itself; each consumer's own
   run script prunes on its own schedule (currently: on every run, not
   a separate timer).
 - **`browse` lists directory contents for any authenticated user** —

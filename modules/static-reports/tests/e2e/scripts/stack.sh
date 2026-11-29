@@ -34,6 +34,9 @@ CADDYFILE="$STATE_DIR/test-Caddyfile"
 CADDY_LOG_FILE="$STATE_DIR/test-caddy.log"
 OAUTH2_PROXY_PID_FILE="$STATE_DIR/oauth2-proxy.pid"
 OAUTH2_PROXY_LOG_FILE="$STATE_DIR/oauth2-proxy.log"
+DELETE_HANDLER_PID_FILE="$STATE_DIR/delete-handler.pid"
+DELETE_HANDLER_LOG_FILE="$STATE_DIR/delete-handler.log"
+MODULE_DIR="$(cd "$E2E_DIR/../.." && pwd)"
 # Per-worktree CA that the test Caddy's tls internal creates on first start.
 TEST_CA_ROOT="$CADDY_DATA_DIR/caddy/pki/authorities/local/root.crt"
 
@@ -90,6 +93,7 @@ POCKET_ID_HOST_PORT=${POCKET_ID_HOST_PORT}
 CADDY_POCKET_ID_PORT=${CADDY_POCKET_ID_PORT}
 CADDY_REPORTS_PORT=${CADDY_REPORTS_PORT}
 OAUTH2_PROXY_PORT=${OAUTH2_PROXY_PORT}
+DELETE_HANDLER_PORT=${DELETE_HANDLER_PORT}
 REPORTS_COOKIE_SECRET=${REPORTS_COOKIE_SECRET}
 POCKET_ID_API_KEY=${POCKET_ID_API_KEY}
 REPORTS_GROUP_ID=${REPORTS_GROUP_ID:-}
@@ -106,6 +110,7 @@ derive_env() {
   : "${CADDY_POCKET_ID_PORT:=$(find_free_port)}"
   : "${CADDY_REPORTS_PORT:=$(find_free_port)}"
   : "${OAUTH2_PROXY_PORT:=$(find_free_port)}"
+  : "${DELETE_HANDLER_PORT:=$(find_free_port)}"
   # oauth2-proxy's --cookie-secret(-file) only auto-decodes URL-safe base64
   # (`-`/`_`) into raw AES key bytes; standard base64's `+`/`/` chars make
   # it fall back to treating the 44-char string itself as the key, which
@@ -153,8 +158,8 @@ EOF
 }
 
 check_ports_available() {
-  for p in "$POCKET_ID_HOST_PORT" "$CADDY_POCKET_ID_PORT" "$CADDY_REPORTS_PORT" "$OAUTH2_PROXY_PORT"; do
-    if ! port_is_free "$p" && [ -z "$(compose ps -a -q 2>/dev/null)" ] && [ ! -f "$CADDY_PID_FILE" ] && [ ! -f "$OAUTH2_PROXY_PID_FILE" ]; then
+  for p in "$POCKET_ID_HOST_PORT" "$CADDY_POCKET_ID_PORT" "$CADDY_REPORTS_PORT" "$OAUTH2_PROXY_PORT" "$DELETE_HANDLER_PORT"; do
+    if ! port_is_free "$p" && [ -z "$(compose ps -a -q 2>/dev/null)" ] && [ ! -f "$CADDY_PID_FILE" ] && [ ! -f "$OAUTH2_PROXY_PID_FILE" ] && [ ! -f "$DELETE_HANDLER_PID_FILE" ]; then
       die "port $p (persisted for this worktree) is in use by something else. Free it, or delete $ENV_FILE to re-pick ports (this invalidates the registered OIDC client — bootstrap will need to redo the client-creation step)."
     fi
   done
@@ -202,8 +207,13 @@ https://${REPORTS_VHOST}:${CADDY_REPORTS_PORT} {
       }
     }
 
+    @delete method DELETE
+    reverse_proxy @delete 127.0.0.1:${DELETE_HANDLER_PORT}
+
     root * ${REPORTS_DATA_DIR}
-    file_server browse
+    file_server {
+      browse ${MODULE_DIR}/browse.html
+    }
   }
 }
 EOF
@@ -293,6 +303,23 @@ stop_oauth2_proxy() {
   fi
 }
 
+start_delete_handler() {
+  stop_delete_handler
+  (
+    exec nohup nix shell --inputs-from "$REPO_ROOT" nixpkgs#python3 -c python3 -I \
+      "$MODULE_DIR/delete-report.py" "$DELETE_HANDLER_PORT" "$REPORTS_DATA_DIR" \
+      >"$DELETE_HANDLER_LOG_FILE" 2>&1
+  ) &
+  echo $! >"$DELETE_HANDLER_PID_FILE"
+}
+
+stop_delete_handler() {
+  if [ -f "$DELETE_HANDLER_PID_FILE" ]; then
+    kill "$(cat "$DELETE_HANDLER_PID_FILE")" 2>/dev/null || true
+    rm -f "$DELETE_HANDLER_PID_FILE"
+  fi
+}
+
 wait_healthy() {
   local name="$1" url="$2"
   log "waiting for $name at $url ..."
@@ -364,6 +391,7 @@ cmd_up() {
   derive_env
   check_ports_available
   compose up -d
+  start_delete_handler
   start_caddy
   wait_healthy "pocket-id" "${POCKET_ID_APP_URL}/healthz"
   bootstrap_if_needed
@@ -376,6 +404,7 @@ cmd_up() {
 
 cmd_down() {
   derive_env
+  stop_delete_handler
   stop_oauth2_proxy
   stop_caddy
   compose stop
@@ -383,6 +412,7 @@ cmd_down() {
 
 cmd_teardown() {
   derive_env
+  stop_delete_handler
   stop_oauth2_proxy
   stop_caddy
   compose down -v --remove-orphans 2>/dev/null || true

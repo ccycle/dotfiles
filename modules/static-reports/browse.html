@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{.Path}}</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 16px;
+        max-width: 960px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      td {
+        padding: 6px 8px;
+        border-bottom: 1px solid #ddd;
+        overflow-wrap: anywhere;
+      }
+      td.meta {
+        color: #666;
+        white-space: nowrap;
+        font-size: 0.9em;
+      }
+      button {
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>{{.Path}}</h1>
+    <table>
+      {{- if .CanGoUp}}
+      <tr>
+        <td><a href="..">../</a></td>
+        <td></td>
+        <td></td>
+        <td></td>
+      </tr>
+      {{- end}} {{- range .Items}}
+      <tr>
+        <td><a href="{{.URL}}">{{.Name}}{{if .IsDir}}/{{end}}</a></td>
+        <td class="meta">{{if not .IsDir}}{{.HumanSize}}{{end}}</td>
+        <td class="meta">{{.HumanModTime "2006-01-02 15:04"}}</td>
+        <td>
+          {{if not .IsDir}}<button type="button" data-href="{{.URL}}" data-name="{{.Name}}">
+            Delete</button
+          >{{end}}
+        </td>
+      </tr>
+      {{- end}}
+    </table>
+    <script>
+      document.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-href]");
+        if (!button || !confirm(`Delete ${button.dataset.name}?`)) return;
+        const response = await fetch(new URL(button.dataset.href, location.href), {
+          method: "DELETE",
+        });
+        if (response.ok) location.reload();
+        else alert(`Delete failed: HTTP ${response.status}`);
+      });
+    </script>
+  </body>
+</html>

@@ -65,7 +65,7 @@ ignores `SSL_CERT_FILE`, and the keychain cannot be changed without
 sudo or a GUI prompt. `--provider-ca-file` pointing at the test Caddy's
 root is the sudo-free way to trust it.
 
-## Why Three Tests, Not One
+## Why These Tests
 
 - **Unauthenticated redirect**: proves the gate exists for a stranger —
   an anonymous browser must land on pocket-id, not on any file.
@@ -77,6 +77,9 @@ root is the sudo-free way to trust it.
   again. `clearCookies` is required because oauth2-proxy's sign_out only
   clears its own cookie; the pocket-id session cookie would otherwise
   silently re-authenticate the next gate pass.
+- **Unauthenticated DELETE**: proves the delete route sits behind the gate, not beside it.
+- **Delete from the listing**: proves the browse template's button, the `DELETE` route, and the handler work together; the deleted file is gone from the listing and returns 404.
+  Path-traversal refusal is tested against the handler directly ([tests/delete-handler](../delete-handler/test_delete_report.py)), since a browser normalizes `..` before Caddy ever sees it.
 
 ## Constraints
 

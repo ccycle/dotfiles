@@ -39,10 +39,12 @@ Run from anywhere inside the repository (any worktree):
    with a generated per-worktree `STATIC_API_KEY` (no human step):
    registers the confidential `reports-e2e` OIDC client and captures its
    generated secret — oauth2-proxy can't start without it.
-3. Proves the gate with three Playwright cases:
+3. Proves the gate with five Playwright cases:
    - anonymous visit → redirected to pocket-id login;
    - provisioned passkey user → consent → browse listing + file read;
-   - `/oauth2/sign_out` + cleared cookies → the same URL is gated again.
+   - `/oauth2/sign_out` + cleared cookies → the same URL is gated again;
+   - anonymous `DELETE` → redirected to sign-in, file kept;
+   - Delete button in the listing → file gone from the listing, its URL 404.
 4. Publishes Playwright's HTML report (trace: 'on') to
    `modules/static-reports`'s `dataDir` under `<branch-slug>/reports/`
    (pruned after 14 days of inactivity) — after

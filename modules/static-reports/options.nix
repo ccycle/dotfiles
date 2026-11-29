@@ -15,6 +15,7 @@ let
   # reaches it; the tailnet ACL (80/443 only) and 127.0.0.1 binding keep it
   # unreachable from anywhere else.
   oauth2ProxyPort = 4180;
+  deleteHandlerPort = 4181;
 in
 {
   options.services.staticReports = {
@@ -112,8 +113,13 @@ in
             }
           }
 
+          @delete method DELETE
+          reverse_proxy @delete 127.0.0.1:${toString deleteHandlerPort}
+
           root * ${cfg.dataDir}
-          file_server browse
+          file_server {
+            browse ${./browse.html}
+          }
         }
       }
     '';
@@ -155,6 +161,18 @@ in
           --skip-provider-button=true \
           --provider-display-name="Pocket ID" \
           --whitelist-domain=reports.${domain}
+      '';
+    };
+
+    launchd.user.agents.static-reports-delete = {
+      serviceConfig = {
+        KeepAlive = true;
+        RunAtLoad = true;
+        StandardOutPath = "/var/tmp/static-reports-delete.log";
+        StandardErrorPath = "/var/tmp/static-reports-delete.log";
+      };
+      script = ''
+        exec ${pkgs.python3}/bin/python3 -I ${./delete-report.py} ${toString deleteHandlerPort} ${cfg.dataDir}
       '';
     };
 

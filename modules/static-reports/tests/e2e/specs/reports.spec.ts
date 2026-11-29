@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { existsSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   provisionTestUser,
   loginViaPasskey,
@@ -19,6 +21,13 @@ const REPORTS_OIDC_CLIENT_ID = requireEnv("REPORTS_OIDC_CLIENT_ID");
 const TEST_USERNAME = "e2e-test-runner";
 // Seeded into the stack's static root by stack.sh's derive_env.
 const HELLO_FILE = "e2e-hello.txt";
+const REPORTS_DATA_DIR = fileURLToPath(new URL("../.state/reports/", import.meta.url));
+
+function seedReport(name: string): string {
+  const path = `${REPORTS_DATA_DIR}${name}`;
+  writeFileSync(path, "<p>e2e report to delete</p>");
+  return path;
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -117,6 +126,46 @@ test("signing out re-engages the gate", async ({ page }) => {
     await page.goto(`${REPORTS_URL}/?e2e-cache-bust=${Date.now()}`);
     await page.waitForURL(new RegExp(`^${escapeRegExp(POCKET_ID_URL)}`), { timeout: 20_000 });
     await expect(page).toHaveURL(new RegExp(`^${escapeRegExp(POCKET_ID_URL)}`));
+  } finally {
+    await teardown();
+  }
+});
+
+test("unauthenticated DELETE is gated and removes nothing", async ({ request }) => {
+  const path = seedReport("e2e-anon-delete.html");
+  const response = await request.delete(`${REPORTS_URL}/e2e-anon-delete.html`, { maxRedirects: 0 });
+  expect(response.status()).toBe(302);
+  expect(response.headers()["location"]).toContain("/oauth2/sign_in");
+  expect(existsSync(path)).toBe(true);
+});
+
+test("authenticated user can delete a report from the listing", async ({ page }) => {
+  test.setTimeout(90_000);
+  const name = "e2e-delete-me.html";
+  const path = seedReport(name);
+  const { teardown } = await provisionTestUser(page, admin, {
+    username: TEST_USERNAME,
+    groupId: REPORTS_GROUP_ID,
+  });
+
+  try {
+    await revokeOwnClientAuthorization(page, POCKET_ID_URL, REPORTS_OIDC_CLIENT_ID);
+
+    await page.goto(REPORTS_URL);
+    await loginViaPasskey(page);
+    await page.waitForURL(new RegExp(`^${escapeRegExp(REPORTS_URL)}`), { timeout: 20_000 });
+
+    const row = page.getByRole("row").filter({ hasText: name });
+    await expect(row).toBeVisible({ timeout: 20_000 });
+    page.once("dialog", (dialog) => dialog.accept());
+    await row.getByRole("button", { name: "Delete" }).click();
+
+    await expect(page.getByRole("row").filter({ hasText: name })).toHaveCount(0, {
+      timeout: 20_000,
+    });
+    await expect(page.getByText(HELLO_FILE)).toBeVisible();
+    expect(existsSync(path)).toBe(false);
+    expect((await page.request.get(`${REPORTS_URL}/${name}`)).status()).toBe(404);
   } finally {
     await teardown();
   }
