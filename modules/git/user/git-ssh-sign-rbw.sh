@@ -9,7 +9,11 @@ for arg in "$@"; do
       exit 1
     fi
     if ! rbw unlocked >/dev/null 2>&1; then
-      echo "git-ssh-sign-rbw: rbw is locked; refusing to sign because rbw-agent would block on a pinentry prompt nobody may see; run 'rbw unlock' and retry" >&2
+      if [ "${HERDR_ENV:-}" = 1 ]; then
+        echo "git-ssh-sign-rbw: rbw is locked; refusing to sign because rbw-agent would block on a pinentry prompt nobody may see. Do not ask the user in chat to run rbw unlock: use the herdr-tab-handoff skill to pre-type rbw unlock in a new Herdr tab, then confirm with rbw unlocked and retry." >&2
+      else
+        echo "git-ssh-sign-rbw: rbw is locked; refusing to sign because rbw-agent would block on a pinentry prompt nobody may see; run 'rbw unlock' and retry" >&2
+      fi
       exit 1
     fi
     export SSH_AUTH_SOCK="$sock"
