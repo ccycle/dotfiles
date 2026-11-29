@@ -10,6 +10,11 @@ with lib;
 let
   cfg = config.services.forgejo;
   composeFile = ./compose.yaml;
+  composeExecEnv = ''
+    export FORGEJO_DATA_DIR="${cfg.dataDir}"
+    export FORGEJO_EXTERNAL_URL="https://forgejo.${config.networking.hostName}.internal"
+    export FORGEJO_CADDY_CA_CERT="${cfg.dataDir}/caddy-ca.crt"
+  '';
   waitForMount = import ../../utils/waitForMount.nix;
 in
 {
@@ -284,12 +289,7 @@ in
         script = ''
           set -euo pipefail
 
-          # docker-compose parses the whole compose file (including the
-          # volumes section) even for `exec`, so these must be set even
-          # though exec doesn't start a new container.
-          export FORGEJO_DATA_DIR="${cfg.dataDir}"
-          export FORGEJO_EXTERNAL_URL="https://forgejo.${config.networking.hostName}.internal"
-          export FORGEJO_CADDY_CA_CERT="${cfg.dataDir}/caddy-ca.crt"
+          ${composeExecEnv}
 
           FORGEJO_OIDC_CLIENT_ID="forgejo"
           FORGEJO_OIDC_CLIENT_SECRET=$(cat ${config.sops.secrets.forgejo_oidc_client_secret.path})
@@ -511,13 +511,7 @@ in
         script = ''
           set -euo pipefail
 
-          # docker-compose parses the whole compose file (including the
-          # volumes section) even for `exec`, so these must be set even
-          # though exec doesn't start a new container - same requirement
-          # as forgejo-oidc-bootstrap above.
-          export FORGEJO_DATA_DIR="${cfg.dataDir}"
-          export FORGEJO_EXTERNAL_URL="https://forgejo.${config.networking.hostName}.internal"
-          export FORGEJO_CADDY_CA_CERT="${cfg.dataDir}/caddy-ca.crt"
+          ${composeExecEnv}
 
           RUNNER_DIR="${cfg.runnerDataDir}"
           mkdir -p "$RUNNER_DIR"
@@ -647,6 +641,7 @@ in
             exit 0
           fi
 
+          ${composeExecEnv}
           DUMP_FILE="/data/dumps/forgejo-dump-$(date +%Y%m%d-%H%M%S).zip"
           ${pkgs.docker-compose}/bin/docker-compose -f ${composeFile} exec -T -u git forgejo \
             forgejo dump --file "$DUMP_FILE" --type zip
