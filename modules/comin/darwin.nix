@@ -29,6 +29,12 @@ in
       pkgs.runCommand "system-applications-unmanaged-on-comin-hosts" { } "mkdir -p $out/Applications"
     );
 
+    system.activationScripts.preActivation.text = ''
+      if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$systemConfig" ]; then
+        ${config.nix.package}/bin/nix-env --profile /nix/var/nix/profiles/system --set "$systemConfig"
+      fi
+    '';
+
     environment.etc."comin/allowed_signers".text =
       ''ccycle713@gmail.com namespaces="git" ${builtins.readFile signingKey}'';
 

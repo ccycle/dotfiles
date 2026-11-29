@@ -139,6 +139,15 @@ Adding `grep` to the daemon `PATH` was rejected: the stub would still
 do nothing, and print a longer deprecation warning instead.
 The patch can go once upstream comin stops calling `activate-user`.
 
+## Keep `/nix/var/nix/profiles/system` on the deployed generation
+
+comin records each deployment in its own profile, `system-profiles/comin`, and leaves `/nix/var/nix/profiles/system` on the last manual `darwin-rebuild switch`.
+nix-darwin's `org.nixos.activate-system` daemon reads that system profile, links its `/etc` and points `/run/current-system` at it, both at boot and whenever its plist changes, and the plist changes whenever a file is added to or removed from `/etc`.
+On 2026-11-29 the deploy that added `/etc/caddy/sites/ntfy.caddy` reloaded that daemon at 10:35:30, which put `/etc` back to the 2026-11-28 generation just before Caddy restarted, so Caddy came up without the ntfy site and nothing restarted it until a manual kickstart.
+The `preActivation` script in [darwin.nix](darwin.nix) points the system profile at the generation being activated, before `/etc` and launchd are set up, so the daemon re-applies the same generation.
+It also makes the generation that a reboot or `darwin-rebuild --rollback` starts from the one comin last deployed.
+Rejected: a check comparing `/etc/caddy/sites` with the hostnames Caddy serves. It would catch only Caddy, while every other `/etc` file added in the same deploy was reverted too.
+
 ## No `/Applications/Nix Apps` on comin hosts
 
 nix-darwin aborts activation unless it can write into every bundle in
