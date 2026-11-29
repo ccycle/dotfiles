@@ -15,7 +15,7 @@ let
   # reaches it; the tailnet ACL (80/443 only) and 127.0.0.1 binding keep it
   # unreachable from anywhere else.
   oauth2ProxyPort = 4180;
-  deleteHandlerPort = 4181;
+  deleteHandlerPort = 4183;
 in
 {
   options.services.staticReports = {
