@@ -13,17 +13,8 @@
 // instead (see `attachLog`).
 import { test, expect } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-  existsSync,
-  statSync,
-  readdirSync,
-} from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, existsSync, statSync, readFileSync } from "node:fs";
 import path from "node:path";
-import os from "node:os";
 
 const BASE_URL = requireEnv("FORGEJO_EXTERNAL_URL");
 const PROJECT_NAME = requireEnv("FORGEJO_TEST_PROJECT_NAME");
@@ -168,6 +159,7 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
         BASE_URL.replace("http://", `http://${ADMIN_USER}:${adminToken}@`) +
         `/${ADMIN_USER}/${TEST_REPO}.git`;
       git("clone", "-q", cloneUrl, repoDir);
+      git("-C", repoDir, "config", "commit.gpgsign", "false");
       note(`cloned ${ADMIN_USER}/${TEST_REPO} to ${repoDir}`);
       mkdirSync(path.join(repoDir, ".forgejo/workflows"), { recursive: true });
       writeFileSync(
@@ -435,27 +427,43 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
     await step(
       `retention pruning keeps exactly ${BACKUP_RETENTION_COUNT} generations`,
       async () => {
-        const retentionDir = mkdtempSync(path.join(os.tmpdir(), "forgejo-retention-"));
+        const retentionDir = `/data/dumps/e2e-retention-${Date.now()}`;
+        fexec("-u", "git", "forgejo", "mkdir", "-p", retentionDir);
         try {
           for (let i = 1; i <= 9; i++) {
-            const f = path.join(retentionDir, `forgejo-dump-gen${i}.zip`);
-            writeFileSync(f, "");
-            const mtime = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
-            execFileSync("touch", ["-t", formatTouchTimestamp(mtime), f]);
+            fexec(
+              "-u",
+              "git",
+              "forgejo",
+              "touch",
+              "-d",
+              `2026-01-0${i}`,
+              `${retentionDir}/forgejo-dump-gen${i}.zip`,
+            );
           }
           note(`seeded 9 fake dump generations in ${retentionDir}`);
-          // The exact one-liner forgejo-backup's launchd script uses.
-          execFileSync("bash", [
+          const retained = fexec(
+            "-u",
+            "git",
+            "forgejo",
+            "sh",
             "-c",
-            `ls -1t "${retentionDir}"/forgejo-dump-*.zip 2>/dev/null | tail -n +$((${BACKUP_RETENTION_COUNT} + 1)) | xargs -r rm -f`,
-          ]);
-          const remaining = readdirSync(retentionDir).filter((f) => f.startsWith("forgejo-dump-"));
-          expect(remaining.length).toBe(BACKUP_RETENTION_COUNT);
-          note(
-            `ran the retention one-liner -> ${remaining.length} generation(s) remain (expected ${BACKUP_RETENTION_COUNT})`,
+            readFileSync(new URL("../../../prune-dumps.sh", import.meta.url), "utf8"),
+            "sh",
+            retentionDir,
+            String(BACKUP_RETENTION_COUNT),
           );
+          const remaining = fexec("-u", "git", "forgejo", "ls", retentionDir).split("\n");
+          expect(remaining.sort()).toEqual(
+            Array.from(
+              { length: BACKUP_RETENTION_COUNT },
+              (_, i) => `forgejo-dump-gen${i + 3}.zip`,
+            ).sort(),
+          );
+          expect(retained).toBe(String(BACKUP_RETENTION_COUNT));
+          note(`prune-dumps.sh kept the ${retained} newest generations`);
         } finally {
-          rmSync(retentionDir, { recursive: true, force: true });
+          fexec("-u", "git", "forgejo", "rm", "-rf", retentionDir);
         }
       },
     );
@@ -466,8 +474,3 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
     await attachLog("execution-transcript.txt", transcript.join("\n"));
   }
 });
-
-function formatTouchTimestamp(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
-}
