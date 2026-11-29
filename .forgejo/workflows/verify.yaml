@@ -37,25 +37,22 @@ jobs:
           fi
 
       - name: Run verify-change
+        id: verify
         if: steps.gate.outputs.relevant == 'true'
         run: .agents/skills/verify-change/scripts/check.sh
 
-      # Requires this runner's System keychain to trust the Caddy internal CA
-      # for https://cache.mac-mini-m4-pro.internal (see .agents/skills/attic-credentials
-      # for the manual CA-trust step - security add-trusted-cert on the
-      # System keychain triggers a GUI SecurityAgent prompt, so this has to
-      # be done once via Screen Sharing/console login, not SSH).
       - name: Build and push to Attic
         if: steps.gate.outputs.relevant == 'true'
         env:
           ATTIC_TOKEN: ${{ secrets.ATTIC_CI_TOKEN }}
+          MAC_MINI_M4_PRO_OUT: ${{ steps.verify.outputs.mac-mini-m4-pro }}
+          MAC_MINI_M4_OUT: ${{ steps.verify.outputs.mac-mini-m4 }}
         run: |
-          OUT_PATHS=$(nix build \
-            .#darwinConfigurations.mac-mini-m4-pro.system \
-            .#darwinConfigurations.mac-mini-m4.system \
-            --impure --no-update-lock-file --print-out-paths)
-          nix run github:zhaofengli/attic -- login dotfiles-ci \
+          : "${MAC_MINI_M4_PRO_OUT:?verify-change did not output the mac-mini-m4-pro system path}"
+          : "${MAC_MINI_M4_OUT:?verify-change did not output the mac-mini-m4 system path}"
+          ATTIC="$(nix build --inputs-from . attic --no-link --print-out-paths)/bin/attic"
+          "$ATTIC" login dotfiles-ci \
             https://cache.mac-mini-m4-pro.internal "$ATTIC_TOKEN" --set-default
-          if ! nix run github:zhaofengli/attic -- push dotfiles $OUT_PATHS; then
+          if ! "$ATTIC" push dotfiles "$MAC_MINI_M4_PRO_OUT" "$MAC_MINI_M4_OUT"; then
             echo "Warning: attic push failed; cache not updated. Build itself succeeded." >&2
           fi

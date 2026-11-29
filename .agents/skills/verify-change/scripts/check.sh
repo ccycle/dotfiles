@@ -169,6 +169,9 @@ function build_dry_run() {
   local system_out
   system_out=$(nix build "$target" --impure -L --no-link --print-out-paths)
   echo "✅ $profile build passed."
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "${profile}=${system_out}" >>"$GITHUB_OUTPUT"
+  fi
 
   check_expected_bins "$flake_path" "$config" "$system_out"
 }
