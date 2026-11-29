@@ -48,8 +48,8 @@ while [ $# -gt 0 ]; do
     ;;
   esac
 done
-[[ "$pr" =~ ^[0-9]+$ ]] || die "a numeric <pr-number> is required"
-[[ "$interval" =~ ^[0-9]+$ ]] || die "--interval must be a number of seconds"
+[[ $pr =~ ^[0-9]+$ ]] || die "a numeric <pr-number> is required"
+[[ $interval =~ ^[0-9]+$ ]] || die "--interval must be a number of seconds"
 
 origin=$(git remote get-url origin 2>/dev/null) || die "no 'origin' remote"
 origin=${origin%.git}
