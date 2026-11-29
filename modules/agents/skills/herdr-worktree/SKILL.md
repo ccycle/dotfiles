@@ -77,7 +77,7 @@ start the retro skill, which waits for the merge before looking back.
 
 ```
 ...
-Then open a PR for the branch (the forgejo-create-pr skill on Forgejo, `gh pr create` on GitHub), and use the retro skill (/retro).
+Then open a PR for the branch: on Forgejo with the forgejo-create-pr skill, which starts the retro skill itself; on GitHub with `gh pr create`, then use the retro skill (/retro).
 ```
 
 Only add this instruction if the user explicitly requested it in the task.

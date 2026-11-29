@@ -85,7 +85,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```
    - `<verify-command>` is the local verification that must pass before a rebased branch is pushed (in the dotfiles repo, `.agents/skills/verify-change/scripts/check.sh <profile>`).
    - Report its last line as the verdict. `not mergeable: CI failed` goes back to step 8, and `not mergeable: conflict in <files>` needs a manual rebase (it already kept both sides where both only appended to a file). Exit 3 is a blocker only the user can clear (for `rbw is locked`, hand `rbw unlock` over in a Herdr tab; for a stuck runner, say so), so ask instead of retrying.
-   - Never merge the PR yourself; the verdict is the end of the workflow.
+   - Never merge the PR yourself.
 
 10. **Triage Review Comments**
 
@@ -95,6 +95,11 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 - Fix confirmed findings in a new commit, push, then reply with `fj pr comment <N> "<reply>"` citing the fix commit.
 - Answer a claim the code disproves with the concrete disproof (the command and its output, or the `file:line`).
 - Escalate anything touching secrets, auth, billing, or data loss to the user instead of deciding it.
+
+11. **Start the Retro**
+
+- When `HERDR_ENV=1`, start the retro skill for this PR right after steps 9 and 10, without asking; it waits for the merge in the background.
+- Review comments that arrive while it waits go through step 10; the wait keeps running.
 
 ## Sources
 
