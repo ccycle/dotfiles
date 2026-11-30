@@ -67,3 +67,9 @@ Compose project names come from the `name:` field in the module's `compose.yaml`
 - `darwin-rebuild switch` reloads only the launchd jobs whose definition
   changed; unchanged jobs keep running as-is. Check status before assuming a
   rebuild restarted anything.
+- comin unloads itself when a deploy changes its own plist (see
+  [comin design](../../../modules/comin/design.md)). Recover by running the
+  [darwin-rebuild script](../darwin-rebuild/scripts/darwin-rebuild.sh) from a
+  checkout of `origin/main`, which installs the new plist outside comin.
+  If forgejo-runner then leaves runs "waiting", run
+  `sudo -n launchctl kickstart -k system/org.nixos.forgejo-runner`.

@@ -153,21 +153,23 @@ herdr agent read reviewer --source recent-unwrapped --lines 120
 
 If a wait fails or returns `blocked`, inspect `agent get` and `agent read` before deciding what input to send. Use the pane surface only when raw terminal control is intentional.
 
-## Run an ordinary command in another pane
+## Run an ordinary command in another tab
 
-Create a sibling pane with the same geometry rule, preserve the caller's working directory, and keep user focus unchanged:
+Run throwaway commands (tests, builds, smoke runs, experiments) in a new unfocused tab, not a split of the user's pane, so their layout stays untouched. Preserve the caller's working directory:
 
 ```bash
-herdr pane split --current --direction right --cwd "$PWD" --no-focus
+herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label <short-purpose> --no-focus
 ```
 
-Read the new pane ID from `.result.pane.pane_id`, then run and inspect the command:
+Read the new tab ID from `.result.tab.tab_id` and its pane ID from `.result.root_pane.pane_id`, then run and inspect the command:
 
 ```bash
 herdr pane run <returned-pane-id> "just test"
 herdr pane wait-output <returned-pane-id> --match "test result" --timeout 120000
 herdr pane read <returned-pane-id> --source recent-unwrapped --lines 120
 ```
+
+Once you have the result, close the tab you created with `herdr tab close <returned-tab-id>`.
 
 `pane run` atomically sends command text and Enter. `pane wait-output` searches the selected snapshot immediately, so output that already exists can match. Use `--match <text>` for a literal substring or `--regex <pattern>` for a Rust regular expression. Omitting `--timeout` allows an indefinite wait.
 

@@ -184,6 +184,17 @@ override is needed.
 The compose service needs a restart to (re)load apps — `darwin-rebuild
 switch` recreates the container, which picks up new/updated apps.
 
+## Self-built backend image on mac-mini-m4-pro
+
+mac-mini-m4-pro runs `opencloud-unzip-server:latest`, built by [build-backend-image.sh](build-backend-image.sh) from the `feat/unzip-service` branch of the ccycle/opencloud fork, instead of the upstream image.
+The fork adds server-side ZIP extraction (`services/unzip`) and related fixes that upstream does not have; its web counterpart comes from the ccycle/opencloud-web-extension releases via [drv.nix](drv.nix).
+Self-hosting the fork was chosen over waiting for the upstream PR to merge, and it is meant to be permanent.
+
+The cost is that this host no longer follows upstream releases.
+To move to a new OpenCloud version, rebase `feat/unzip-service` onto the new upstream tag, re-run the build script, and run `darwin-rebuild` for mac-mini-m4-pro.
+Other profiles keep the upstream default from [options.nix](options.nix).
+Rollback is deleting the `services.opencloud.image` line in [mac-mini-m4-pro/darwin.nix](../mac-mini-m4-pro/darwin.nix) and rebuilding.
+
 ## Constraints
 
 - Switching a deployment's user-storage driver requires the host data

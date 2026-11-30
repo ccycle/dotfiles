@@ -21,3 +21,5 @@ Put a new skill in `.agents/skills/` if it depends on the repository's structure
 When in doubt, the deciding question is: would this skill still make sense with the dotfiles repository not checked out? If yes, it belongs in `modules/agents/skills/`.
 
 Every skill directory must contain a `SKILL.md` with `name` and `description` front matter. A skill name must never exist in both trees — that is how the stale `smart-commit` duplicate was introduced.
+
+`modules/agents/skills/` is also deployed to a work machine whose repositories live on GitHub. A skill there that talks to a forge picks the host from the origin URL, supports both `gh` (GitHub) and the Forgejo API, and fails hard on an unknown host.

@@ -186,3 +186,11 @@ Now every commit has its own out path, so the next push to `main` replaces a man
 When nothing will be pushed, `comin deployment submit-latest` redeploys comin's last generation (see the [darwin-rebuild skill](../../.agents/skills/darwin-rebuild/SKILL.md)).
 Rejected: patching `IsAlreadyDeployed` to also compare with `/run/current-system`.
 comin calls it only after building a newly fetched commit, which now always has a new out path, so the patch would change nothing.
+
+## Known issue: comin unloads itself when its own plist changes
+
+When a deployed commit changes comin's own launchd plist (store paths in its `PATH`, the `comin.yaml` hash; any nixpkgs bump does this), activation logs "reloading service com.github.nlewo.comin" and stops there.
+The reload kills the comin process that runs the activation, so activation is cut off and comin stays unloaded.
+Seen 2026-11-27 (down about 15 hours) and 2026-11-28 after commit 641eec6.
+Nothing in comin's own log shows it; only the `ScrapeTargetDown` alert on job `comin` does.
+The root-cause fix is open; the manual recovery is in the [service-ops skill](../../.agents/skills/service-ops/SKILL.md).

@@ -30,8 +30,20 @@ The pi agent-state integration stays in activation.
   Wrapping them would add fixed-output hashes to maintain for every upstream release, and that is exactly the kind of breakage this design avoids.
 - **Keep activation but guard it with a timeout**: that limits the delay, but the deploy still depends on GitHub and upstream scripts, and a failure is still easy to miss.
 
+## Built-in Actions Before Custom Keys
+
+Before adding or extending a `[[keys.command]]` in [config.toml](config.toml), check herdr's built-in `keys.*` actions for one that already covers it, and use the built-in if it does.
+The reference for the installed version (`herdr --version`) is `docs/next/website/src/data/config-reference.json` in herdrdev/herdr.
+A custom prefix+o fzf picker was built and debugged before anyone noticed it duplicated the built-in Go to navigator (`keys.goto`), and was removed in PR #181.
+A custom key stays only when no built-in does the job, as with prefix+i.
+
 ## Trade-offs
 
 Plugin versions are no longer declared or pinned in the repository.
 A fresh machine has no plugins until the install script runs, and each host can drift to whatever upstream version it last updated to.
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
+
+The config and scripts are out-of-store symlinks into the main checkout (`custom.dotfiles.dir`), not into the worktree being edited.
+Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.
+When debugging live herdr behavior, diff `~/.config/herdr/config.toml` against the worktree copy first, and rebase the worktree onto main before editing.
+A merged change reaches herdr only after the main checkout is fast-forwarded and `herdr server reload-config` runs.

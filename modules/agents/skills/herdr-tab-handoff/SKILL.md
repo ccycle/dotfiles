@@ -63,6 +63,14 @@ Fall back to the `!`-prefix suggestion from
    herdr pane send-text "$pane" '<exact command>'
    ```
 
+   For a sudo command while the user is away from the Mac (they said so, or
+   `$SSH_TTY`/`$SSH_CONNECTION` is set), type `ssh -t localhost sudo <cmd>`
+   instead, and tell them to expect two password prompts (SSH login, then
+   sudo).
+   A Herdr pane runs under the herdr server in the GUI session and carries no
+   SSH variables, so when sudo's PAM stack has `pam_tid.so`, plain `sudo`
+   there waits for a Touch ID dialog on the Mac's screen.
+
 4. **Ask the user to run it** with AskUserQuestion: name the tab label, show
    the exact command, and tell them to switch to the tab, review it, and
    press Enter.

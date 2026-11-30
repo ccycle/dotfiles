@@ -20,6 +20,7 @@ Keep facts, numbers, names, code, links, and the intended tone unchanged.
 ## Sentences
 
 - One idea per sentence; split any sentence a reader would reread.
+- In files (docs, comments, skill files), start each sentence on a new line and never wrap mid-sentence, so a diff touches only the sentences that changed.
 - Active voice with a named actor, unless the actor is unknown or irrelevant.
 - No trailing "-ing" clause that adds no fact ("…, ensuring reliability").
 - No "not just X, but Y" and no "from X to Y" unless X and Y sit on a real scale.
