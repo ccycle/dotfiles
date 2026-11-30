@@ -60,6 +60,26 @@ check_http "Forgejo (HTTPS)" "https://forgejo.${HOSTNAME}.internal" "--insecure"
 
 echo ""
 
+# --- 4. Runner Labels ---
+echo "=== 🏃 Runner Labels ==="
+
+FORGEJO_HOST="forgejo.${HOSTNAME}.internal"
+FJ_KEYS="$HOME/Library/Application Support/Cyborus.forgejo-cli/keys.json"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+WORKFLOW_LABELS=$(yq -o=json '[.jobs[]."runs-on"] | flatten' "$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"/.forgejo/workflows/*.yaml | jq -sc 'add | unique')
+FJ_TOKEN=$(jq -r --arg h "$FORGEJO_HOST" '.hosts[$h].token // empty' "$FJ_KEYS" 2>/dev/null || true)
+if [ -z "$FJ_TOKEN" ]; then
+  fail "No fj token for $FORGEJO_HOST in $FJ_KEYS; run fj auth login"
+elif ! RUNNERS=$(printf 'header = "Authorization: token %s"\n' "$FJ_TOKEN" |
+  curl -sf --max-time 10 -K - "https://${FORGEJO_HOST}/api/v1/admin/actions/runners"); then
+  fail "GET /api/v1/admin/actions/runners failed (the fj token needs an admin user)"
+else
+  IFS=$'\t' read -r verdict message < <(jq -r --argjson want "$WORKFLOW_LABELS" -f "$SCRIPT_DIR/runner-labels.jq" <<<"$RUNNERS")
+  "$verdict" "$message"
+fi
+
+echo ""
+
 # --- Result ---
 if [ "$FAILED" -eq 0 ]; then
   echo "🎉 All smoke tests passed!"

@@ -22,6 +22,7 @@ Run from the repository root:
    - Forgejo: `http://127.0.0.1:3000/api/healthz`
 3. **Caddy Reverse Proxy**: Verifies HTTPS access through Caddy:
    - `https://forgejo.<hostname>.internal`
+4. **Runner Labels**: Fails unless one runner's server-side labels (`GET /api/v1/admin/actions/runners`, authenticated with the admin user's `fj` token) cover every `runs-on` label in [the workflows](../../../.forgejo/workflows/). Forgejo matches `runs-on` by exact string, so a runner registered with raw `macos-latest:host` labels leaves every job `waiting` with nothing in the runner or Forgejo logs.
 
 ## When to Use
 
