@@ -17,6 +17,7 @@
   config = {
     # Required for launchd.user.agents
     system.primaryUser = username;
+    system.configurationRevision = inputs.self.rev or inputs.self.dirtyRev;
 
     users.users."${username}" = {
       home = homeDirectory;
