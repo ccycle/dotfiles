@@ -53,8 +53,8 @@ in
 
     image = mkOption {
       type = types.str;
-      default = "opencloudeu/opencloud-rolling:latest";
-      description = "Docker image to run for the opencloud service. Defaults to the upstream image; override per-profile to run a self-built image (see modules/opencloud/build-backend-image.sh) containing out-of-tree backend services not present upstream.";
+      example = "opencloudeu/opencloud-rolling:9.2.0";
+      description = "Docker image to run for the opencloud service, pinned per host and bumped by hand. A host may instead run a self-built image (see modules/opencloud/build-backend-image.sh) containing out-of-tree backend services not present upstream.";
     };
   };
 

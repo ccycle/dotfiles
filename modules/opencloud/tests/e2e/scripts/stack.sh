@@ -134,6 +134,8 @@ derive_env() {
   export POCKET_ID_KEY_FILE="$ENCRYPTION_KEY_FILE"
   export POCKET_ID_VOLUME_NAME="${PROJECT_NAME}-pocket-id-data"
 
+  OPENCLOUD_IMAGE="$(nix eval --raw "$REPO_ROOT#darwinConfigurations.mac-mini-m4.config.services.opencloud.image")"
+  export OPENCLOUD_IMAGE
   export OPENCLOUD_DATA_DIR="$STATE_DIR/opencloud/data"
   export OPENCLOUD_CONFIG_DIR="$STATE_DIR/opencloud/config"
   export OPENCLOUD_USER_FILES_DIR="$STATE_DIR/opencloud/user-files"

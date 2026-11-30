@@ -19,6 +19,7 @@
 
   services.tailscale.splitDns.enable = true;
   services.opencloud.enable = true;
+  services.opencloud.image = "opencloudeu/opencloud-rolling:9.2.0";
   services.caddy.enable = true;
   custom.dnsmasq.enable = true;
   services.immich.enable = true;
