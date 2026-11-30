@@ -21,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Put sops and age on PATH
+        run: nix build --inputs-from . nixpkgs#sops nixpkgs#age --no-link --print-out-paths | sed 's|$|/bin|' >>"$GITHUB_PATH"
+
       # bws-agent.test.sh needs an unlocked rbw and a real Bitwarden Secrets
       # Manager project (see modules/agents/skills/bws/scripts/bws-agent.test.sh).
       - name: Run tests

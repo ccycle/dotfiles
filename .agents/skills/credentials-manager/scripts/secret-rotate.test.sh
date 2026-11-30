@@ -4,8 +4,9 @@ set -uo pipefail
 usage="usage: secret-rotate.test.sh [bws-project-id holding the BWS_SMOKE_TEST fixture]"
 bws_project="${1:-}"
 src="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-real_rbw="$(command -v rbw)" || {
-  echo "rbw not on PATH; $usage" >&2
+real_rbw="$(command -v rbw)"
+[ -z "$bws_project" ] || [ -n "$real_rbw" ] || {
+  echo "the bws case needs rbw on PATH; $usage" >&2
   exit 1
 }
 failures=0

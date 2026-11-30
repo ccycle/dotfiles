@@ -21,7 +21,8 @@ fixture() {
 
 check() {
   local name="$1" expected="$2" expected_line="$3" timeout="$4"
-  PATH="$stub_dir:$PATH" "$script" origin "$sha" "$timeout" 0 >"$stub_dir/out" 2>&1
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=https://f/o/r \
+    PATH="$stub_dir:$PATH" "$script" origin "$sha" "$timeout" 0 >"$stub_dir/out" 2>&1
   local actual=$?
   if [ "$actual" = "$expected" ] && grep -qF -- "$expected_line" "$stub_dir/out"; then
     echo "ok   $name"
