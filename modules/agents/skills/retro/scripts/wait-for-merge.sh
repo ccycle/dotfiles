@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: wait-for-merge.sh <pr-number> [--interval <seconds>]
+Usage: wait-for-merge.sh <pr-number> [--interval <seconds>] [--verify <command>]
 
 Poll pull request <pr-number> of the current repository's origin until it is
 no longer open. Once it is merged, fast-forward the checkout of its base
@@ -19,9 +19,22 @@ Exit status:
      (e.g. gh cannot read its token because rbw is locked)
   3  merged, but the base branch checkout could not be fast-forwarded
   4  still open, but its base branch has commits its head lacks
-     (it can no longer fast-forward; rebase it, then wait again)
+     (it can no longer fast-forward; rebase it, then wait again);
+     only without --verify
+  5  --verify was given, and bringing the PR back on top of its base
+     failed: a conflict, a failed <command>, red CI (Forgejo), or a
+     blocker only the user can clear (e.g. signing with rbw locked)
 
 --interval defaults to 60 seconds.
+
+With --verify, a PR that falls behind its base is brought back on top of
+it, and the wait goes on. Run from the PR's worktree. The PR is never
+merged.
+
+  github.com        forgejo-create-pr/scripts/rebase-push.sh: rebase, run
+                    <command>, git push --force-with-lease
+  other https host  forgejo-create-pr/scripts/mergeable.sh: the same, then
+                    wait for green CI on the new head
 EOF
 }
 
@@ -30,11 +43,15 @@ die() {
   exit 2
 }
 
-pr='' interval=60
+pr='' interval=60 verify=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --interval)
     interval=${2:?--interval needs a value}
+    shift 2
+    ;;
+  --verify)
+    verify=${2:?--verify needs a command}
     shift 2
     ;;
   -h | --help)
@@ -57,6 +74,7 @@ done
 
 origin=$(git config --get remote.origin.url) || die "no 'origin' remote"
 origin=${origin%.git}
+pr_skill="$(dirname "$0")/../../forgejo-create-pr/scripts"
 
 case "$origin" in
 https://github.com/* | https://*@github.com/* | git@github.com:*)
@@ -64,6 +82,7 @@ https://github.com/* | https://*@github.com/* | git@github.com:*)
   pr_state() {
     gh pr view "$pr" --json state,baseRefName,headRefOid -q '"\(.state | ascii_downcase) \(.baseRefName) \(.headRefOid)"'
   }
+  catch_up() { "$pr_skill/rebase-push.sh" . origin "$base" "$verify"; }
   ;;
 https://*)
   host=${origin%/*/*}
@@ -71,6 +90,7 @@ https://*)
   pr_state() {
     curl -fsS "$api" | jq -er '"\(if .merged then "merged" else .state end) \(.base.ref) \(.head.sha)"'
   }
+  catch_up() { "$pr_skill/mergeable.sh" origin "$pr" "$verify"; }
   ;;
 *) die "unsupported origin: $origin" ;;
 esac
@@ -96,7 +116,12 @@ while :; do
     0) sleep "$interval" ;;
     1)
       printf 'PR #%s is behind its base %s.\n' "$pr" "$base"
-      exit 4
+      [ -n "$verify" ] || exit 4
+      catch_up || {
+        printf 'PR #%s could not be brought back on top of %s.\n' "$pr" "$base"
+        exit 5
+      }
+      sleep "$interval"
       ;;
     *) die "cannot compare PR #$pr head $head with origin/$base" ;;
     esac

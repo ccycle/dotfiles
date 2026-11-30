@@ -11,17 +11,18 @@ Run inside the herdr worktree whose task just finished, before it is removed: th
 ## 1. Wait for the merge
 
 Take the PR number from this conversation (the PR this session opened); if there is none, ask the user.
-Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session:
+Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) from the PR's worktree as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session.
+Pass the command that verified the PR (the same one given to `mergeable.sh`), so a PR that other merges push behind its base is rebased, verified, and pushed again without waking you:
 
 ```bash
-~/.claude/skills/retro/scripts/wait-for-merge.sh <N>
+~/.claude/skills/retro/scripts/wait-for-merge.sh <N> --verify '<verify-command>'
 ```
 
 - Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
 - Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
 - Exit 1, closed without merging: tell the user and stop.
-- Exit 4, still open but its base moved past its head: rerun the mergeability check, then start the wait again.
-  Forgejo: step 9 of the [forgejo-create-pr skill](../forgejo-create-pr/SKILL.md) (`mergeable.sh`); GitHub: rebase onto the base, run the verify command, and `git push --force-with-lease`.
+- Exit 5, catching up with the base failed (conflict, failed verification, red CI, or a blocker such as `rbw is locked`): relay its last lines.
+  Resolve a conflict or a red CI as in step 9 of the [forgejo-create-pr skill](../forgejo-create-pr/SKILL.md), hand off `rbw unlock` for a blocker, then start the wait again.
   Never merge the PR.
 - Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
