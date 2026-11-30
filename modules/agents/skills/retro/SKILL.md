@@ -29,7 +29,7 @@ Whenever the base moves past the PR's head, the script rebases, verifies, force-
 
 ## 2. Collect findings
 
-This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR comments and the failed CI runs (GitHub: `gh pr view <N> --comments` and `gh pr checks <N>`; Forgejo: `fj pr view <N> comments` and `<api>/actions/runs?status=failure` filtered to this branch or `#<N>`).
+This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR comments and the failed CI runs (GitHub: `gh pr view <N> --comments` and `gh pr checks <N>`; Forgejo: `fj pr view <N> comments` and `<api>/actions/runs?status=failure` filtered to this branch or `#<N>`), and the permission prompts the user answered, which the conversation does not show when approved ([scripts/human-decisions.sh](scripts/human-decisions.sh): one TSV row per approved or rejected tool call, with the rule or check that stopped it).
 Read a failed run's log only when the conversation does not explain the failure, and then only the tail of the failing step.
 
 List each place where work was lost:
