@@ -176,3 +176,13 @@ meets the same App Management gate (untested).
 The bundles already in `/Applications/Nix Apps` still trip the check
 before activation can remove them, so a host needs one
 `darwin-rebuild switch` from a GUI session after this lands.
+
+## Manual rebuilds stay until the next commit on `main`
+
+comin decides whether to deploy by comparing the new generation's out path with the one it deployed last (`IsAlreadyDeployed` in comin's `internal/deployer/deployer.go`), never with the running system.
+A manual `darwin-rebuild switch` from a worktree therefore stays active until comin builds a commit whose out path differs from its last deployment; restarting comin does not help, because the last deployment is reloaded from its store.
+Before `system.configurationRevision` was set from `self.rev` in the root [darwin.nix](../../darwin.nix), a commit that changed nothing in the system closure kept the old out path, so on 2026-11-30 comin skipped two new commits of `main` and left a 03:20 worktree generation running for over an hour.
+Now every commit has its own out path, so the next push to `main` replaces a manual generation.
+When nothing will be pushed, `comin deployment submit-latest` redeploys comin's last generation (see the [darwin-rebuild skill](../../.agents/skills/darwin-rebuild/SKILL.md)).
+Rejected: patching `IsAlreadyDeployed` to also compare with `/run/current-system`.
+comin calls it only after building a newly fetched commit, which now always has a new out path, so the patch would change nothing.

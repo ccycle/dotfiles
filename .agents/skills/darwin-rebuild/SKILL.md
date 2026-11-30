@@ -26,6 +26,9 @@ Pass a profile only when the user names one.
 - After modifying `.nix` files and confirming `verify-change` passes
 - When deploying configuration changes to the current machine
 
+On a host with comin enabled, the generation this script switches to stays until the next commit on `main` is deployed.
+To go back to comin's last deployment without pushing, run `comin deployment submit-latest` (no sudo; why comin does not revert on its own is in the [comin design](../../../modules/comin/design.md)).
+
 ## Prerequisites
 
 - Run `verify-change` first to ensure no build errors
