@@ -5,6 +5,16 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 tmp="$(mktemp -d)"
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
+skills="$tmp/skills"
+mkdir -p "$skills/retro/scripts" "$skills/forgejo-create-pr/scripts"
+cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/retro/scripts/"
+cp "$here/../../forgejo-create-pr/scripts/rebase-push.sh" "$skills/forgejo-create-pr/scripts/"
+cat >"$skills/forgejo-create-pr/scripts/mergeable.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_DIR/mergeable-calls"
+exit "$(cat "$STUB_DIR/mergeable-rc")"
+EOF
+chmod +x "$skills/forgejo-create-pr/scripts/mergeable.sh"
 failures=0
 
 check() {
@@ -32,7 +42,7 @@ done
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
-jq -nr --arg s "$state" --arg h "$(cat "$STUB_DIR/head")" \
+jq -nr --arg s "$state" --arg h "$(git --git-dir="$STUB_DIR/origin.git" rev-parse feature)" \
   '{state: ($s | ascii_upcase), baseRefName: "main", headRefOid: $h}' | jq -r "$q"
 EOF
 cat >"$tmp/bin/curl" <<'EOF'
@@ -40,7 +50,7 @@ cat >"$tmp/bin/curl" <<'EOF'
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
-jq -n --arg s "$state" --arg h "$(cat "$STUB_DIR/head")" \
+jq -n --arg s "$state" --arg h "$(git --git-dir="$STUB_DIR/origin.git" rev-parse feature)" \
   '{state: $s, merged: false, base: {ref: "main"}, head: {sha: $h}}'
 EOF
 chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
@@ -56,25 +66,32 @@ setup() {
   git -C "$tmp/feature" commit -q --allow-empty -m init
   git -C "$tmp/feature" push -q origin main
   git -C "$tmp/feature" switch -q -c feature
-  git -C "$tmp/feature" commit -q --allow-empty -m feature
-  git -C "$tmp/feature" push -q origin feature
-  git -C "$tmp/feature" rev-parse HEAD >"$tmp/head"
+  echo feature >"$tmp/feature/f"
+  git -C "$tmp/feature" add f
+  git -C "$tmp/feature" commit -q -m feature
+  git -C "$tmp/feature" push -q -u origin feature
   echo 0 >"$tmp/polls"
+  rm -f "$tmp/mergeable-calls"
 }
 
 advance_base() {
   git clone -q "$tmp/origin.git" "$tmp/other"
-  git -C "$tmp/other" commit -q --allow-empty -m "base moved"
+  echo "${1:-other}" >"$tmp/other/${1:-g}"
+  git -C "$tmp/other" add -A
+  git -C "$tmp/other" commit -q -m "base moved"
   git -C "$tmp/other" push -q origin main
 }
+conflicting_base() { advance_base f; }
 
 run_wait() {
-  (cd "$tmp/feature" && "$here/wait-for-merge.sh" 7 --interval 0) >"$tmp/out" 2>&1
+  (cd "$tmp/feature" && "$skills/retro/scripts/wait-for-merge.sh" 7 "${1-true}" --interval 0) >"$tmp/out" 2>&1
   echo $? >"$tmp/rc"
 }
 rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
 polls_are() { [ "$(cat "$tmp/polls")" = "$1" ]; }
 out_has() { grep -q "$1" "$tmp/out"; }
+base_in_head() { git --git-dir="$tmp/origin.git" merge-base --is-ancestor main feature; }
+mergeable_called_with() { [ "$(cat "$tmp/mergeable-calls" 2>/dev/null)" = "$1" ]; }
 
 for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   setup "$url"
@@ -84,11 +101,45 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url on top of base: polled three times" polls_are 3
 
   setup "$url"
-  advance_base
   printf 'open\n' >"$tmp/states"
-  run_wait
-  check "$url behind base: exits 4" rc_is 4
-  check "$url behind base: names PR and base" out_has "PR #7 is behind its base main"
+  run_wait ''
+  check "$url without a verify command: usage error (exit 2)" rc_is 2
+  check "$url without a verify command: never polls" polls_are 0
+done
+
+url=https://github.com/o/r
+setup "$url"
+advance_base
+printf 'open\nopen\nclosed\n' >"$tmp/states"
+run_wait
+check "github behind base: rebases, keeps waiting until closed (exit 1)" rc_is 1
+check "github behind base: pushed head contains the new base" base_in_head
+check "github behind base: polled three times" polls_are 3
+
+setup "$url"
+conflicting_base
+printf 'open\n' >"$tmp/states"
+run_wait
+check "github behind base with a conflict: exits 4" rc_is 4
+check "github behind base with a conflict: names the file" out_has "conflict in f"
+
+setup "$url"
+advance_base
+printf 'open\n' >"$tmp/states"
+run_wait false
+check "github behind base, verify fails: exits 4" rc_is 4
+check "github behind base, verify fails: head not pushed" eval '! base_in_head'
+
+url=https://forgejo.example.invalid/o/r
+for rc_expect in "0 1" "1 4" "3 5" "2 2"; do
+  read -r rc expect <<<"$rc_expect"
+  setup "$url"
+  advance_base
+  echo "$rc" >"$tmp/mergeable-rc"
+  printf 'open\nclosed\n' >"$tmp/states"
+  run_wait 'make check'
+  check "forgejo behind base, mergeable.sh exits $rc: wait exits $expect" rc_is "$expect"
+  check "forgejo behind base, mergeable.sh exits $rc: called with remote, PR, verify" mergeable_called_with "origin 7 make check"
 done
 
 [ "$failures" -eq 0 ] || {
