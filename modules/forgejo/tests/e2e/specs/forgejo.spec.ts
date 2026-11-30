@@ -300,6 +300,20 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
       "re-register while the runner is polling, as forgejo-runner-bootstrap does on boot and activation",
       async () => {
         registerRunner();
+
+        const res = await request.get("/api/v1/admin/actions/runners", {
+          headers: authHeaders(),
+        });
+        expect(res.ok(), `list runners: ${res.status()} ${await res.text()}`).toBeTruthy();
+        const runners = (await res.json()) as Array<{ name: string; labels: string[] }>;
+        const runner = runners.find((r) => r.name === RUNNER_NAME);
+        expect(runner?.labels, "server-side labels are the ones the runner declared").toEqual([
+          "macos-latest",
+          "native",
+        ]);
+        note(
+          `GET /api/v1/admin/actions/runners -> ${RUNNER_NAME} labels ${JSON.stringify(runner?.labels)}`,
+        );
       },
     );
 
