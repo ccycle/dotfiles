@@ -28,6 +28,7 @@ grep -rho 'launchd\.user\.agents\.[a-zA-Z0-9-]*' modules --include='*.nix' | sor
 sudo -n launchctl kickstart -k system/org.nixos.<name>
 
 # comin (label set by the comin module, not org.nixos.*)
+# its log is /var/log/comin.log, also set by the upstream comin module
 sudo -n launchctl kickstart -k system/com.github.nlewo.comin
 
 # user agent (llm-server, mlx-server, opencode-web, ...)
