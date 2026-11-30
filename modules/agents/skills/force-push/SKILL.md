@@ -16,6 +16,7 @@ Force push the current branch to origin using `git push origin HEAD --force-with
    - Run `git branch --show-current` to identify the current branch.
    - If on `main` or `master`, stop and do not push: main changes only through a merged Forgejo PR.
    - Run `git status` to confirm the working tree state.
+   - Run [scripts/check-signed.sh](scripts/check-signed.sh) `origin`. If it exits non-zero, do not push: re-sign the listed commits as its message says, because a protected branch that requires signed commits rejects the merge.
 
 2. **Execute Force Push**
    - Run `git push origin HEAD --force-with-lease`.
