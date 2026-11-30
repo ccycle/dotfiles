@@ -552,7 +552,7 @@ in
             forgejo forgejo-cli actions register \
             --secret "$SECRET" \
             --name "${config.networking.hostName}" \
-            --labels "${concatStringsSep "," cfg.runnerLabels}")
+            --keep-labels)
 
           if [ ! -f "$CONFIG_FILE" ]; then
             ${pkgs.forgejo-runner}/bin/forgejo-runner generate-config > "$CONFIG_FILE"

@@ -56,8 +56,20 @@ a 40-hex-char secret once (`forgejo-cli actions generate-secret`,
 guaranteed to match the format the server expects), persists it under
 `runnerDataDir`, and re-runs `forgejo-cli actions register` on every
 boot - that subcommand is documented as idempotent, so repeating it
-with the same secret is safe and picks up label/name changes from a
-rebuild without a manual re-registration step.
+with the same secret is safe and picks up name changes from a rebuild
+without a manual re-registration step.
+
+**`register` runs with `--keep-labels`; the runner's own `Declare` owns
+the labels.** `register --labels` stores the raw `name:host` strings,
+while the runner declares the bare names and Forgejo matches `runs-on`
+by exact string. The bootstrap is not ordered after the runner (the
+runner only waits for `config.yaml`, which already exists after the
+first boot), so on 2026-11-28 (comin activation) and 2026-11-30 (host
+restart) a `register` that landed just after `Declare` left the runner
+polling with labels no job matches: no errors, runs stuck `waiting`
+until a kickstart re-declared. A `runnerLabels` change therefore takes
+effect when the runner restarts and declares, not when the bootstrap
+re-runs.
 
 **`runnerCapacity` is sized to one push's workflows, not to the host.**
 Measured on 2026-11-29, no run ever overlapped another under the

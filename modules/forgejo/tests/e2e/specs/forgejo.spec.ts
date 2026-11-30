@@ -28,7 +28,6 @@ const ADMIN_USER = "e2e-admin";
 const ADMIN_EMAIL = "e2e-admin@example.invalid";
 const TEST_REPO = "e2e-test-repo";
 const RUNNER_NAME = "e2e-runner";
-const RUNNER_LABELS = "macos-latest:host,native:host";
 const BACKUP_RETENTION_COUNT = 7; // must match modules/forgejo/options.nix's backupRetentionCount default
 
 function requireEnv(name: string): string {
@@ -194,6 +193,9 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
     const runnerDir = path.join(STATE_DIR, "runner");
     let secretFile = "";
     let configFile = "";
+    let registerRunner = (): string => {
+      throw new Error("registerRunner called before the registration step");
+    };
     await step(
       "register a host-execution runner the way forgejo-runner-bootstrap does",
       async () => {
@@ -213,23 +215,24 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
         writeFileSync(secretFile, secret, { mode: 0o600 });
         note("generated runner registration secret");
 
-        const uuid = fexec(
-          "-u",
-          "git",
-          "forgejo",
-          "forgejo",
-          "forgejo-cli",
-          "actions",
-          "register",
-          "--secret",
-          secret,
-          "--name",
-          RUNNER_NAME,
-          "--labels",
-          RUNNER_LABELS,
-        );
+        registerRunner = () =>
+          fexec(
+            "-u",
+            "git",
+            "forgejo",
+            "forgejo",
+            "forgejo-cli",
+            "actions",
+            "register",
+            "--secret",
+            secret,
+            "--name",
+            RUNNER_NAME,
+            "--keep-labels",
+          );
+        const uuid = registerRunner();
         expect(uuid, "runner UUID returned").not.toBe("");
-        note(`registered runner "${RUNNER_NAME}" (labels: ${RUNNER_LABELS}), uuid=${uuid}`);
+        note(`registered runner "${RUNNER_NAME}", uuid=${uuid}`);
 
         const generatedConfig = execFileSync("nix", [
           "shell",
@@ -290,6 +293,13 @@ test("forgejo CI runner + branch protection + backup", async ({ request }, testI
         expect(runnerLog, "runner connected to instance").toMatch(/declared successfully/i);
         note(`confirmed runner daemon connected:\n${runnerLog}`);
         await attachLog("runner-daemon.log", runnerLog);
+      },
+    );
+
+    await step(
+      "re-register while the runner is polling, as forgejo-runner-bootstrap does on boot and activation",
+      async () => {
+        registerRunner();
       },
     );
 
