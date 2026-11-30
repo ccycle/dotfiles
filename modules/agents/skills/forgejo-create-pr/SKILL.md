@@ -21,6 +21,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - Get commit messages: `git log <base>...HEAD --format="%s"`.
 
 3. **Commit Uncommitted Changes**
+   - First run [scripts/signing-ready.sh](scripts/signing-ready.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh`); it covers this step and the rebase in step 4. Exit 3 means signing is blocked: do not commit or rebase. For `rbw is locked`, hand `rbw unlock` over with the herdr-tab-handoff skill, confirm with `rbw unlocked`, and rerun the script. A rebase whose signing fails midway leaves a half-done pick that `git rebase --continue` refuses.
    - Run `git status` to check for uncommitted changes.
    - If changes exist, commit them before proceeding (see the `smart-commit` skill for branching and message conventions).
 
