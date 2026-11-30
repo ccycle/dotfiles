@@ -1,0 +1,36 @@
+name: Script tests
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "**/scripts/**"
+      - "hooks/**"
+      - "modules/claude/hooks/**"
+      - ".forgejo/workflows/script-tests.yaml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tracked *.test.sh
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # bws-agent.test.sh needs an unlocked rbw and a real Bitwarden Secrets
+      # Manager project (see modules/agents/skills/bws/scripts/bws-agent.test.sh).
+      - name: Run tests
+        run: |
+          failed=()
+          for t in $(git ls-files '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh'); do
+            echo "=== $t"
+            bash "$t" || failed+=("$t")
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            printf 'FAILED: %s\n' "${failed[@]}"
+            exit 1
+          fi
