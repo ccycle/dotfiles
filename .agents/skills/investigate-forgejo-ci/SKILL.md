@@ -42,9 +42,8 @@ response from forgejo was not properly structured` when a job's log URL
 3. **Fetch the full job log**
 
    The Forgejo job-logs endpoint is readable with an unauthenticated GET on
-   this instance — no need to read the token out of
-   `~/Library/Application Support/Cyborus.forgejo-cli/keys.json` for a
-   read-only investigation:
+   this instance, so a read-only investigation needs no token (authenticated
+   calls go through [scripts/fj-curl.sh](scripts/fj-curl.sh)):
 
    ```bash
    curl -s "https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles/actions/jobs/<job_id>/logs" \
