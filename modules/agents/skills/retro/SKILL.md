@@ -20,6 +20,9 @@ Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bas
 - Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
 - Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
 - Exit 1, closed without merging: tell the user and stop.
+- Exit 4, still open but its base moved past its head: rerun the mergeability check, then start the wait again.
+  Forgejo: step 9 of the [forgejo-create-pr skill](../forgejo-create-pr/SKILL.md) (`mergeable.sh`); GitHub: rebase onto the base, run the verify command, and `git push --force-with-lease`.
+  Never merge the PR.
 - Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
 ## 2. Collect findings

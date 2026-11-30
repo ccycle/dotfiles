@@ -18,6 +18,8 @@ Exit status:
   2  usage error, unsupported origin, or a failed status query
      (e.g. gh cannot read its token because rbw is locked)
   3  merged, but the base branch checkout could not be fast-forwarded
+  4  still open, but its base branch has commits its head lacks
+     (it can no longer fast-forward; rebase it, then wait again)
 
 --interval defaults to 60 seconds.
 EOF
@@ -53,21 +55,21 @@ done
 [[ $pr =~ ^[0-9]+$ ]] || die "a numeric <pr-number> is required"
 [[ $interval =~ ^[0-9]+$ ]] || die "--interval must be a number of seconds"
 
-origin=$(git remote get-url origin 2>/dev/null) || die "no 'origin' remote"
+origin=$(git config --get remote.origin.url) || die "no 'origin' remote"
 origin=${origin%.git}
 
 case "$origin" in
 https://github.com/* | https://*@github.com/* | git@github.com:*)
   command -v gh >/dev/null || die "gh not found in PATH"
   pr_state() {
-    gh pr view "$pr" --json state,baseRefName -q '"\(.state | ascii_downcase) \(.baseRefName)"'
+    gh pr view "$pr" --json state,baseRefName,headRefOid -q '"\(.state | ascii_downcase) \(.baseRefName) \(.headRefOid)"'
   }
   ;;
 https://*)
   host=${origin%/*/*}
   api="$host/api/v1/repos/${origin#"$host"/}/pulls/$pr"
   pr_state() {
-    curl -fsS "$api" | jq -er '"\(if .merged then "merged" else .state end) \(.base.ref)"'
+    curl -fsS "$api" | jq -er '"\(if .merged then "merged" else .state end) \(.base.ref) \(.head.sha)"'
   }
   ;;
 *) die "unsupported origin: $origin" ;;
@@ -75,7 +77,7 @@ esac
 
 while :; do
   pr_info=$(pr_state) || die "could not read the state of PR #$pr"
-  read -r state base <<<"$pr_info"
+  read -r state base head <<<"$pr_info"
   case "$state" in
   merged)
     printf 'PR #%s is merged into %s.\n' "$pr" "$base"
@@ -86,7 +88,19 @@ while :; do
     printf 'PR #%s was closed without merging.\n' "$pr"
     exit 1
     ;;
-  open) sleep "$interval" ;;
+  open)
+    git fetch -q origin "$base" || die "git fetch origin $base failed"
+    on_top=0
+    git merge-base --is-ancestor FETCH_HEAD "$head" || on_top=$?
+    case $on_top in
+    0) sleep "$interval" ;;
+    1)
+      printf 'PR #%s is behind its base %s.\n' "$pr" "$base"
+      exit 4
+      ;;
+    *) die "cannot compare PR #$pr head $head with origin/$base" ;;
+    esac
+    ;;
   *) die "unexpected PR state: $state" ;;
   esac
 done
