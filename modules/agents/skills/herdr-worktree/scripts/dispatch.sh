@@ -42,6 +42,8 @@ done
 for v in name prompt_file base kind; do
   [ -n "${!v}" ] || die "--${v//_/-} is required"
 done
+[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] ||
+  die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
 [ -s "$prompt_file" ] || die "prompt file is missing or empty: $prompt_file"
 [ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
 
