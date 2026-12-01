@@ -22,7 +22,9 @@ in
   #   ssh mac-mini-m4-pro -- attic cache info dotfiles
   #
   nix.settings = {
-    extra-substituters = [ "https://cache.${atticHost}.internal/dotfiles" ];
+    extra-substituters = lib.mkIf config.custom.attic.useHomeCache [
+      "https://cache.${atticHost}.internal/dotfiles"
+    ];
     trusted-public-keys = [ "dotfiles:eSuMT01k8I8jf04ngslFkwCE9KnbKlOTlNosysL/WBA=" ];
     ssl-cert-file = lib.mkForce "/etc/nix/ca-bundle.crt";
   };

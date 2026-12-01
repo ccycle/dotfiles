@@ -25,6 +25,11 @@ let
   };
 in
 {
+  options.custom.attic.useHomeCache = mkOption {
+    type = types.bool;
+    description = "Whether nix substitutes from the home Attic cache. No default: a host that does not set it fails evaluation, so a downstream flake (e.g. a work machine) cannot inherit the home cache silently.";
+  };
+
   options.services.atticd = {
     enable = mkEnableOption "Attic binary cache server";
 

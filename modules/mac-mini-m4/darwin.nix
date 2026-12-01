@@ -16,6 +16,7 @@
     immich = "/Volumes/KIOXIA";
   };
   services.comin.enable = true;
+  custom.attic.useHomeCache = true;
 
   services.tailscale.splitDns.enable = true;
   services.opencloud.enable = true;

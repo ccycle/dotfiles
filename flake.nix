@@ -278,6 +278,7 @@
                 modules = [
                   ./darwin.nix
                   personalHomeProfile
+                  { custom.attic.useHomeCache = false; }
                 ];
                 specialArgs = mkSpecialArgs system;
               }

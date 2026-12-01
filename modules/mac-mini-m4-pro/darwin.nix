@@ -20,6 +20,7 @@
     opencloud = "/Volumes/WD_BLACK_SN850X_TB5";
   };
   services.comin.enable = true;
+  custom.attic.useHomeCache = true;
   home-manager.users.${username}.obsidian = {
     enable = true;
     vaults = [ "/Users/ccycle/Obsidian/zettelkasten" ];
