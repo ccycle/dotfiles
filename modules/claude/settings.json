@@ -192,6 +192,10 @@
           {
             "type": "command",
             "command": "python3 $HOME/.claude/hooks/rm-rf-tmp-guard.py"
+          },
+          {
+            "type": "command",
+            "command": "python3 $HOME/.claude/hooks/git-discard-guard.py"
           }
         ]
       },
