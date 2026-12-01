@@ -27,6 +27,7 @@ for f in secret-rotate.sh sops-with-rbw check-recipients.sh; do
   cp "$src/.agents/skills/credentials-manager/scripts/$f" "$repo/.agents/skills/credentials-manager/scripts/"
 done
 cp "$src/modules/agents/skills/bws/scripts/bws-agent" "$repo/modules/agents/skills/bws/scripts/"
+cp "$src/flake.nix" "$src/flake.lock" "$repo/"
 
 key="$repo/bin/dummy-age-key.txt"
 age-keygen -o "$key" 2>/dev/null
@@ -68,6 +69,7 @@ check "prompt: rotation succeeds" '[ "$rc" -eq 0 ]'
 check "prompt: target key replaced" '[ "$(decrypt "[\"rotated\"]")" = DUMMY-NEW-PROMPT-91c2 ]'
 check "prompt: other keys untouched" '[ "$(decrypt "[\"other\"]")" = DUMMY-OTHER-c41e ] && [ "$(decrypt "[\"nested\"][\"inner\"]")" = DUMMY-NESTED-02bd ]'
 check "prompt: output shows no secret value" '! leaks "$out"'
+check "prompt: committed file passes the repo formatter" '(cd "$repo" && nix fmt -- --fail-on-change "$file" >/dev/null 2>&1)'
 check "prompt: committed" '[ "$(git -C "$repo" log -1 --format=%s)" = "rotate(secrets): $file key=rotated" ]'
 
 out="$(printf 'DUMMY-NEW-NESTED-5e77\n' | "$rotate" --key nested.inner --from-prompt --no-rebuild "$file" 2>&1)"
