@@ -1,0 +1,37 @@
+diff --git a/src/keys.rs b/src/keys.rs
+--- a/src/keys.rs
++++ b/src/keys.rs
+@@ -174,9 +174,10 @@ impl LoginInfo {
+ 
+     pub async fn api_for(&self, url: &Url) -> eyre::Result<Forgejo> {
+         match self {
+-            LoginInfo::Application { token, .. } => {
++            LoginInfo::Application { .. } => {
++                let token = token_from_command(crate::host_name(url)).await?;
+                 let api =
+-                    Forgejo::with_user_agent(Auth::Token(token), url.clone(), crate::USER_AGENT)?;
++                    Forgejo::with_user_agent(Auth::Token(&token), url.clone(), crate::USER_AGENT)?;
+                 Ok(api)
+             }
+             LoginInfo::OAuth { token, .. } => {
+@@ -187,3 +188,20 @@ impl LoginInfo {
+         }
+     }
+ }
++
++async fn token_from_command(host: &str) -> eyre::Result<String> {
++    let command = std::env::var("FJ_TOKEN_COMMAND")
++        .map_err(|_| eyre::eyre!("FJ_TOKEN_COMMAND is not set; fj reads application tokens only from it"))?;
++    let output = tokio::process::Command::new("sh")
++        .arg("-c")
++        .arg(format!("{command} \"$1\""))
++        .arg("sh")
++        .arg(host)
++        .stderr(std::process::Stdio::inherit())
++        .output()
++        .await?;
++    eyre::ensure!(output.status.success(), "FJ_TOKEN_COMMAND failed for {host}");
++    let token = String::from_utf8(output.stdout)?.trim().to_owned();
++    eyre::ensure!(!token.is_empty(), "FJ_TOKEN_COMMAND printed no token for {host}");
++    Ok(token)
++}

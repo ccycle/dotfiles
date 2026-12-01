@@ -2,8 +2,8 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-home="$(mktemp -d)"
-trap 'rm -rf "$home"' EXIT
+bin="$(mktemp -d)"
+trap 'rm -rf "$bin"' EXIT
 failures=0
 
 check() {
@@ -15,23 +15,27 @@ check() {
   fi
 }
 
-out="$(HOME="$home" "$here/fj-curl.sh" forge.test https://forge.test/ 2>&1)"
-check "fails when keys.json is missing" "$?" 1
-check "names fj auth login when keys.json is missing" "$(grep -c 'run fj auth login' <<<"$out")" 1
+fake_rbw() {
+  printf '#!/bin/sh\n%s\n' "$1" >"$bin/rbw"
+  chmod +x "$bin/rbw"
+}
 
-keys="$home/Library/Application Support/Cyborus.forgejo-cli"
-mkdir -p "$keys"
-echo '{"hosts":{"other.test":{"token":"s3cret-token"}}}' >"$keys/keys.json"
-out="$(HOME="$home" "$here/fj-curl.sh" forge.test https://forge.test/ 2>&1)"
-check "fails when only another host has a token" "$?" 1
+printf '#!/bin/sh\ncat >"%s/config"\necho "$@" >"%s/argv"\n' "$bin" "$bin" >"$bin/curl"
+chmod +x "$bin/curl"
 
-mkdir "$home/bin"
-printf '#!/bin/sh\ncat >"%s/config"\necho "$@" >"%s/argv"\n' "$home" "$home" >"$home/bin/curl"
-chmod +x "$home/bin/curl"
-echo '{"hosts":{"forge.test":{"token":"s3cret-token"}}}' >"$keys/keys.json"
-out="$(HOME="$home" PATH="$home/bin:$PATH" "$here/fj-curl.sh" forge.test -sf https://forge.test/api 2>&1)"
-check "passes the curl args through" "$(cat "$home/argv")" "-K - -sf https://forge.test/api"
-check "sends the token as a curl config header" "$(cat "$home/config")" 'header = "Authorization: token s3cret-token"'
+fake_rbw 'echo "rbw is locked" >&2; exit 1'
+out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test https://forge.test/ 2>&1)"
+check "fails when rbw is locked" "$?" 1
+check "names rbw unlock when rbw fails" "$(grep -c 'run rbw unlock' <<<"$out")" 1
+
+fake_rbw 'exit 0'
+PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test https://forge.test/ >/dev/null 2>&1
+check "fails when rbw prints no token" "$?" 1
+
+fake_rbw '[ "$1 $2" = "get forge.test" ] && echo s3cret-token'
+out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test -sf https://forge.test/api 2>&1)"
+check "passes the curl args through" "$(cat "$bin/argv")" "-K - -sf https://forge.test/api"
+check "sends the host's rbw token as a curl config header" "$(cat "$bin/config")" 'header = "Authorization: token s3cret-token"'
 check "never prints the token" "$(grep -c s3cret-token <<<"$out")" 0
 
 exit "$failures"

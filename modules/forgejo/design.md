@@ -187,6 +187,12 @@ password-login path permanently possible on an account that's meant to
 be OIDC-only, for the sake of a one-off cleanup. **Bulk token deletion
 is done by hand in the browser instead.**
 
+### `fj` CLI: the token comes from rbw, never from `keys.json`
+
+**The `fj` package is patched ([cli/token-command.patch](cli/token-command.patch)) to read application tokens only from the command in `FJ_TOKEN_COMMAND`, which [cli/home.nix](cli/home.nix) sets to `rbw get`.** Upstream `fj` 0.6.0 and 0.7.0 read the token solely from a plaintext `keys.json`; the open upstream request is [forgejo-contrib/forgejo-cli#452](https://codeberg.org/forgejo-contrib/forgejo-cli/issues/452). `git push` already takes the same token from rbw (see [the gitconfig](../git/gitconfig)), so rbw stays the single place the token lives. The patched `fj` fails hard when the variable is unset, the command fails, or it prints nothing; there is no fallback to `keys.json`.
+
+`keys.json` still needs a host entry, because `fj` decides whether it is logged in from it. Register the host with a placeholder (`fj auth add-token -H <host> unused`); the placeholder is never sent. [fj-curl.sh](../../.agents/skills/investigate-forgejo-ci/scripts/fj-curl.sh) reads the token with `rbw get` as well.
+
 ### `fj` CLI: `auth logout` vs `auth add-key` disagree on host format
 
 `fj -H https://<host> auth add-key <user>` and `fj auth logout <host>`

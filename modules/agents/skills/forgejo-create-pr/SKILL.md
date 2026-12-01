@@ -13,7 +13,8 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 1. **Check Auth**
    - Run `fj auth list` to confirm a login for the target instance.
-   - If no login exists, run `fj auth login` and ask the user to complete it (GUI/browser step).
+   - If no login exists, register the host with `fj auth add-token -H <host> unused`; on a machine where `fj` takes its token from rbw (`FJ_TOKEN_COMMAND` set) the stored value is a placeholder. Otherwise run `fj auth login` and ask the user to complete it (GUI/browser step).
+   - On such a machine, a failure naming `FJ_TOKEN_COMMAND` means rbw is locked or has no entry for the host: hand `rbw unlock` over with the herdr-tab-handoff skill.
 
 2. **Gather Context**
    - Get the base branch (usually `main`).
