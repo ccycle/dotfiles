@@ -40,6 +40,23 @@ if [ -z "$base_wt" ]; then
   printf 'No worktree has %s checked out; nothing to fast-forward.\n' "$base"
   exit 0
 fi
+report_dirty_files() {
+  local status path
+  status=$(git -C "$base_wt" status --short --untracked-files=no)
+  [ -n "$status" ] || return 0
+  printf 'fast-forward-base: uncommitted changes in %s:\n%s\n' "$base_wt" "$status" >&2
+  while IFS= read -r path; do
+    case "$path" in
+    modules/claude/settings.json) printf '  %s: written in place by Claude Code (/model, /config) through the ~/.claude/settings.json symlink\n' "$path" >&2 ;;
+    modules/pi/settings.json) printf '  %s: written in place by pi (/model, pi config, pi install) through the ~/.pi/agent/settings.json symlink\n' "$path" >&2 ;;
+    esac
+  done < <(git -C "$base_wt" status --short --untracked-files=no | cut -c4-)
+}
+
 git -C "$base_wt" merge -q --ff-only "origin/$base" ||
+  {
+    report_dirty_files
+    false
+  } ||
   die "could not fast-forward $base_wt to origin/$base; it was left untouched. Resolve what blocks it there, then run: git -C '$base_wt' merge --ff-only origin/$base"
 printf '%s is at origin/%s (%s).\n' "$base_wt" "$base" "$(git -C "$base_wt" rev-parse --short HEAD)"
