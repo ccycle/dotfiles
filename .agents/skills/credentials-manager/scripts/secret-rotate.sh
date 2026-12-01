@@ -141,6 +141,8 @@ bws)
   ;;
 esac
 
+nix fmt "${file}" >/dev/null || die "nix fmt failed on ${file}; NOT committing, because CI rejects unformatted secrets files"
+
 after_hash="$(git hash-object -- "${file}")"
 if [ "${before_hash}" = "${after_hash}" ]; then
   die "${file} did not change; not committing"
