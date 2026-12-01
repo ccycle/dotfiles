@@ -74,8 +74,8 @@ Fall back to the `!`-prefix suggestion from
 4. **Ask the user to run it** with AskUserQuestion: name the tab label, show
    the exact command, and tell them to switch to the tab, review it, and
    press Enter.
-   Offer options such as `Pressed Enter, it finished (Recommended)` and
-   `Not running it`.
+   Offer options such as `Pressed Enter, it finished` and `Not running it`.
+   Mark no option as recommended: recommending "finished" asks the user to report an outcome that may not exist yet.
 
 5. **Read the result** after they answer.
 

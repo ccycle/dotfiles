@@ -59,6 +59,9 @@ reach. Structure it to minimize the user's effort and the room for error:
   - If the result is inherently free text (command output, an ID, an
     error message), ask for exactly that one piece of information —
     nothing more.
+- Before asking whether a delegated action finished, measure the state yourself
+  (the file, rbw item, commit, or tab output the action would change) and put
+  what you measured in the question; ask only when the measurement cannot settle it.
 - If it is a shell command the user should run in this session, suggest
   they prefix it with `!` so the output lands directly back in the
   conversation instead of being manually copy/pasted. Inside Herdr, use
