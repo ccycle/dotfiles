@@ -117,6 +117,14 @@ full decision tree.
   script never merges anything — merging still needs a human approval and
   a passing CI run through this repo's normal branch-protection flow
   (already configured on `mac-mini-m4-pro`), unchanged by this feature.
+- **`propose-fix.sh` checks rbw before it clones, runs opencode, or pushes.**
+  `git push` (credential helper) and `fj` (`FJ_TOKEN_COMMAND`, see
+  [modules/forgejo/design.md](../../forgejo/design.md)) both read the Forgejo
+  token from rbw, and a launchd agent has no TTY for pinentry, so a locked
+  rbw only ever fails. Checking first spends no LLM run and leaves no
+  pushed branch without a PR; the error names `rbw unlock`. If `fj pr create`
+  still fails after the push, the script aborts naming the orphaned remote
+  branch instead of reporting success.
 - **A heartbeat metric closes the loop on "did the daemon actually run"**:
   `self-healing-daemon.sh` writes
   `self_healing_last_run_timestamp_seconds` to the node-exporter textfile
