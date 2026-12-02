@@ -38,6 +38,15 @@
     username = ccycle
     helper = "!f() { test \"$1\" = get && echo \"password=$(rbw get forgejo.mac-mini-m4-pro.internal)\"; }; f"
 
+# Same reason as Forgejo above: the login keychain cannot be written from SSH
+# sessions, so `oauth -device` re-runs the device flow on every push. Read a
+# push-capable PAT from rbw instead. Overridden per org by profile-specific
+# config (e.g. the work PAT for herp-inc-hq in dotfiles-work).
+[credential "https://github.com"]
+    helper =
+    username = ccycle
+    helper = "!f() { test \"$1\" = get && echo \"password=$(rbw get github-pat-write)\"; }; f"
+
 [fetch]
     prune = true
 
