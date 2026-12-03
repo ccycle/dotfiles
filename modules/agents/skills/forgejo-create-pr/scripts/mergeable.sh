@@ -51,6 +51,7 @@ for ((rebases = 0; ; rebases++)); do
       ;;
     3) verdict 3 "blocked: no CI run appeared for $sha (CI not triggered?)" ;;
     4) verdict 3 "blocked: CI not running on $sha after ${ci_timeout_seconds}s (runner stuck?)" ;;
+    5) verdict 2 "inconclusive: Forgejo API unreachable for ${ci_timeout_seconds}s while waiting for CI on $sha (outage?)" ;;
     *) verdict 2 "inconclusive: wait-for-ci.sh failed on $sha" ;;
     esac
   fi

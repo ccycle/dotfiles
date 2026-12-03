@@ -51,6 +51,21 @@ check "waits for a run that has no task yet" 4 "waiting	verify.yaml" 0
 fixture
 check "fails hard when the commit has no run" 3 "no CI run" 0
 
+flaky_curl() {
+  printf '#!/bin/sh\nn=$(cat "%s/n" 2>/dev/null || echo 0)\necho $((n + 1)) >"%s/n"\n[ "$n" -lt "%s" ] && exit 7\ncat "%s"\n' "$stub_dir" "$stub_dir" "$1" "$stub_dir/runs.json" >"$stub_dir/curl"
+  printf '#!/bin/sh\n' >"$stub_dir/sleep"
+  chmod +x "$stub_dir/curl" "$stub_dir/sleep"
+}
+
+fixture "success verify.yaml"
+rm -f "$stub_dir/n"
+flaky_curl 2
+check "retries failed polls within the timeout and then succeeds" 0 "CI passed" 100
+
+rm -f "$stub_dir/n"
+flaky_curl 99
+check "reports an API outage when polls keep failing until the timeout" 5 "API unreachable" 0
+
 check "rejects a non-numeric timeout" 2 "Usage:" soon
 
 exit "$failures"

@@ -15,6 +15,7 @@ Exit status:
   2  bad arguments
   3  no run for <commit> appeared within <no-runs-timeout-seconds>
   4  a run was still not terminal after <timeout-seconds>
+  5  the Forgejo API stayed unreachable until <timeout-seconds>
 EOF
   exit 2
 }
@@ -42,8 +43,15 @@ verdict() {
 
 start="$SECONDS"
 while :; do
-  runs="$(newest_run_per_workflow)"
   elapsed=$((SECONDS - start))
+  if ! runs="$(newest_run_per_workflow)"; then
+    if [ "$elapsed" -ge "$timeout_seconds" ]; then
+      echo "error: Forgejo API unreachable at $runs_url for ${elapsed}s" >&2
+      exit 5
+    fi
+    sleep "$poll_interval_seconds"
+    continue
+  fi
   if [ -z "$runs" ]; then
     if [ "$elapsed" -ge "$no_runs_timeout_seconds" ]; then
       echo "error: no CI run for $sha at $runs_url after ${elapsed}s" >&2
