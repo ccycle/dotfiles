@@ -19,6 +19,8 @@ lib.mkIf pkgs.stdenv.isDarwin (
     # session's investigation).
     headless = darwinConfig.custom.pinentry.headless or false;
 
+    rbwLockTimeoutSeconds = 8 * 60 * 60;
+
     # rbw forwards PINENTRY_USER_DATA from the calling client on every
     # unlock/login/2FA request (see rbw::protocol::ENVIRONMENT_VARIABLES),
     # unlike SSH_TTY/SSH_CONNECTION, which the long-lived rbw-agent process
@@ -56,6 +58,15 @@ lib.mkIf pkgs.stdenv.isDarwin (
       else
         echo "[rbw-pinentry-config] setting rbw pinentry to ${pinentrySelector}"
         "${pkgs.rbw}/bin/rbw" config set pinentry "${pinentrySelector}"
+      fi
+    '';
+
+    home.activation.rbw-lock-timeout-config = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      if "${pkgs.rbw}/bin/rbw" config show 2>/dev/null | grep -qF '"lock_timeout": ${toString rbwLockTimeoutSeconds},'; then
+        echo "[rbw-lock-timeout-config] already up to date, skipping"
+      else
+        echo "[rbw-lock-timeout-config] setting rbw lock_timeout to ${toString rbwLockTimeoutSeconds}"
+        "${pkgs.rbw}/bin/rbw" config set lock_timeout ${toString rbwLockTimeoutSeconds}
       fi
     '';
 
