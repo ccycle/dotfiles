@@ -47,7 +47,6 @@ report_dirty_files() {
   printf 'fast-forward-base: uncommitted changes in %s:\n%s\n' "$base_wt" "$status" >&2
   while IFS= read -r path; do
     case "$path" in
-    modules/claude/settings.json) printf '  %s: written in place by Claude Code (/model, /config) through the ~/.claude/settings.json symlink\n' "$path" >&2 ;;
     modules/pi/settings.json) printf '  %s: written in place by pi (/model, pi config, pi install) through the ~/.pi/agent/settings.json symlink\n' "$path" >&2 ;;
     esac
   done < <(git -C "$base_wt" status --short --untracked-files=no | cut -c4-)

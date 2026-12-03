@@ -13,8 +13,7 @@
 
   # settings.json is rewritten by agy at runtime (e.g. during first-run setup or
   # configuration updates), so an out-of-store symlink lets those changes land
-  # in the tracked file instead of a Nix-owned copy — same pattern as
-  # ~/.claude/settings.json (see modules/claude/home.nix). The CLI persists
+  # in the tracked file instead of a Nix-owned copy. The CLI persists
   # only non-default values, so the empty baseline stays valid across updates.
   home.file."${config.home.homeDirectory}/.gemini/antigravity-cli/settings.json".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/antigravity-cli/settings.json";

@@ -253,7 +253,6 @@ check_symlink() {
   else echo "FAIL \$1 -> \${actual:-<missing>} (expected \$expected)"; FAILED=1; fi
 }
 check_symlink "\$HOME/.claude/skills/ask-me-to-do" "modules/agents/skills/ask-me-to-do"
-check_symlink "\$HOME/.claude/settings.json" "modules/claude/settings.json"
 check_symlink "\$HOME/.claude/hooks" "modules/claude/hooks"
 check_symlink "\$HOME/.claude/CLAUDE.md" "modules/agents/rules/rules.md"
 check_symlink "\$HOME/.claude/rules/loop-engineering.md" "modules/agents/rules/loop-engineering.md"

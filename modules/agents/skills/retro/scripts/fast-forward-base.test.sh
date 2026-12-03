@@ -27,12 +27,12 @@ setup() {
   git init -q -b main "$tmp/main"
   git -C "$tmp/main" remote add origin "$tmp/origin.git"
   printf 'a\n' >"$tmp/main/a" && printf 'b\n' >"$tmp/main/b"
-  mkdir -p "$tmp/main/modules/claude" && printf '{}\n' >"$tmp/main/modules/claude/settings.json"
+  mkdir -p "$tmp/main/modules/pi" && printf '{}\n' >"$tmp/main/modules/pi/settings.json"
   git -C "$tmp/main" add a b modules && git -C "$tmp/main" commit -q -m init
   git -C "$tmp/main" push -q origin main
   git -C "$tmp/main" worktree add -q -b feature "$tmp/feature"
   printf 'a2\n' >"$tmp/feature/a"
-  printf '{"autoMode":{}}\n' >"$tmp/feature/modules/claude/settings.json"
+  printf '{"autoMode":{}}\n' >"$tmp/feature/modules/pi/settings.json"
   git -C "$tmp/feature" commit -q -am "change a"
   git -C "$tmp/feature" push -q origin feature:main
 }
@@ -62,10 +62,10 @@ check "conflicting local change: change kept" file_is "$tmp/main/a" a-local
 check "conflicting local change: clear error" out_has "left untouched"
 
 setup
-printf '{"model":"sonnet"}\n' >"$tmp/main/modules/claude/settings.json"
+printf '{"model":"sonnet"}\n' >"$tmp/main/modules/pi/settings.json"
 check "settings rewrite: exits non-zero" ff_fails
-check "settings rewrite: names the dirty file" out_has "modules/claude/settings.json"
-check "settings rewrite: names the writer" out_has "written in place by Claude Code"
+check "settings rewrite: names the dirty file" out_has "modules/pi/settings.json"
+check "settings rewrite: names the writer" out_has "written in place by pi"
 
 setup
 git -C "$tmp/main" commit -q --allow-empty -m "local only"

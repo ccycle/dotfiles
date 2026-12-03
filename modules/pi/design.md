@@ -42,7 +42,7 @@ Constraint: unlike the `opencode run` CLI (which serves the free models with no 
 
 ## settings.json — Live-Editable Baseline
 
-`~/.pi/agent/settings.json` mixes declarative user preference (`theme`, `defaultThinkingLevel`, `enableSkillCommands`) with interactive state pi persists at runtime (`defaultProvider`/`defaultModel`, the `packages` list that `pi install` mutates). Because pi rewrites this file itself, it is **not** owned as Nix-generated `.text` content — that would clobber pi's runtime writes on every rebuild. Instead it is an out-of-store symlink to [modules/pi/settings.json](settings.json) (tracked in the checkout), the same live-editable pattern as `~/.claude/settings.json` in [modules/claude/home.nix](../claude/home.nix).
+`~/.pi/agent/settings.json` mixes declarative user preference (`theme`, `defaultThinkingLevel`, `enableSkillCommands`) with interactive state pi persists at runtime (`defaultProvider`/`defaultModel`, the `packages` list that `pi install` mutates). Because pi rewrites this file itself, it is **not** owned as Nix-generated `.text` content — that would clobber pi's runtime writes on every rebuild. Instead it is an out-of-store symlink to [modules/pi/settings.json](settings.json) (tracked in the checkout). Unlike Claude Code (see [modules/claude/design.md](../claude/design.md)), pi has no flag or settings layer that would let the tracked file live outside the file pi writes, so the commit-the-diff workflow stays.
 
 Consequences:
 
