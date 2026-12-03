@@ -53,7 +53,11 @@ Analyze the current work, create an appropriate branch, and commit only the rele
    - Use English for commit messages.
    - **Do NOT add a `Co-Authored-By` trailer** or any AI attribution to the commit message.
 
-5. **Execute Immediately**
+5. **Check the Commit Signer**
+   - Run [signing-ready.sh](../forgejo-create-pr/scripts/signing-ready.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh`) before the commit command. It exits 0 without doing anything when `commit.gpgsign` is not true.
+   - Exit 3 means signing is blocked: do not commit. For `rbw is locked`, hand `rbw unlock` over with the herdr-tab-handoff skill, confirm with `rbw unlocked`, and rerun the script.
+
+6. **Execute Immediately**
    - Run everything in ONE command chained with `&&`, without waiting for approval:
      `git switch -c <branch> && git add <files A> && git commit -m "<msg A>" && git add <files B> && git commit -m "<msg B>" && git log --oneline -<N>`
      - Omit `git switch -c` when staying on the current branch.
