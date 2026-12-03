@@ -8,10 +8,11 @@ sha="$(git rev-parse HEAD)"
 failures=0
 
 fixture() {
-  local runs="" id=1 status workflow
+  local runs="" id=1 status workflow commit
   for run in "$@"; do
-    status="${run%% *}" workflow="${run#* }"
-    runs="$runs${runs:+,}{\"id\":$id,\"status\":\"$status\",\"workflow_id\":\"$workflow\",\"html_url\":\"https://f/runs/$id\"}"
+    status="${run%% *}" workflow="${run#* }" commit="$sha"
+    case "$workflow" in other:*) commit=0000000000000000000000000000000000000000 workflow="${workflow#other:}" ;; esac
+    runs="$runs${runs:+,}{\"id\":$id,\"commit_sha\":\"$commit\",\"status\":\"$status\",\"workflow_id\":\"$workflow\",\"html_url\":\"https://f/runs/$id\"}"
     id=$((id + 1))
   done
   printf '{"workflow_runs":[%s]}\n' "$runs" >"$stub_dir/runs.json"
@@ -47,6 +48,9 @@ check "judges the newest run of a workflow, not an older finished one" 4 "still 
 
 fixture "success md-links.yaml" "waiting verify.yaml"
 check "waits for a run that has no task yet" 4 "waiting	verify.yaml" 0
+
+fixture "success verify.yaml" "failure other:lint.yaml"
+check "ignores runs of other commits the server returned" 0 "CI passed" 0
 
 fixture
 check "fails hard when the commit has no run" 3 "no CI run" 0

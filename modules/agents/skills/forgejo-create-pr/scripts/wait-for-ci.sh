@@ -29,8 +29,8 @@ sha="$(git rev-parse --verify "$2^{commit}")"
 poll_interval_seconds=10
 
 newest_run_per_workflow() {
-  curl -fsS "$runs_url?head_sha=$sha&limit=50" | jq -r '
-    .workflow_runs | group_by(.workflow_id) | map(max_by(.id)) | sort_by(.workflow_id)[]
+  curl -fsS "$runs_url?head_sha=$sha&limit=50" | jq -r --arg sha "$sha" '
+    .workflow_runs | map(select(.commit_sha == $sha)) | group_by(.workflow_id) | map(max_by(.id)) | sort_by(.workflow_id)[]
     | "\(.status)\t\(.workflow_id)\t\(.html_url)"'
 }
 
