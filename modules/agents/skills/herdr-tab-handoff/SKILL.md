@@ -71,13 +71,28 @@ Fall back to the `!`-prefix suggestion from
    SSH variables, so when sudo's PAM stack has `pam_tid.so`, plain `sudo`
    there waits for a Touch ID dialog on the Mac's screen.
 
-4. **Ask the user to run it** with AskUserQuestion: name the tab label, show
-   the exact command, and tell them to switch to the tab, review it, and
-   press Enter.
-   Offer options such as `Pressed Enter, it finished` and `Not running it`.
-   Mark no option as recommended: recommending "finished" asks the user to report an outcome that may not exist yet.
+4. **Tell the user which tab to open**, with the tab label and the exact
+   command, and that they must review it and press Enter.
+   Then branch on whether completion is observable:
+   - **`rbw unlock`: do not ask a completion question.**
+     Poll the state instead, in the background so the wait is not silent:
 
-5. **Read the result** after they answer.
+     ```bash
+     deadline=$((SECONDS + 300)); until rbw unlocked; do [ $SECONDS -lt $deadline ] || exit 1; sleep 2; done
+     ```
+
+     When it exits 0, continue the original task.
+     When it exits 1, report that the unlock was not observed, show
+     `herdr pane read "$pane" --source recent-unwrapped --lines 50`, and ask
+     the user with AskUserQuestion how to proceed (wait longer, retype the
+     command, or abandon).
+
+   - **Every other command** (sudo, other interactive auth, long runs): ask
+     with AskUserQuestion, offering the options `Finished` and `Not running it`.
+     Mark no option as recommended: recommending "finished" asks the user to
+     report an outcome that may not exist yet.
+
+5. **Read the result.** For the questioned cases, do this after they answer.
 
    ```bash
    herdr pane read "$pane" --source recent-unwrapped --lines 50
