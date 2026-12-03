@@ -23,7 +23,13 @@ cat >"$tmp/bin/curl" <<EOF
 case "\$*" in
 */pulls/7*) printf '{"state":"%s","merged":%s,"head":{"sha":"%s","ref":"feature"},"base":{"ref":"main"}}' \
   "\$(cat "$tmp/pr-state")" "\$(cat "$tmp/pr-merged")" "\$(git --git-dir="$tmp/remote.git" rev-parse feature)" ;;
-*/actions/runs*) printf '{"workflow_runs":[{"id":1,"status":"%s","workflow_id":"verify.yaml","html_url":"u"}]}' "\$(cat "$tmp/ci")" ;;
+*/actions/runs*) if [ -e "$tmp/supersede" ]; then
+  rm "$tmp/supersede"
+  git -C "$tmp/feature" commit -q --allow-empty -m moved && git -C "$tmp/feature" push -q origin feature
+  printf '{"workflow_runs":[{"id":1,"status":"cancelled","workflow_id":"verify.yaml","html_url":"u"}]}'
+  exit 0
+fi
+printf '{"workflow_runs":[{"id":1,"status":"%s","workflow_id":"verify.yaml","html_url":"u"}]}' "\$(cat "$tmp/ci")" ;;
 *) exit 22 ;;
 esac
 EOF
@@ -64,6 +70,12 @@ check "fast-forwardable: nothing pushed" "$(git --git-dir="$tmp/remote.git" rev-
 echo failure >"$tmp/ci"
 out="$(run)"
 check "CI failure is not mergeable" "$?:${out%% on*}" "1:not mergeable: CI failed"
+
+setup "" "" own feature
+touch "$tmp/supersede"
+out="$(run)"
+check "CI cancelled on a superseded head: judge the new head" "$?:${out%%:*}" "0:mergeable (fast-forward)"
+check "superseded head: verdict names the new head" "${out#*head }" "$(git --git-dir="$tmp/remote.git" rev-parse feature) is on top of origin/main and CI is green"
 
 echo true >"$tmp/pr-merged"
 out="$(run)"

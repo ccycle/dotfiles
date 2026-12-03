@@ -43,7 +43,12 @@ for ((rebases = 0; ; rebases++)); do
     "$here/wait-for-ci.sh" "$remote" "$sha" "$ci_timeout_seconds" "$no_runs_timeout_seconds" >&2
     case $? in
     0) verdict 0 "mergeable (fast-forward): PR #$n head $sha is on top of $remote/$base and CI is green" ;;
-    1) verdict 1 "not mergeable: CI failed on $sha" ;;
+    1)
+      head="$(curl -fsS "$api/pulls/$n" | jq -r .head.sha)" || verdict 2 "inconclusive: cannot re-read PR #$n head from $api"
+      [ "$head" != "$sha" ] || verdict 1 "not mergeable: CI failed on $sha"
+      pushed="" rebases=$((rebases - 1))
+      continue
+      ;;
     3) verdict 3 "blocked: no CI run appeared for $sha (CI not triggered?)" ;;
     4) verdict 3 "blocked: CI not running on $sha after ${ci_timeout_seconds}s (runner stuck?)" ;;
     *) verdict 2 "inconclusive: wait-for-ci.sh failed on $sha" ;;
