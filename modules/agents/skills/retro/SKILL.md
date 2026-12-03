@@ -24,7 +24,7 @@ Whenever the base moves past the PR's head, the script rebases, verifies, force-
 - Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
 - Exit 1, closed without merging: tell the user and stop.
 - Exit 4, still open but the rebase onto the moved base failed (conflict, verification, rejected push, or red CI): fix the cause the output names, push, then start the wait again. Never merge the PR.
-- Exit 5, still open but the rebase is blocked on the user (signing failed because rbw is locked, or CI did not run): hand off the fix (herdr-tab-handoff skill for `rbw unlock`), then start the wait again.
+- Exit 5, still open but the rebase is blocked on the user (signing failed because rbw is locked, or CI did not run): hand off the fix (herdr-tab-handoff skill for `rbw unlock`; the script runs [signing-ready.sh](../forgejo-create-pr/scripts/signing-ready.sh) before it rebases, so a locked signer stops it before a half-done rebase), then start the wait again.
 - Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
 ## 2. Collect findings

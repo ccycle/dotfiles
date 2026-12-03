@@ -8,6 +8,11 @@ trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
 mkdir -p "$skills/retro/scripts" "$skills/forgejo-create-pr/scripts"
 cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/retro/scripts/"
+cat >"$skills/forgejo-create-pr/scripts/signing-ready.sh" <<'EOF'
+#!/usr/bin/env bash
+exit "$(cat "$STUB_DIR/signing-rc")"
+EOF
+chmod +x "$skills/forgejo-create-pr/scripts/signing-ready.sh"
 cp "$here/../../forgejo-create-pr/scripts/rebase-push.sh" "$skills/forgejo-create-pr/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/mergeable.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -16,6 +21,7 @@ exit "$(cat "$STUB_DIR/mergeable-rc")"
 EOF
 chmod +x "$skills/forgejo-create-pr/scripts/mergeable.sh"
 failures=0
+echo 0 >"$tmp/signing-rc"
 
 check() {
   local name="$1"
@@ -141,6 +147,16 @@ for rc_expect in "0 1" "1 4" "3 5" "2 2"; do
   check "forgejo behind base, mergeable.sh exits $rc: wait exits $expect" rc_is "$expect"
   check "forgejo behind base, mergeable.sh exits $rc: called with remote, PR, verify" mergeable_called_with "origin 7 make check"
 done
+
+setup "$url"
+advance_base
+echo 0 >"$tmp/mergeable-rc"
+: >"$tmp/mergeable-calls"
+echo 3 >"$tmp/signing-rc"
+printf 'open\nclosed\n' >"$tmp/states"
+run_wait 'make check'
+check "forgejo behind base, signing blocked: wait exits 5" rc_is 5
+check "forgejo behind base, signing blocked: mergeable.sh not run" eval '! [ -s "$tmp/mergeable-calls" ]'
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"

@@ -114,6 +114,7 @@ while :; do
     1)
       printf 'PR #%s is behind its base %s; rebasing.\n' "$pr" "$base"
       [ "$(git rev-parse HEAD)" = "$head" ] || die "run from the worktree of PR #$pr (HEAD is not its head $head)"
+      "$skills/forgejo-create-pr/scripts/signing-ready.sh" || exit 5
       rebased=0
       rebase_onto_base || rebased=$?
       case $rebased in
