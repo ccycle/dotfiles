@@ -23,13 +23,14 @@ cat >"$tmp/bin/curl" <<EOF
 case "\$*" in
 */pulls/7*) printf '{"state":"%s","merged":%s,"head":{"sha":"%s","ref":"feature"},"base":{"ref":"main"}}' \
   "\$(cat "$tmp/pr-state")" "\$(cat "$tmp/pr-merged")" "\$(git --git-dir="$tmp/remote.git" rev-parse feature)" ;;
-*/actions/runs*) if [ -e "$tmp/supersede" ]; then
+*/actions/runs*) sha="\$(sed -n 's/.*head_sha=\([0-9a-f]*\).*/\1/p' <<<"\$*")"
+if [ -e "$tmp/supersede" ]; then
   rm "$tmp/supersede"
   git -C "$tmp/feature" commit -q --allow-empty -m moved && git -C "$tmp/feature" push -q origin feature
-  printf '{"workflow_runs":[{"id":1,"status":"cancelled","workflow_id":"verify.yaml","html_url":"u"}]}'
+  printf '{"workflow_runs":[{"id":1,"commit_sha":"%s","status":"cancelled","workflow_id":"verify.yaml","html_url":"u"}]}' "\$sha"
   exit 0
 fi
-printf '{"workflow_runs":[{"id":1,"status":"%s","workflow_id":"verify.yaml","html_url":"u"}]}' "\$(cat "$tmp/ci")" ;;
+printf '{"workflow_runs":[{"id":1,"commit_sha":"%s","status":"%s","workflow_id":"verify.yaml","html_url":"u"}]}' "\$sha" "\$(cat "$tmp/ci")" ;;
 *) exit 22 ;;
 esac
 EOF
