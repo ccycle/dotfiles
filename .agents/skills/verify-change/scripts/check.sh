@@ -48,6 +48,13 @@ function check_no_override_input() {
   echo ""
 }
 
+function check_herdr_config() {
+  echo "=== 🖥️ Checking herdr config ==="
+  "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-herdr-config.sh" "${REPO_ROOT}/modules/herdr/config.toml"
+  echo "✅ herdr config check passed."
+  echo ""
+}
+
 function check_formatting() {
   echo "=== 🎨 Checking formatting (same treefmt as the CI Formatter job) ==="
   local formatter scratch
@@ -228,6 +235,8 @@ check_md_links
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
+
+check_herdr_config
 
 check_formatting
 

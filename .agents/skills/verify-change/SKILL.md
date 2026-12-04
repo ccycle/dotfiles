@@ -25,6 +25,7 @@ Profiles are discovered from the flake's `darwinConfigurations`. If no profile i
     Each profile builds `.#darwinConfigurations.<profile>.system`, or `.#darwinConfigurations.<profile>.<system>.system` for a profile keyed by system (such as `bootstrap`); profiles for another architecture are skipped.
 4.  **Expected Binaries:** If any module declares an `expected-bins.txt` (one binary name per line, colocated with the module that adds the package - see `modules/cli-tools/expected-bins.txt` for a reference example), checks that profile's built closure (both `environment.systemPackages`'s `sw/bin` and each home-manager user's `home.path/bin` - a package attribute name doesn't always match its binary name, e.g. `ripgrep` -> `rg`) and confirms every declared binary is actually present. Skipped entirely when no module declares one.
 5.  **Markdown References:** Checks that markdown prose refers to repository paths as relative links rather than inline code, and that every relative link target exists.
+6.  **herdr Config:** Runs `herdr config check` (herdr taken from the flake input, so it works on the CI runner) against a temp copy of [modules/herdr/config.toml](../../../modules/herdr/config.toml); the live config symlinks into the main checkout, so without this a worktree typo is only found after merge.
 
 ## Affected Test Suites
 
