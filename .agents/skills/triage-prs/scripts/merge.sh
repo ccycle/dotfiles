@@ -29,4 +29,9 @@ code="$("$here/../../investigate-forgejo-ci/scripts/fj-curl.sh" "$host" -sS -o "
   -d "{\"Do\":\"fast-forward-only\",\"head_commit_id\":\"$sha\"}" "$api/pulls/$n/merge")"
 [ "$code" = 200 ] || die "Forgejo answered HTTP $code: $(cat "$body")"
 [ "$(curl -fsS "$api/pulls/$n" | jq -r .merged)" = true ] || die "Forgejo accepted the merge but the PR is not merged"
+git fetch -q origin main || {
+  sleep 1
+  git fetch -q origin main || die "git fetch origin main failed after the merge"
+}
+git merge-base --is-ancestor "$sha" origin/main || die "Forgejo marks the PR merged but head $sha is not on origin/main; it has to be re-landed"
 echo "merged #$n at $sha"

@@ -66,4 +66,65 @@ rows="$(printf 'pr\tbranch\thead\n30\tconflicting\tconflicting\n10\toverlap\tove
 check "order.sh puts PRs that share no files first, then overlapping ones by number" \
   "$(cd "$tmp/main" && "$here/order.sh" <<<"$rows")" "20 10 30"
 
+real_git="$(command -v git)"
+mkdir -p "$tmp/stub" "$tmp/skills/triage-prs/scripts" "$tmp/skills/investigate-forgejo-ci/scripts"
+cp "$here/merge.sh" "$tmp/skills/triage-prs/scripts/merge.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$tmp/skills/triage-prs/scripts/ci-state.sh"
+cat >"$tmp/skills/investigate-forgejo-ci/scripts/fj-curl.sh" <<'STUB'
+#!/usr/bin/env bash
+touch "$MERGED_MARK"
+[ "$LAND" = 1 ] && "$REAL_GIT" -C "$REMOTE" update-ref refs/heads/main "$HEAD_SHA"
+echo 200
+STUB
+cat >"$tmp/stub/curl" <<'STUB'
+#!/usr/bin/env bash
+merged=false
+[ -e "$MERGED_MARK" ] && merged=true
+echo "{\"merged\":$merged,\"state\":\"open\",\"head\":{\"sha\":\"$HEAD_SHA\"}}"
+STUB
+cat >"$tmp/stub/git" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = verify-commit ] && exit 0
+if [ "$1" = fetch ] && [[ " $* " == *" main "* ]]; then
+  echo fetch >>"$FETCH_LOG"
+  if [ "$(wc -l <"$FETCH_LOG")" -le "$FETCH_FAILS" ]; then
+    echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2
+    exit 1
+  fi
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp"/stub/* "$tmp"/skills/*/scripts/*.sh
+git -C "$tmp/main" worktree add -q -b pr "$tmp/pr" origin/main
+commit "$tmp/pr" pr-file pr
+git -C "$tmp/pr" push -q origin pr
+git clone -q "$tmp/remote.git" "$tmp/landing" 2>/dev/null
+landing_head="$(git -C "$tmp/pr" rev-parse HEAD)"
+base_head="$(git -C "$tmp/remote.git" rev-parse refs/heads/main)"
+run_merge() {
+  rm -f "$tmp/merged.mark"
+  : >"$tmp/fetch.log"
+  git -C "$tmp/remote.git" update-ref refs/heads/main "$base_head"
+  (cd "$tmp/landing" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" REMOTE="$tmp/remote.git" HEAD_SHA="$landing_head" \
+    MERGED_MARK="$tmp/merged.mark" FETCH_LOG="$tmp/fetch.log" LAND="$1" FETCH_FAILS="$2" "$tmp/skills/triage-prs/scripts/merge.sh" 7 2>&1)
+}
+fetch_calls() { wc -l <"$tmp/fetch.log" | tr -d ' '; }
+
+out="$(run_merge 0 0)"
+code=$?
+check "merge.sh fails when Forgejo reports merged but main never moved" "$code" 1
+check "merge.sh says the PR is merged but not on main and must be re-landed" \
+  "$([[ $out == *"marks the PR merged but head $landing_head is not on origin/main; it has to be re-landed"* ]] && echo yes)" yes
+out="$(run_merge 1 0)"
+code=$?
+check "merge.sh succeeds when the head reached main" "$code" 0
+out="$(run_merge 1 1)"
+code=$?
+check "merge.sh retries the post-merge fetch once on a ref-lock race" "$code" 0
+check "merge.sh fetched main twice after one failure" "$(fetch_calls)" 2
+out="$(run_merge 1 2)"
+code=$?
+check "merge.sh fails when the post-merge fetch fails twice" "$code" 1
+check "merge.sh gives up after two post-merge fetches" "$(fetch_calls)" 2
+
 exit "$failures"
