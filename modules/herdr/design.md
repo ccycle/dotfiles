@@ -37,6 +37,12 @@ The reference for the installed version (`herdr --version`) is `docs/next/websit
 A custom prefix+o fzf picker was built and debugged before anyone noticed it duplicated the built-in Go to navigator (`keys.goto`), and was removed in PR #181.
 A custom key stays only when no built-in does the job, as with prefix+i.
 
+## Hidden Sidebar by Default
+
+With dozens of worktree workspaces open, the always-visible sidebar puts every workspace and agent in view at once, which is too much information to take in.
+herdr starts with the sidebar hidden, and a workspace with one tab hides its tab row.
+The full list is one keypress away (prefix+b toggles the sidebar), and navigation goes through the built-in Go to navigator and the attention-only prefix+i picker instead of scanning the sidebar.
+
 ## Trade-offs
 
 Plugin versions are no longer declared or pinned in the repository.
