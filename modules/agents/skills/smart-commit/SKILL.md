@@ -50,6 +50,7 @@ Analyze the current work, create an appropriate branch, and commit only the rele
 4. **Compose Commit Message**
    - Follow **Conventional Commits** format: `type(scope): subject`
    - Keep the subject concise and descriptive.
+   - Size the subject to the change, not to the example that triggered it: follow the scope rule in [the forgejo-create-pr title rule](../forgejo-create-pr/SKILL.md).
    - Use English for commit messages.
    - **Do NOT add a `Co-Authored-By` trailer** or any AI attribution to the commit message.
 

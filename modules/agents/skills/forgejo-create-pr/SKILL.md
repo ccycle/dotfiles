@@ -45,6 +45,10 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - Title rule: write what was done or what problem was solved, not what
      was changed. Prefer `Stop failing scrapes against the disabled GitLab`
      over `Remove GitLab scrape jobs from Prometheus`.
+   - Scope rule: name the class of paths, inputs, or cases the change affects.
+     Use the example that triggered the change only when the change is limited to it.
+     A fix for `.agents/` that makes fzf list every hidden path is titled `Include hidden files in fzf file and directory search`, not `Show .agents/ in fzf`.
+     The same rule applies to commit subjects.
    - Write the body with this template:
 
      ```markdown
