@@ -74,6 +74,34 @@ check "diverged: exits non-zero" ff_fails
 check "diverged: HEAD unchanged" test "$(git -C "$tmp/main" rev-parse HEAD)" = "$before"
 check "diverged: clear error" out_has "left untouched"
 
+real_git=$(command -v git)
+mkdir -p "$tmp/stub"
+cat >"$tmp/stub/git" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = fetch ]; then
+  echo fetch >>"$FETCH_LOG"
+  if [ "$(wc -l <"$FETCH_LOG")" -le "$FETCH_FAILS" ]; then
+    echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2
+    exit 1
+  fi
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp/stub/git"
+run_ff_fetch_fails() {
+  : >"$tmp/fetch.log"
+  (cd "$tmp/feature" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" FETCH_LOG="$tmp/fetch.log" FETCH_FAILS="$1" "$here/fast-forward-base.sh" main) >"$tmp/out" 2>&1
+}
+ff_fetch_fails() { ! run_ff_fetch_fails "$1"; }
+fetch_calls() { [ "$(wc -l <"$tmp/fetch.log" | tr -d " ")" -eq "$1" ]; }
+
+setup
+check "fetch fails once: exits 0" run_ff_fetch_fails 1
+check "fetch fails once: retried then fast-forwarded" main_at_origin
+check "fetch fails twice: exits non-zero" ff_fetch_fails 2
+check "fetch fails twice: clear error" out_has "git fetch origin main failed"
+check "fetch fails twice: no third attempt" fetch_calls 2
+
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"
   exit 1
