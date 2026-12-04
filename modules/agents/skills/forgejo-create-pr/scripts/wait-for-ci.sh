@@ -28,10 +28,25 @@ runs_url="$("$(dirname "$0")/api-url.sh" "$1")/actions/runs"
 sha="$(git rev-parse --verify "$2^{commit}")"
 poll_interval_seconds=10
 
-newest_run_per_workflow() {
-  curl -fsS "$runs_url?head_sha=$sha&limit=50" | jq -r --arg sha "$sha" '
+poll_runs() {
+  local body full
+  body="$(curl -fsS "$runs_url?head_sha=$sha&limit=50")" || return
+  returned="$(jq '.workflow_runs | length' <<<"$body")"
+  full="$(jq -r --arg sha "$sha" '
     .workflow_runs | map(select(.commit_sha == $sha)) | group_by(.workflow_id) | map(max_by(.id)) | sort_by(.workflow_id)[]
-    | "\(.status)\t\(.workflow_id)\t\(.html_url)"'
+    | "\(.status)\t\(.workflow_id)\t\(.html_url)\t\(.created)"' <<<"$body")"
+  judged="$(cut -f1-3 <<<"$full")"
+  created_times="$(cut -f3,4 <<<"$full")"
+  summary="server returned $returned runs, $(jq --arg sha "$sha" '[.workflow_runs[] | select(.commit_sha == $sha)] | length' <<<"$body") of them for $sha"
+}
+
+report_evidence() {
+  [ -n "${first_summary:-}" ] || return 0
+  {
+    echo "evidence: first poll: $first_summary"
+    echo "evidence: last poll: $summary"
+    [ -z "$created_times" ] || sed 's/^/evidence: judged run /; s/\t/ created /' <<<"$created_times"
+  } >&2
 }
 
 verdict() {
@@ -41,10 +56,11 @@ verdict() {
     END { print pending ? "pending" : failed ? "failed" : "passed" }'
 }
 
+trap report_evidence EXIT
 start="$SECONDS"
 while :; do
   elapsed=$((SECONDS - start))
-  if ! runs="$(newest_run_per_workflow)"; then
+  if ! poll_runs; then
     if [ "$elapsed" -ge "$timeout_seconds" ]; then
       echo "error: Forgejo API unreachable at $runs_url for ${elapsed}s" >&2
       exit 5
@@ -52,6 +68,8 @@ while :; do
     sleep "$poll_interval_seconds"
     continue
   fi
+  first_summary="${first_summary:-$summary}"
+  runs="$judged"
   if [ -z "$runs" ]; then
     if [ "$elapsed" -ge "$no_runs_timeout_seconds" ]; then
       echo "error: no CI run for $sha at $runs_url after ${elapsed}s" >&2

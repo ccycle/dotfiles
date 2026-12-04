@@ -12,7 +12,7 @@ fixture() {
   for run in "$@"; do
     status="${run%% *}" workflow="${run#* }" commit="$sha"
     case "$workflow" in other:*) commit=0000000000000000000000000000000000000000 workflow="${workflow#other:}" ;; esac
-    runs="$runs${runs:+,}{\"id\":$id,\"commit_sha\":\"$commit\",\"status\":\"$status\",\"workflow_id\":\"$workflow\",\"html_url\":\"https://f/runs/$id\"}"
+    runs="$runs${runs:+,}{\"id\":$id,\"commit_sha\":\"$commit\",\"status\":\"$status\",\"created\":\"2026-11-30T15:16:49+09:00\",\"workflow_id\":\"$workflow\",\"html_url\":\"https://f/runs/$id\"}"
     id=$((id + 1))
   done
   printf '{"workflow_runs":[%s]}\n' "$runs" >"$stub_dir/runs.json"
@@ -54,6 +54,20 @@ check "ignores runs of other commits the server returned" 0 "CI passed" 0
 
 fixture
 check "fails hard when the commit has no run" 3 "no CI run" 0
+
+fixture "success verify.yaml" "failure other:lint.yaml"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=https://f/o/r \
+  PATH="$stub_dir:$PATH" "$script" origin "$sha" 0 0 >"$stub_dir/stdout" 2>"$stub_dir/stderr"
+if grep -qF "evidence: first poll: server returned 2 runs, 1 of them for $sha" "$stub_dir/stderr" &&
+  grep -qF "evidence: last poll: server returned 2 runs, 1 of them for $sha" "$stub_dir/stderr" &&
+  grep -qF "evidence: judged run https://f/runs/1 created 2026-11-30T15:16:49+09:00" "$stub_dir/stderr" &&
+  ! grep -q "evidence\|created" "$stub_dir/stdout"; then
+  echo "ok   reports run counts and created times on stderr only"
+else
+  echo "FAIL reports run counts and created times on stderr only"
+  echo "--- stdout"; cat "$stub_dir/stdout"; echo "--- stderr"; cat "$stub_dir/stderr"
+  failures=$((failures + 1))
+fi
 
 flaky_curl() {
   printf '#!/bin/sh\nn=$(cat "%s/n" 2>/dev/null || echo 0)\necho $((n + 1)) >"%s/n"\n[ "$n" -lt "%s" ] && exit 7\ncat "%s"\n' "$stub_dir" "$stub_dir" "$1" "$stub_dir/runs.json" >"$stub_dir/curl"
