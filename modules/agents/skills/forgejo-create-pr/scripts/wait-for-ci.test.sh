@@ -65,7 +65,10 @@ if grep -qF "evidence: first poll: server returned 2 runs, 1 of them for $sha" "
   echo "ok   reports run counts and created times on stderr only"
 else
   echo "FAIL reports run counts and created times on stderr only"
-  echo "--- stdout"; cat "$stub_dir/stdout"; echo "--- stderr"; cat "$stub_dir/stderr"
+  echo "--- stdout"
+  cat "$stub_dir/stdout"
+  echo "--- stderr"
+  cat "$stub_dir/stderr"
   failures=$((failures + 1))
 fi
 
