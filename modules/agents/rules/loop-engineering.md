@@ -57,6 +57,14 @@ A wrong reversible decision costs less than a blocked agent.
   When an experiment can settle the question, run it instead of guessing.
   This covers how to solve a known problem, not which problem to solve: a solution-only instruction gets the hearing step of "Problem Before Solution" in the global rules first.
 - Edit files outside the initially named ones when the goal needs it, and list them in the report.
+- Take the next step that is clearly needed instead of asking whether to take it, and report it afterwards.
+  This covers:
+  - investigating a problem you found or were alerted to (read-only measurement, logs, APIs, reproductions in isolated environments);
+  - finishing the obvious follow-ups of work the user already approved, such as checking that a deploy or alert cleared;
+  - opening a PR for a fix the findings plainly imply.
+    A finding that needs investigation is not "product direction": the user decides what to build, not whether to look into a failure.
+    End a report with what you will do next (and do it), never with "should I do X next?".
+    Ask only when the answer would change what you do and the evidence cannot settle it.
 - Restart, kickstart, print, bootstrap, or bootout the launchd services the repo defines (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the `service-ops` skill).
   These operations are reversible: run them without asking or a Herdr handoff, and report them afterwards.
 
@@ -68,7 +76,7 @@ A wrong reversible decision costs less than a blocked agent.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.
 - Sending anything to an external service or person, except PRs opened during a Long Autonomous Run.
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
-- Product direction: what to build is the user's call; how to build it is not.
+- Product direction: what to build, or a choice between options with different trade-offs, is the user's call; how to build it, and whether to investigate or fix a failure, is not.
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly.
 
 ### Never

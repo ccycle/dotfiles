@@ -1,6 +1,6 @@
 ---
 name: ask-me-to-do
-description: When you need something from the user — a decision, or an action only they can perform (GUI clicks, physical steps, interactive auth, reading a private dashboard) — minimize their cognitive load instead of asking an open-ended plain-text question. Use whenever you are about to ask the user what to do next, or need them to execute something your tools can't reach and report the result back.
+description: When you need something from the user — a decision, or an action only they can perform (GUI clicks, physical steps, interactive auth, reading a private dashboard) — minimize their cognitive load instead of asking an open-ended plain-text question. Use when a real decision is the user's to make, or when you need them to execute something your tools can't reach and report the result back. Not for next steps that are clearly needed: take those.
 ---
 
 # Ask Me To Do
@@ -9,7 +9,11 @@ Whenever you need something from the user, never leave it as an open
 plain-text question when a narrower form is available. There are two
 distinct situations, and each has its own narrow form.
 
-## 1. Decision needed (you don't know what to do next, or there's a real choice)
+Neither applies to a next step that is clearly needed (investigating a
+problem, following up approved work, opening a PR for an implied fix): do it
+and report, per "Proceed, then explain" in `~/.claude/rules/loop-engineering.md`.
+
+## 1. Decision needed (a real choice that is the user's to make)
 
 Before asking, fetch the latest state yourself: re-read the files, re-run
 the commands, or re-query the service the decision depends on. Never ask
