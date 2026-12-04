@@ -33,6 +33,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - This keeps the PR branch up to date and avoids merge conflicts in the PR.
 
 5. **Push the Branch**
+   - Before the first push, run the repository's local verification (for example the `verify-change` skill when the repo has one) and fix what it reports, so CI-only failures such as formatter diffs surface locally instead of costing a push and a CI wait.
    - Run `git push -u origin HEAD` (or the remote pointing at Forgejo).
    - If the branch was pushed before, the rebase rewrote its history and a plain push is rejected. Push with `git push --force-with-lease origin HEAD` instead (see the `force-push` skill). If the remote branch is protected and rejects the force push, stop and hand over to the user.
 
