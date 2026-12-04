@@ -9,15 +9,15 @@
   programs.fzf = {
     enable = true;
     enableZshIntegration = true;
-    defaultCommand = "${pkgs.fd}/bin/fd --type f";
+    defaultCommand = "${pkgs.fd}/bin/fd --hidden --exclude .git --type f";
     defaultOptions = [
       "--height 40%"
       "--layout=reverse"
       "--border"
     ];
-    changeDirWidgetCommand = "${pkgs.fd}/bin/fd --type d";
+    changeDirWidgetCommand = "${pkgs.fd}/bin/fd --hidden --exclude .git --type d";
     changeDirWidgetOptions = [ "--preview '${pkgs.tree}/bin/tree -C {} | head -200'" ];
-    fileWidgetCommand = "${pkgs.fd}/bin/fd --type f";
+    fileWidgetCommand = "${pkgs.fd}/bin/fd --hidden --exclude .git --type f";
     fileWidgetOptions = [
       "--preview '${pkgs.bat}/bin/bat --style=numbers --color=always --line-range :500 {}'"
     ];
