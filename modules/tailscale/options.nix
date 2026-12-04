@@ -52,11 +52,11 @@ in
         MAX_RETRIES=5
         RETRY_DELAY=5
         for i in $(seq 1 $MAX_RETRIES); do
-          STATUS=$(${pkgs.curl}/bin/curl -s -o /dev/null -w "%{http_code}" -X PUT \
-            "https://api.tailscale.com/api/v2/tailnet/$TAILNET/dns/splitdns/$DOMAIN" \
+          STATUS=$(${pkgs.curl}/bin/curl -s -o /dev/null -w "%{http_code}" -X PATCH \
+            "https://api.tailscale.com/api/v2/tailnet/$TAILNET/dns/split-dns" \
             -u "$API_KEY:" \
             -H "Content-Type: application/json" \
-            -d "[\"$TAILSCALE_IP\"]" || true)
+            -d "{\"$DOMAIN\": [\"$TAILSCALE_IP\"]}" || true)
           if [ "$STATUS" = 200 ]; then
             echo "Split DNS registered: $DOMAIN -> $TAILSCALE_IP"
             exit 0
