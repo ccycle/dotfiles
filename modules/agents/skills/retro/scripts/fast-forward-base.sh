@@ -34,10 +34,7 @@ esac
 [ $# -eq 1 ] || die "exactly one <base-branch> is expected"
 base=$1
 
-git fetch -q origin "$base" || {
-  sleep 1
-  git fetch -q origin "$base" || die "git fetch origin $base failed"
-}
+"$(dirname "$0")/../../forgejo-create-pr/scripts/git-fetch-retry.sh" origin "$base" || die "git fetch origin $base failed"
 base_wt=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$base" '/^worktree /{p=substr($0, 10)} $0 == ref {print p}')
 if [ -z "$base_wt" ]; then
   printf 'No worktree has %s checked out; nothing to fast-forward.\n' "$base"

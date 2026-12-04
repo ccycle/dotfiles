@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
 mkdir -p "$skills/retro/scripts" "$skills/forgejo-create-pr/scripts"
 cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/retro/scripts/"
+cp "$here/../../forgejo-create-pr/scripts/git-fetch-retry.sh" "$skills/forgejo-create-pr/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/signing-ready.sh" <<'EOF'
 #!/usr/bin/env bash
 exit "$(cat "$STUB_DIR/signing-rc")"
@@ -135,6 +136,26 @@ printf 'open\n' >"$tmp/states"
 run_wait false
 check "github behind base, verify fails: exits 4" rc_is 4
 check "github behind base, verify fails: head not pushed" eval '! base_in_head'
+
+real_git=$(command -v git)
+mkdir -p "$tmp/stub"
+cat >"$tmp/stub/git" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = fetch ] && [ ! -e "$STUB_DIR/fetch-failed" ]; then
+  : >"$STUB_DIR/fetch-failed"
+  echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2
+  exit 1
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp/stub/git"
+
+setup "$url"
+rm -f "$tmp/fetch-failed"
+printf 'open\nopen\nclosed\n' >"$tmp/states"
+PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" run_wait
+check "github fetch loses a ref-lock race once: keeps waiting until closed (exit 1)" rc_is 1
+check "github fetch loses a ref-lock race once: polled three times" polls_are 3
 
 url=https://forgejo.example.invalid/o/r
 for rc_expect in "0 1" "1 4" "3 5" "2 2"; do

@@ -106,7 +106,7 @@ while :; do
     exit 1
     ;;
   open)
-    git fetch -q origin "$base" || die "git fetch origin $base failed"
+    "$skills/forgejo-create-pr/scripts/git-fetch-retry.sh" origin "$base" || die "git fetch origin $base failed"
     on_top=0
     git merge-base --is-ancestor FETCH_HEAD "$head" || on_top=$?
     case $on_top in

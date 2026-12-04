@@ -98,9 +98,11 @@ fetch_calls() { [ "$(wc -l <"$tmp/fetch.log" | tr -d " ")" -eq "$1" ]; }
 setup
 check "fetch fails once: exits 0" run_ff_fetch_fails 1
 check "fetch fails once: retried then fast-forwarded" main_at_origin
-check "fetch fails twice: exits non-zero" ff_fetch_fails 2
-check "fetch fails twice: clear error" out_has "git fetch origin main failed"
-check "fetch fails twice: no third attempt" fetch_calls 2
+check "fetch fails twice: exits 0" run_ff_fetch_fails 2
+setup
+check "fetch always fails: exits non-zero" ff_fetch_fails 99
+check "fetch always fails: clear error" out_has "git fetch origin main failed"
+check "fetch always fails: three attempts" fetch_calls 3
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"

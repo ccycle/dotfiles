@@ -36,7 +36,7 @@ for ((rebases = 0; ; rebases++)); do
   [ -n "${base:-}" ] || verdict 2 "inconclusive: PR #$n response lacks state/head/base: $pr"
   [ "$merged" = false ] || verdict 1 "not mergeable: PR #$n is already merged"
   [ "$state" = open ] || verdict 1 "not mergeable: PR #$n is $state"
-  git fetch -q "$remote" || verdict 2 "inconclusive: git fetch $remote failed"
+  "$here/git-fetch-retry.sh" "$remote" || verdict 2 "inconclusive: git fetch $remote failed"
   sha="${pushed:-$sha}"
 
   if git merge-base --is-ancestor "$remote/$base" "$sha"; then

@@ -73,6 +73,22 @@ out="$(run)"
 check "CI failure is not mergeable" "$?:${out%% on*}" "1:not mergeable: CI failed"
 
 setup "" "" own feature
+mkdir "$tmp/stub"
+real_git="$(command -v git)"
+cat >"$tmp/stub/git" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = fetch ] && [ ! -e "$STUB_STATE" ]; then
+  : >"$STUB_STATE"
+  echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2
+  exit 1
+fi
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$tmp/stub/git"
+out="$(PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" STUB_STATE="$tmp/fetch-failed" run)"
+check "fetch loses a ref-lock race once: still mergeable" "$?:${out%%:*}" "0:mergeable (fast-forward)"
+
+setup "" "" own feature
 touch "$tmp/supersede"
 out="$(run)"
 check "CI cancelled on a superseded head: judge the new head" "$?:${out%%:*}" "0:mergeable (fast-forward)"
