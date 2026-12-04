@@ -12,7 +12,8 @@ Usage: cleanup-merged-worktrees.sh --base BRANCH [OPTIONS]
 Remove herdr worktrees for branches already merged to BRANCH.
 
 Worktrees that were never started (branch reflog shows only the
-initial creation) are excluded from removal.
+initial creation) or whose open herdr workspace has a working or
+blocked agent are excluded from removal.
 
 Options:
   --base BRANCH  Branch to treat as merged into (e.g. main, master)
@@ -45,6 +46,10 @@ remove_worktree() {
   else
     git -C "$repo_root" worktree remove "$2"
   fi
+}
+
+agent_status_of_workspace() {
+  jq -r --arg id "$1" '.result.workspaces[] | select(.workspace_id == $id) | .agent_status' "$workspaces_file"
 }
 
 base=""
@@ -93,7 +98,13 @@ command -v jq >/dev/null 2>&1 || {
 repo_root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 
 tmpfile=$(mktemp)
-trap 'rm -f "$tmpfile"' EXIT
+workspaces_file=$(mktemp)
+trap 'rm -f "$tmpfile" "$workspaces_file"' EXIT
+
+herdr workspace list >"$workspaces_file" 2>/dev/null || {
+  printf 'herdr workspace list failed: cannot tell which agents are active\n' >&2
+  exit 1
+}
 
 herdr worktree list --json 2>/dev/null | jq -r '
   .result.worktrees[]
@@ -116,6 +127,17 @@ while IFS='	' read -r ws_branch ws_path ws_id || [ -n "$ws_branch" ]; do
     printf 'Skip %s: never started (reflog shows only creation)\n' "$ws_branch"
     skipped=$((skipped + 1))
     continue
+  fi
+
+  if [ -n "$ws_id" ]; then
+    agent_status=$(agent_status_of_workspace "$ws_id")
+    case "$agent_status" in
+    working | blocked)
+      printf 'Skip %s: agent is %s in its open workspace\n' "$ws_branch" "$agent_status"
+      skipped=$((skipped + 1))
+      continue
+      ;;
+    esac
   fi
 
   if [ -n "$(git -C "$ws_path" status --porcelain 2>/dev/null)" ]; then

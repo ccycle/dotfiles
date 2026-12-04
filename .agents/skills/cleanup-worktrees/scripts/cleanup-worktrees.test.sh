@@ -32,12 +32,13 @@ mkdir -p "$HOME" "$tmp/bin"
 cat >"$tmp/bin/herdr" <<'EOF'
 #!/bin/sh
 echo "herdr $*" >>"$HERDR_LOG"
+[ "$1" = workspace ] && [ "$2" = list ] && exec cat "$HERDR_WORKSPACES_JSON"
 [ "$2" = list ] && exec cat "$HERDR_JSON"
 exit 1
 EOF
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/tart"
 chmod +x "$tmp/bin/herdr" "$tmp/bin/tart"
-export PATH="$tmp/bin:$PATH" HERDR_LOG="$tmp/herdr.log" HERDR_JSON="$tmp/list.json"
+export PATH="$tmp/bin:$PATH" HERDR_LOG="$tmp/herdr.log" HERDR_JSON="$tmp/list.json" HERDR_WORKSPACES_JSON="$tmp/workspaces.json"
 
 repo="$tmp/repo"
 git init -q --bare -b main "$tmp/origin.git"
@@ -58,11 +59,25 @@ add_worktree cleanup-test-unmerged
 mkdir "$repo/.scripts" && cp "$here/cleanup-merged-worktrees.sh" "$repo/.scripts/"
 echo .scripts >>"$repo/.git/info/exclude"
 
-list_json() { # list_json <branch...>: listed worktrees, none open in herdr
+list_json() { # list_json <branch[=workspace-id]...>: listed worktrees, open in herdr only when an id is given
   local b
   printf '{"result":{"worktrees":[{"branch":"main","open_workspace_id":"w1","is_linked_worktree":false,"path":"%s"}' "$repo"
   for b in "$@"; do
-    printf ',{"branch":"%s","open_workspace_id":null,"is_linked_worktree":true,"path":"%s"}' "$b" "$tmp/$b"
+    if [[ $b == *=* ]]; then
+      printf ',{"branch":"%s","open_workspace_id":"%s","is_linked_worktree":true,"path":"%s"}' "${b%%=*}" "${b#*=}" "$tmp/${b%%=*}"
+    else
+      printf ',{"branch":"%s","open_workspace_id":null,"is_linked_worktree":true,"path":"%s"}' "$b" "$tmp/$b"
+    fi
+  done
+  printf ']}}\n'
+}
+workspaces_json() { # workspaces_json <id:status>...: herdr workspace list with those agent statuses
+  local first=true pair
+  printf '{"result":{"workspaces":['
+  for pair in "$@"; do
+    $first || printf ','
+    first=false
+    printf '{"workspace_id":"%s","agent_status":"%s"}' "${pair%%:*}" "${pair#*:}"
   done
   printf ']}}\n'
 }
@@ -108,6 +123,7 @@ check "single did not call herdr remove" no_herdr_remove
 add_worktree cleanup-test-merged
 git -C "$repo" merge -q --ff-only cleanup-test-merged
 list_json cleanup-test-merged >"$HERDR_JSON"
+workspaces_json w1:idle >"$HERDR_WORKSPACES_JSON"
 out=$("$repo/.scripts/cleanup-merged-worktrees.sh" --base main --dry-run 2>&1)
 check "merged dry-run lists candidate" has "$out" "Would remove worktree for cleanup-test-merged"
 check "merged dry-run shows no 'null' workspace" lacks "$out" null
@@ -115,6 +131,18 @@ out=$("$repo/.scripts/cleanup-merged-worktrees.sh" --base main --force 2>&1)
 check "merged --force succeeds" has "$out" "Removed worktree for cleanup-test-merged"
 check "merged worktree removed" test ! -e "$tmp/cleanup-test-merged"
 check "merged did not call herdr remove" no_herdr_remove
+
+# cleanup-merged-worktrees.sh: a merged worktree whose open workspace has a working or blocked agent is skipped.
+for status in working blocked; do
+  add_worktree "cleanup-test-$status"
+  git -C "$repo" merge -q --ff-only "cleanup-test-$status"
+  list_json "cleanup-test-$status=w2" >"$HERDR_JSON"
+  workspaces_json "w2:$status" >"$HERDR_WORKSPACES_JSON"
+  out=$("$repo/.scripts/cleanup-merged-worktrees.sh" --base main --force 2>&1)
+  check "$status agent is skipped with a reason" has "$out" "Skip cleanup-test-$status: agent is $status in its open workspace"
+  check "$status agent worktree kept" test -d "$tmp/cleanup-test-$status"
+  check "$status agent did not call herdr remove" no_herdr_remove
+done
 
 check "branches are kept" git -C "$repo" show-ref -q --verify refs/heads/cleanup-test-single refs/heads/cleanup-test-merged
 

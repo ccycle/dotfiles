@@ -68,6 +68,11 @@ checked in order:
   entries but the branch now points at a plain main commit (e.g. the
   work was rebased away or abandoned). These are removal candidates.
 
+The all-worktree scan adds one rule before these, because it removes worktrees
+no human is looking at: a worktree whose open herdr workspace reports an agent
+that is `working` or `blocked` is skipped. The per-worktree script needs no such
+rule, since the user runs it from inside the session being removed.
+
 The same `branch_was_started` check is duplicated in each script because
 each is a self-contained POSIX script following the existing
 standalone-script convention.
