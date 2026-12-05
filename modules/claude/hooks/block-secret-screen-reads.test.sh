@@ -34,6 +34,20 @@ expect 0 "quoted grep pattern naming sops" "grep -nE '^(sops|  age|    age):' mo
 expect 0 "multi-line commit message with a sops line" $'git commit -m \x27subject\n\nsops writes the metadata block\n\x27'
 expect 0 "grep for the rendered secret path" 'grep -c "/run/secrets" docs.md'
 expect 0 "single-key rotation" ".agents/skills/credentials-manager/scripts/secret-rotate.sh --key forgejo_api_token --from-prompt modules/forgejo/secrets.yaml"
+expect 2 "incident: bare bws secret list" "bws secret list 1eb2b445-0000-0000-0000-000000000000"
+expect 2 "bws secret get inside bash -c" "bash -c 'bws secret get abc'"
+expect 0 "bws project list" "bws project list"
+expect 0 "bws-agent keys" "~/.claude/skills/bws/scripts/bws-agent keys 1eb2b445-0000-0000-0000-000000000000"
+expect 0 "grep for bws secret" "git grep -n 'bws secret' -- modules"
+expect 0 "rotation from bws" ".agents/skills/credentials-manager/scripts/secret-rotate.sh --key k --from-bws p b modules/forgejo/secrets.yaml"
+reason="$(jq -n --arg c "bws secret list p" '{tool_name: "Bash", tool_input: {command: $c}}' | "$hook" 2>&1 >/dev/null)"
+case "$reason" in
+*bws-agent*) echo "ok   refusal message names bws-agent" ;;
+*)
+  echo "FAIL refusal message names bws-agent: $reason"
+  failures=$((failures + 1))
+  ;;
+esac
 
 [ "$failures" -eq 0 ] || {
   echo "$failures failure(s)"

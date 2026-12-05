@@ -144,7 +144,6 @@
       "Read(//run/secrets/**)"
     ],
     "ask": [
-      "Bash(bws secret *)",
       "Bash(gh auth login *)",
       "Bash(gh auth logout *)",
       "Bash(gh auth refresh *)",

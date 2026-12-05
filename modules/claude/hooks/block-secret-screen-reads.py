@@ -12,6 +12,7 @@ SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT = {
 COMMAND_PREFIXES = {"env", "exec", "command", "sudo", "nice", "nohup", "time"}
 SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", ";;", "|&"}
 ROTATE = ".agents/skills/credentials-manager/scripts/secret-rotate.sh"
+BWS_AGENT = "~/.claude/skills/bws/scripts/bws-agent"
 SHELLS = {"bash", "sh", "zsh"}
 
 
@@ -71,6 +72,11 @@ def shows_plaintext(segment):
     return not SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT.intersection(segment[i + 1:])
 
 
+def calls_bare_bws_secret(segment):
+    i = command_word(segment)
+    return i is not None and os.path.basename(segment[i]) == "bws" and "secret" in segment[i + 1:]
+
+
 def block(reason):
     print(reason, file=sys.stderr)
     sys.exit(2)
@@ -91,6 +97,14 @@ def main():
                 f"or pre-type `{ROTATE} --key <name> --from-prompt <file>` for the user. "
                 "To list key names, run `yq 'keys' <file>` on the encrypted file. "
                 "Whole-file `sops edit` is for the user's own terminal only."
+            )
+
+        if calls_bare_bws_secret(segment):
+            block(
+                f"Blocked: `{shlex.join(segment)}` calls `bws secret` directly, without the machine-account token. "
+                f"Use `{BWS_AGENT}`: `project list` shows project IDs, `keys <project-id>` lists key names, "
+                "`run <project-id> -- '<command>'` runs a command with the secrets as $KEY. "
+                f"To copy one secret into a sops file, run `{ROTATE} --key <name> --from-bws <project-id> <bws-key> <file>`."
             )
 
 
