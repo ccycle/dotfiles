@@ -15,6 +15,8 @@ Exit status:
   1  not mergeable: merged/closed, CI failed, conflict, or verification failed
   2  inconclusive: bad arguments, PR or API unreadable, wrong branch
   3  blocked on the user: signing failed (rbw locked?), CI not running
+  4  base moved again: still behind the base after max_rebases rebases that
+     each passed verification; rerun to keep rebasing
 EOF
   exit 2
 }
@@ -56,7 +58,7 @@ for ((rebases = 0; ; rebases++)); do
     esac
   fi
 
-  [ "$rebases" -lt "$max_rebases" ] || verdict 1 "not mergeable: still behind $remote/$base after $max_rebases rebases"
+  [ "$rebases" -lt "$max_rebases" ] || verdict 4 "base moved again: still behind $remote/$base after $max_rebases rebases"
   [ "$(git symbolic-ref --short HEAD 2>/dev/null)" = "$branch" ] || verdict 2 "inconclusive: run from the worktree of PR #$n's branch $branch"
   out="$("$here/rebase-push.sh" . "$remote" "$base" "$verify")"
   case $? in

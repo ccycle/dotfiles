@@ -9,7 +9,8 @@ Run from the PR's worktree. Poll pull request <pr-number> of the current
 repository's origin until it is no longer open. Once it is merged,
 fast-forward the checkout of its base branch with fast-forward-base.sh.
 Whenever the base moves past the PR's head, rebase the branch, run
-<verify-command>, force-push it, and keep waiting; never merge. The host is
+<verify-command>, force-push it, and keep waiting, however often the base
+moves again; never merge. The host is
 taken from origin:
 
   github.com        gh pr view (state); rebase with rebase-push.sh
@@ -118,7 +119,7 @@ while :; do
       rebased=0
       rebase_onto_base || rebased=$?
       case $rebased in
-      0) ;;
+      0 | 4) ;;
       1) exit 4 ;;
       3) exit 5 ;;
       *) die "rebasing PR #$pr onto $base failed" ;;

@@ -158,7 +158,7 @@ check "github fetch loses a ref-lock race once: keeps waiting until closed (exit
 check "github fetch loses a ref-lock race once: polled three times" polls_are 3
 
 url=https://forgejo.example.invalid/o/r
-for rc_expect in "0 1" "1 4" "3 5" "2 2"; do
+for rc_expect in "0 1" "1 4" "3 5" "2 2" "4 1"; do
   read -r rc expect <<<"$rc_expect"
   setup "$url"
   advance_base
@@ -178,6 +178,15 @@ printf 'open\nclosed\n' >"$tmp/states"
 run_wait 'make check'
 check "forgejo behind base, signing blocked: wait exits 5" rc_is 5
 check "forgejo behind base, signing blocked: mergeable.sh not run" eval '! [ -s "$tmp/mergeable-calls" ]'
+
+setup "$url"
+advance_base
+echo 0 >"$tmp/signing-rc"
+echo 4 >"$tmp/mergeable-rc"
+printf 'open\nopen\nopen\nclosed\n' >"$tmp/states"
+run_wait 'make check'
+check "forgejo base moved again on every rebase: keeps waiting until closed (exit 1)" rc_is 1
+check "forgejo base moved again on every rebase: rebased on each poll" eval '[ "$(wc -l <"$tmp/mergeable-calls")" -eq 3 ]'
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"

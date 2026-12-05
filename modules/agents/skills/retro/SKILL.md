@@ -18,7 +18,7 @@ Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bas
 ```
 
 `<verify-command>` is the local verification a rebased branch must pass before it is pushed, as in step 9 of the [forgejo-create-pr skill](../forgejo-create-pr/SKILL.md).
-Whenever the base moves past the PR's head, the script rebases, verifies, force-pushes (on Forgejo through `mergeable.sh`, which also waits for green CI), and keeps waiting; it never merges.
+Whenever the base moves past the PR's head, the script rebases, verifies, force-pushes (on Forgejo through `mergeable.sh`, which also waits for green CI), and keeps waiting however often the base moves again; it never merges.
 
 - Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
 - Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.

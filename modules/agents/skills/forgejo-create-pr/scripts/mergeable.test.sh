@@ -135,6 +135,15 @@ check "failed verification is not pushed" "$?:${out%%;*}" "1:not mergeable: veri
 check "failed verification: nothing pushed" "$(on_main)" no
 
 setup other moved own feature
+cat >"$tmp/bin/advance-main" <<EOF
+#!/usr/bin/env bash
+git -C "$tmp/main" commit -q --allow-empty -m "base moved again" && git -C "$tmp/main" push -q origin main
+EOF
+chmod +x "$tmp/bin/advance-main"
+out="$(run advance-main)"
+check "base moves after every verified rebase: exit 4, distinct from not mergeable" "$?:${out%%:*}" "4:base moved again"
+
+setup other moved own feature
 printf '#!/bin/sh\necho "git-ssh-sign-rbw: rbw is locked" >&2\nexit 1\n' >"$tmp/bin/sign" && chmod +x "$tmp/bin/sign"
 git -C "$tmp/feature" config commit.gpgsign true
 git -C "$tmp/feature" config gpg.format ssh
