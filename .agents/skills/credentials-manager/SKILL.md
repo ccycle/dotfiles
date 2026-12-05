@@ -1,6 +1,6 @@
 ---
 name: credentials-manager
-description: Manage Nix access tokens and secrets using sops-nix. Edits and rotates sops files, checks age-key recipient drift, regenerates .sops.yaml, and runs sops through rbw so plaintext keys never reach the environment.
+description: Manage Nix access tokens and secrets using sops-nix. Edits and rotates sops files, removes a key and leaves a formatted file, checks age-key recipient drift, regenerates .sops.yaml, and runs sops through rbw so plaintext keys never reach the environment.
 ---
 
 # Credentials Manager
