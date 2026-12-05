@@ -9,15 +9,32 @@ from pathlib import Path
 
 STATE_FILE = Path.home() / ".local/state/herdr/focus-history.json"
 STACK_LIMIT = 200
+EXPECTED_EVENT_TTL_SECONDS = 5
 RECONNECT_SECONDS = 2
 
 
 class History:
-    def __init__(self, stack=None, index=-1):
+    def __init__(self, stack=None, index=-1, expected=None, clock=time.time):
         self.stack = list(stack or [])
         self.index = index
+        self.expected = [list(entry) for entry in expected or []]
+        self.clock = clock
+
+    def expect(self, pane_id):
+        self.expected.append([pane_id, self.clock() + EXPECTED_EVENT_TTL_SECONDS])
+
+    def consume_expected(self, pane_id):
+        now = self.clock()
+        self.expected = [entry for entry in self.expected if entry[1] > now]
+        for position, (expected_pane, _) in enumerate(self.expected):
+            if expected_pane == pane_id:
+                del self.expected[position]
+                return True
+        return False
 
     def visit(self, pane_id):
+        if self.consume_expected(pane_id):
+            return
         if self.index >= 0 and self.stack[self.index] == pane_id:
             return
         del self.stack[self.index + 1 :]
@@ -35,7 +52,7 @@ class History:
         return None
 
     def to_dict(self):
-        return {"stack": self.stack, "index": self.index}
+        return {"stack": self.stack, "index": self.index, "expected": self.expected}
 
 
 @contextmanager
@@ -119,10 +136,12 @@ def watch():
 
 def move(direction):
     with locked_history() as history:
-        alive, _ = pane_ids_and_focused()
+        alive, focused = pane_ids_and_focused()
         target = history.step(direction, alive.__contains__)
         if target is not None:
             call("pane.focus", {"pane_id": target})
+            if target not in focused:
+                history.expect(target)
 
 
 COMMANDS = {"watch": watch, "back": lambda: move(-1), "forward": lambda: move(1)}
