@@ -30,7 +30,7 @@ changed=$(
     git ls-files --others --exclude-standard
   } | sort -u
 )
-suites=$(git ls-files 'modules/**/tests/*/scripts/run.sh' | sort)
+suites=$(git ls-files --cached --others --exclude-standard 'modules/**/tests/*/scripts/run.sh' | sort -u)
 shared=$(nix eval --raw --impure --expr '
   let r = import ./.agents/skills/verify-change/scripts/package-by-feature/rules.nix;
   in builtins.concatStringsSep "\n" (r.crossHierarchyAllowed ++ r.sharedPaths)')
