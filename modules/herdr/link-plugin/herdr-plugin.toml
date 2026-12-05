@@ -1,0 +1,18 @@
+id = "ccycle.links"
+name = "herdr links"
+description = "Ctrl+click herdr://workspace/<label> or http://herdr.invalid/workspace/<label> to focus that workspace"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["macos"]
+
+[[actions]]
+id = "open"
+title = "Open herdr link"
+contexts = ["workspace"]
+command = ["./open-link.sh"]
+
+[[link_handlers]]
+id = "herdr-link"
+title = "Focus herdr workspace or agent"
+pattern = "^(herdr://|https?://herdr\\.invalid/)"
+action = "open"

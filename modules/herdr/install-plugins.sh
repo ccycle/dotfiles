@@ -28,8 +28,16 @@ for entry in "${plugins[@]}"; do
   fi
 done
 
+link_plugin_dir="$HOME/.config/herdr/link-plugin"
+if [ ! -f "$link_plugin_dir/herdr-plugin.toml" ]; then
+  echo "herdr-install-plugins: $link_plugin_dir/herdr-plugin.toml is missing; apply the dotfiles (darwin-rebuild) first" >&2
+  exit 1
+fi
+echo "==> linking ccycle.links from $link_plugin_dir"
+herdr plugin link "$link_plugin_dir" >/dev/null
+
 installed_ids=$(herdr plugin list --json | jq -r '.result.plugins[].plugin_id')
-for entry in "${plugins[@]}"; do
+for entry in "${plugins[@]}" "ccycle.links local"; do
   read -r id _ <<<"$entry"
   if ! grep -qxF "$id" <<<"$installed_ids"; then
     echo "herdr-install-plugins: $id is still not listed by 'herdr plugin list' after install" >&2

@@ -57,6 +57,42 @@ With dozens of worktree workspaces open, the always-visible sidebar puts every w
 herdr starts with the sidebar hidden, and a workspace with one tab hides its tab row.
 The full list is one keypress away (prefix+b toggles the sidebar), and navigation goes through the built-in Go to navigator and the attention-only prefix+i picker instead of scanning the sidebar.
 
+## Links to Workspaces
+
+The calm top screen works only if moving between agents is cheap.
+The local [link plugin](link-plugin/herdr-plugin.toml) makes a Ctrl+click on a link in any pane focus the workspace it names.
+It never creates, closes, or starts anything.
+
+Links name a workspace by its label, not its ID.
+Labels survive a server restart and a worktree reopen; IDs change when a worktree is reopened.
+Labels are not unique, so a missing or ambiguous label does nothing and logs the reason in the plugin log.
+It never guesses.
+
+There are two link forms because herdr detects a custom scheme only inside an OSC 8 hyperlink.
+`herdr://workspace/<label>` is the canonical form for anything that can emit OSC 8.
+`http://herdr.invalid/workspace/<label>` is the fallback for plain-text output such as agent replies, which herdr detects as an ordinary URL.
+herdr opens unmatched http(s) links in the browser of the machine running the client, so the fallback has to be harmless there.
+`.invalid` is reserved never to resolve ([RFC 2606](https://www.rfc-editor.org/rfc/rfc2606.txt)), so a click without the plugin fails at DNS and the label goes nowhere.
+No established convention exists for this; Zotero, for example, has no official http form of its `zotero://` links.
+The two usual workarounds are worse here.
+A real redirect domain sends every clicked label to a third party.
+A localhost HTTP endpoint needs a resident server, and any web page can send it requests ([Zotero's connector server docs](https://www.zotero.org/support/dev/client_coding/connector_http_server)).
+
+The click has to reach herdr as Ctrl+left-click, and the terminal on the clicking machine decides that.
+Ghostty forwards it while herdr captures the mouse ([ghostty commit 57d7145](https://github.com/ghostty-org/ghostty/commit/57d71450ab0437018aee3da8b6e14bffcc95c89b)).
+iTerm2 turns Ctrl+click into a right-click unless Settings → Pointer → "Ctrl-click reported to apps, does not open menu" is on ([iTerm2 docs](https://iterm2.com/3.5/documentation-preferences-pointer.html)).
+iTerm2 is not managed by this repository, so that setting is a manual step on each Mac that uses it.
+
+The plugin is linked by the hand-run install script, like every other plugin.
+The handler validates the URL itself and passes only the validated label or name to herdr, because the URL is whatever text a pane printed.
+
+### Rejected: an OS-level `herdr://` URL scheme
+
+An OS-level handler would also make links in Obsidian and the browser work, but it runs on the machine where the click happens.
+herdr is used from a MacBook over Tailscale SSH to the server, so a handler registered on the server never sees those clicks.
+A handler on the MacBook would need SSH back to the server on every click, and Tailscale SSH `check` mode asks for periodic re-authentication.
+Registering the handler also needs an AppleScript applet and an explicit `lsregister`, because LaunchServices does not pick up apps that home-manager links.
+
 ## Trade-offs
 
 Plugin versions are no longer declared or pinned in the repository.
