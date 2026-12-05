@@ -56,10 +56,15 @@ A merged change reaches herdr only after the main checkout is fast-forwarded and
 
 ## Top Workspace
 
-The top screen is one workspace labelled `top`: a single tab with a single pane running a chat agent whose cwd is the main checkout.
+The top screen is one workspace labelled `top`: a single tab with a single pane running a chat agent.
 With the sidebar and the single-tab bar hidden, that pane is the whole screen, and the agent drives the others through the existing `herdr` and `herdr-next` skills.
 herdr restores workspaces, panes and focus across restarts, so nothing keeps the workspace alive.
-prefix+t focuses it by label, creates it when it was closed, and starts the chat agent when the workspace has none, so no script or skill is needed.
-The agent kind is the `kind=` line at the top of that command, and has no default elsewhere.
+prefix+t runs [open-top.sh](open-top.sh), which focuses it by label, creates it when it was closed, and starts the chat agent when the workspace has none.
+
+The directory and the agent kind differ per machine, but [config.toml](config.toml) is one static file shared by every host and by dotfiles-work.
+They are therefore the Nix options `custom.herdr.top.dir` and `custom.herdr.top.agentKind`, which have no default so a consumer that forgets them fails to build.
+[home.nix](home.nix) renders them into `~/.config/herdr/top.env`, the only generated file, and the script stays a real file with a test.
+The personal profile in [flake.nix](../../flake.nix) sets both with `mkDefault`: the dotfiles checkout and `claude`.
+A flake that does not use that profile sets its own values.
 
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.

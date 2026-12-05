@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd -P)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+check() {
+  local name="$1"
+  shift
+  if "$@"; then echo "ok   $name"; else
+    echo "FAIL $name"
+    failures=$((failures + 1))
+  fi
+}
+
+mkdir -p "$tmp/bin" "$tmp/home/.config/herdr"
+cat >"$tmp/bin/herdr" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$CALLS"
+case "$1 $2" in
+"workspace list") cat "$WS_JSON" ;;
+"workspace create") printf '{"result":{"workspace":{"workspace_id":"wNEW"}}}' ;;
+"workspace focus") ;;
+"agent list") cat "$AG_JSON" ;;
+"pane list") printf '{"result":{"panes":[{"pane_id":"wX:p1"}]}}' ;;
+"agent start") ;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/bin/herdr"
+export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls" WS_JSON="$tmp/ws.json" AG_JSON="$tmp/ag.json"
+
+top_env() { printf "top_dir='%s'\ntop_kind='%s'\n" "$1" "$2" >"$HOME/.config/herdr/top.env"; }
+workspaces() { printf '{"result":{"workspaces":[%s]}}' "$1" >"$WS_JSON"; }
+agents() { printf '{"result":{"agents":[%s]}}' "$1" >"$AG_JSON"; }
+run() {
+  : >"$CALLS"
+  "$here/open-top.sh" >/dev/null 2>&1
+}
+called() { grep -qxF -- "$1" "$CALLS"; }
+not_called() { ! grep -q -- "$1" "$CALLS"; }
+
+rm -f "$HOME/.config/herdr/top.env"
+workspaces ''
+agents ''
+check "fails when top.env is missing" bash -c '! "$0" >/dev/null 2>&1' "$here/open-top.sh"
+
+top_env /work/repo opencode
+workspaces '{"workspace_id":"w1","label":"other"}'
+agents ''
+run
+check "creates top in the configured directory" called "workspace create --cwd /work/repo --label top --no-focus"
+check "focuses the new workspace" called "workspace focus wNEW"
+check "starts the configured agent kind" called "agent start top --kind opencode --pane wX:p1"
+
+workspaces '{"workspace_id":"w1","label":"other"},{"workspace_id":"w2","label":"top"}'
+agents '{"workspace_id":"w1"}'
+run
+check "reuses an existing top" not_called "workspace create"
+check "focuses an existing top" called "workspace focus w2"
+check "starts the agent when top has none" called "agent start top --kind opencode --pane wX:p1"
+
+agents '{"workspace_id":"w2"}'
+run
+check "does not start a second agent" not_called "agent start"
+
+top_env '' claude
+check "fails when top_dir is empty" bash -c '! "$0" >/dev/null 2>&1' "$here/open-top.sh"
+
+[ "$failures" -eq 0 ] && echo "all passed" || {
+  echo "$failures failed"
+  exit 1
+}

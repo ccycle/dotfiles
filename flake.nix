@@ -141,9 +141,15 @@
         };
 
       personalHomeProfile =
-        { username, ... }:
+        { username, config, ... }:
         {
-          home-manager.users.${username}.custom.profile = "personal";
+          home-manager.users.${username}.custom = {
+            profile = "personal";
+            herdr.top = {
+              dir = inputs.nixpkgs.lib.mkDefault config.custom.dotfiles.dir;
+              agentKind = inputs.nixpkgs.lib.mkDefault "claude";
+            };
+          };
         };
     in
     flake-parts.lib.mkFlake { inherit inputs; } (
