@@ -91,7 +91,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh origin <N> '<verify-command>'
      ```
    - `<verify-command>` is the local verification that must pass before a rebased branch is pushed (in the dotfiles repo, `.agents/skills/verify-change/scripts/check.sh <profile>`).
-   - Report its last line as the verdict. `not mergeable: CI failed` goes back to step 8, and `not mergeable: conflict in <files>` needs a manual rebase (it already kept both sides where both only appended to a file). Exit 3 is a blocker only the user can clear (for `rbw is locked`, hand `rbw unlock` over in a Herdr tab; for a stuck runner, say so), so ask instead of retrying.
+   - Report its last line as the verdict. `not mergeable: CI failed` goes back to step 8, and `not mergeable: conflict in <files>` needs a manual rebase (it already kept both sides where both only inserted lines into a file). Exit 3 is a blocker only the user can clear (for `rbw is locked`, hand `rbw unlock` over in a Herdr tab; for a stuck runner, say so), so ask instead of retrying.
    - Never merge the PR yourself.
 
 10. **Triage Review Comments**

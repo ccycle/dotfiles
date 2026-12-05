@@ -7,6 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 url=https://forge.invalid/o/r.git
 failures=0
+base_text=base
 
 check() {
   if [ "$2" = "$3" ]; then
@@ -50,7 +51,7 @@ setup() {
   git -C "$tmp/main" config user.email test@invalid
   git -C "$tmp/main" config url."$tmp/remote.git".insteadOf "$url"
   git -C "$tmp/main" remote add origin "$url"
-  commit "$tmp/main" shared base
+  commit "$tmp/main" shared "$base_text"
   git -C "$tmp/main" worktree add -q -b feature "$tmp/feature" main
   commit "$tmp/feature" "$feature_file" "$feature_line"
   git -C "$tmp/main" push -q origin main feature
@@ -107,6 +108,17 @@ setup shared main-appended shared feature-appended
 out="$(run)"
 check "both appended to one file: exit 0" "$?:${out%%:*}" "0:mergeable (fast-forward)"
 check "both appended to one file: kept both" "$(git --git-dir="$tmp/remote.git" show feature:shared | paste -sd, -)" "base,main-appended,feature-appended"
+
+base_text=$'top\nbottom'
+setup "" "" own feature
+printf 'top\nmain-inserted\nbottom\n' >"$tmp/main/shared"
+git -C "$tmp/main" commit -qam main-insert && git -C "$tmp/main" push -q origin main
+printf 'top\nfeature-inserted\nbottom\n' >"$tmp/feature/shared"
+git -C "$tmp/feature" commit -qam feature-insert && git -C "$tmp/feature" push -q origin feature
+out="$(run)"
+check "both inserted at one mid-file position: exit 0" "$?:${out%%:*}" "0:mergeable (fast-forward)"
+check "both inserted at one mid-file position: kept both" "$(git --git-dir="$tmp/remote.git" show feature:shared | paste -sd, -)" "top,main-inserted,feature-inserted,bottom"
+base_text=base
 
 setup shared moved own feature
 sed -i.bak 's/base/feature-edit/' "$tmp/feature/shared" && rm "$tmp/feature/shared.bak"

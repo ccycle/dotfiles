@@ -6,7 +6,8 @@ set -euo pipefail
 usage: rebase-push.sh <worktree> <remote> <base-branch> <verify-command>
 
 Rebase the worktree's branch onto <remote>/<base-branch>, keeping both sides
-of a conflict where both only appended to the end of a file, run
+of a conflict where both sides only inserted lines (none changed or removed
+a line of the base), run
 <verify-command> in the worktree, and push with --force-with-lease.
 Prints the new head on success, otherwise one line saying why.
 
@@ -36,16 +37,16 @@ branch="$(g symbolic-ref --short HEAD)" || fail "detached HEAD in $wt"
 g fetch -q "$remote"
 [ "$(g rev-parse HEAD)" = "$(g rev-parse "$remote/$branch")" ] || fail "local $branch differs from $remote/$branch"
 
-keep_both_appends() {
-  local f s n
+adds_only() { ! { diff -a "$tmp/1" "$1" || :; } | grep -q '^<'; }
+
+keep_both_insertions() {
+  local f s
   while IFS= read -r f; do
     for s in 1 2 3; do
       g show ":$s:$f" >"$tmp/$s" 2>/dev/null || return 1
     done
-    n=$(($(wc -c <"$tmp/1")))
-    head -c "$n" "$tmp/2" | cmp -s - "$tmp/1" || return 1
-    head -c "$n" "$tmp/3" | cmp -s - "$tmp/1" || return 1
-    { cat "$tmp/2" && tail -c +$((n + 1)) "$tmp/3"; } >"$wt/$f"
+    adds_only "$tmp/2" && adds_only "$tmp/3" || return 1
+    git merge-file --union -p "$tmp/2" "$tmp/1" "$tmp/3" >"$wt/$f"
     g add -- "$f"
   done < <(g diff --name-only --diff-filter=U)
 }
@@ -57,7 +58,7 @@ if ! GIT_EDITOR=true g rebase "$remote/$base" >"$tmp/log" 2>&1; then
       g rebase --abort
       blocked "rebase stopped without a conflict: $(grep -m1 -o 'error: .*' "$tmp/log" || tail -1 "$tmp/log")"
     fi
-    keep_both_appends || {
+    keep_both_insertions || {
       g rebase --abort
       fail "conflict in $conflicted"
     }
