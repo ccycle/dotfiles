@@ -84,6 +84,19 @@ A wrong reversible decision costs less than a blocked agent.
 - Retry the exact same failing approach more than once.
 - Remediate (restart, delete, kill, rewrite) during a task framed as investigation or verification only. Report findings and stop; act only when asked.
 
+## Independent Requests
+
+Applies when `HERDR_ENV=1` and the user gives a new request in a session that is already working on an earlier one.
+A request is independent when it can be done and merged without any unmerged change of the current branch, and the current task does not need its result.
+
+- Do not start an independent request in this session, however small it is.
+  Write a self-contained prompt file (relative paths only, all needed context included), then run `~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base <default-branch> --kind claude`.
+  Resolve `<default-branch>` with `git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'`.
+  Do not read or investigate the codebase for it; the dispatched agent does that.
+- Report the created branch, then continue the current task.
+- When independence is unclear, ask with the interactive question tool (see the `ask-me-to-do` skill): offer "dispatch to a new worktree" first and "do it here" second.
+- Do the request in this session when it needs the current branch's unmerged changes, when it only asks a question or a read-only investigation, or when the user says to do it here.
+
 ## Progress Reporting
 
 Silent stretches are indistinguishable from a hang. The user should never have to ask "are you stuck?" or "is it still running?".
