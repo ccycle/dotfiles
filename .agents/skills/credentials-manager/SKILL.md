@@ -14,7 +14,7 @@ This skill helps you manage secrets and access tokens in the dotfiles, following
 Replace (or add) a single key without decrypting the rest of the file to any screen.
 The script commits the change and runs darwin-rebuild; run it with `--help` for the options.
 
-- Agent: ask the user to store the new value in a Bitwarden Secrets Manager project the agent can read (see the bws skill), then run:
+- Agent: ask the user to store the new value in a Bitwarden Secrets Manager project the agent can read (see the bws skill), under an UPPER_SNAKE_CASE key name (not hyphenated), then run:
 
   ```bash
   .agents/skills/credentials-manager/scripts/secret-rotate.sh --key <name> --from-bws <project-id> <bws-key> --profile <profile> <path/to/secrets.yaml>

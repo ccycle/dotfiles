@@ -32,6 +32,7 @@ bws-agent run <project-id> -- '<command>'   # secrets injected as $KEY
 ```
 
 - `run` passes the command to `sh -c`; reference secrets as `$KEY`, never interpolate a value yourself.
+- When asking the user to store a secret, request an UPPER_SNAKE_CASE key name (not hyphenated): `run` injects each key as `$KEY`, so it must be a valid shell variable name.
 - Stdout and stderr of `run` are merged and every project value is replaced with `[REDACTED]`.
   This catches literal values only: a value split across lines or transformed (base64, hex, substrings) still leaks, so never print or transform a secret on purpose.
 - The token is not passed to the child process.
