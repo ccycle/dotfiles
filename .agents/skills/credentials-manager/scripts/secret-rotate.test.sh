@@ -23,7 +23,7 @@ check() {
 repo="$(mktemp -d)"
 trap 'rm -rf "$repo"' EXIT
 mkdir -p "$repo/bin" "$repo/modules/sops" "$repo/modules/demo" "$repo/.agents/skills/credentials-manager/scripts" "$repo/modules/agents/skills/bws/scripts"
-for f in secret-rotate.sh sops-with-rbw check-recipients.sh; do
+for f in secret-common.sh secret-rotate.sh sops-with-rbw check-recipients.sh; do
   cp "$src/.agents/skills/credentials-manager/scripts/$f" "$repo/.agents/skills/credentials-manager/scripts/"
 done
 cp "$src/modules/agents/skills/bws/scripts/bws-agent" "$repo/modules/agents/skills/bws/scripts/"

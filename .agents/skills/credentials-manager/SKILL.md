@@ -25,7 +25,17 @@ The script commits the change and runs darwin-rebuild; run it with `--help` for 
 Never open a whole secrets file in an editor or with `sops -d` from an agent session; the `block-secret-screen-reads` Claude Code hook refuses it.
 A value whose issuer can write it back itself (e.g. Pocket ID client secrets via the pocket-id-register-clients skill) needs neither path.
 
-### 2. Configure Nix Access Tokens
+### 2. Remove One Secret
+
+Drop a single key once nothing references it.
+The script unsets the key through `sops-with-rbw`, runs `nix fmt` on the file (sops rewrites the whole file in its own style, which CI rejects), checks the file still decrypts without printing any value, and commits only that file.
+It does not rebuild; delete the key's consumers in an earlier commit.
+
+```bash
+.agents/skills/credentials-manager/scripts/secret-remove.sh --key <name> <path/to/secrets.yaml>
+```
+
+### 3. Configure Nix Access Tokens
 
 Generate the necessary Nix configuration to securely inject access tokens (e.g., GitHub PAT) into `/etc/nix/nix-access-tokens-work.conf`.
 
@@ -41,7 +51,7 @@ Example:
 
 This will output the `sops.templates` and `nix.extraOptions` configuration to be added to your `darwin.nix`.
 
-### 3. sops / rbw Plumbing
+### 4. sops / rbw Plumbing
 
 All paths below are relative to the repository root.
 
@@ -52,6 +62,7 @@ All paths below are relative to the repository root.
 | [check-recipients.sh](scripts/check-recipients.sh)             | Compare every `secrets*.yaml` recipient list against [modules/sops/age-keys.nix](../../../modules/sops/age-keys.nix) (no decryption needed). |
 | [generate-sops-yaml.sh](scripts/generate-sops-yaml.sh)         | Regenerate the committed `.sops.yaml` from [modules/sops/age-keys.nix](../../../modules/sops/age-keys.nix).                                  |
 | [secret-rotate.sh](scripts/secret-rotate.sh)                   | Replace one key from a hidden prompt or bws -> recipient check -> commit -> darwin-rebuild.                                                  |
+| [secret-remove.sh](scripts/secret-remove.sh)                   | Remove one key -> `nix fmt` -> decrypt check -> commit only that file.                                                                       |
 
 ## Policies
 

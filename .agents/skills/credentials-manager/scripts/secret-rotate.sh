@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
+source "${REPO_ROOT}/.agents/skills/credentials-manager/scripts/secret-common.sh"
 
 NIX="nix --extra-experimental-features nix-command --extra-experimental-features flakes"
 SOPS_WITH_RBW="${REPO_ROOT}/.agents/skills/credentials-manager/scripts/sops-with-rbw"
@@ -30,11 +31,6 @@ on a command line.
       --allow-dirty      Permit unrelated uncommitted changes (only the target file is staged).
   -h, --help             Show this help.
 EOF
-}
-
-die() {
-  echo "Error: $*" >&2
-  exit 1
 }
 
 profile=""
@@ -109,15 +105,9 @@ if [ "${source_kind}" = bws ]; then
   [[ ${bws_key} =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "bws key must be a shell variable name: ${bws_key}"
 fi
 
-index="$(jq -rn --arg k "${key}" '$k | split(".") | map("[" + tojson + "]") | join("")')"
+index="$(key_index "${key}")"
 
-if ! git diff --quiet -- . ':!.local' || ! git diff --cached --quiet -- . ':!.local'; then
-  if [ "${allow_dirty}" -ne 1 ]; then
-    echo "Working tree has uncommitted changes:" >&2
-    git status --short >&2
-    die "commit would not be atomic; pass --allow-dirty to proceed anyway"
-  fi
-fi
+require_clean_tree_unless "${allow_dirty}"
 
 echo "==> Pre-change recipient check: ${file}"
 "${REPO_ROOT}/.agents/skills/credentials-manager/scripts/check-recipients.sh" >/dev/null ||
