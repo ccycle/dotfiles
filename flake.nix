@@ -141,9 +141,12 @@
         };
 
       personalHomeProfile =
-        { username, ... }:
+        { username, config, ... }:
         {
-          home-manager.users.${username}.custom.profile = "personal";
+          home-manager.users.${username}.custom = {
+            profile = "personal";
+            herdr.top.envFile = inputs.nixpkgs.lib.mkDefault "${config.custom.dotfiles.dir}/modules/herdr/top.env";
+          };
         };
     in
     flake-parts.lib.mkFlake { inherit inputs; } (

@@ -103,3 +103,14 @@ The config and scripts are out-of-store symlinks into the main checkout (`custom
 Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.
 When debugging live herdr behavior, diff `~/.config/herdr/config.toml` against the worktree copy first, and rebase the worktree onto main before editing.
 A merged change reaches herdr only after the main checkout is fast-forwarded and `herdr server reload-config` runs.
+
+## Top Workspace
+
+The top screen is one workspace labelled `top` whose single pane runs a chat agent, so with the sidebar hidden it is the whole screen.
+It only takes requests: every change goes to its own herdr worktree, so top is always free for the next one.
+herdr restores workspaces across restarts, so nothing keeps it alive; prefix+t ([open-top.sh](open-top.sh)) recreates it when it was closed.
+
+The directory, the agent kind and the kind-specific flags differ per machine and per consumer (dotfiles-work), so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
+The agent kind is therefore not checked at build time, and Bash stays allowed because dispatching needs it, so only the prompt stops edits through the shell.
+
+Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.

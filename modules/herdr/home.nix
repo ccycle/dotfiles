@@ -7,7 +7,10 @@
 }:
 
 {
-  imports = [ ./focus-history/home.nix ];
+  imports = [
+    ./options.nix
+    ./focus-history/home.nix
+  ];
 
   home.packages = [
     herdrPackage
@@ -32,6 +35,12 @@
 
   home.file."${config.home.homeDirectory}/.config/herdr/link-plugin".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/link-plugin";
+
+  home.file."${config.home.homeDirectory}/.config/herdr/scripts/open-top.sh".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/open-top.sh";
+
+  home.file."${config.home.homeDirectory}/.config/herdr/top.env".source =
+    config.lib.file.mkOutOfStoreSymlink config.custom.herdr.top.envFile;
 
   home.file.".local/bin/herdr-install-plugins".source = ./install-plugins.sh;
 

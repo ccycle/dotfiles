@@ -74,3 +74,8 @@ pane=$(herdr agent list | jq -r '.result.agents
   | cut -f1)
 [ -n "$pane" ] && herdr agent focus "$pane"
 '''
+
+[[keys.command]]
+key = "prefix+t"
+type = "shell"
+command = "$HOME/.config/herdr/scripts/open-top.sh"
