@@ -7,6 +7,8 @@
 }:
 
 {
+  imports = [ ./focus-history/home.nix ];
+
   home.packages = [
     herdrPackage
     # Optional external renderers for herdr-file-viewer (markdown/diff/syntax highlighting)

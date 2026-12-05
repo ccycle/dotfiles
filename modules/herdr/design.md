@@ -37,6 +37,17 @@ The reference for the installed version (`herdr --version`) is `docs/next/websit
 A custom prefix+o fzf picker was built and debugged before anyone noticed it duplicated the built-in Go to navigator (`keys.goto`), and was removed in PR #181.
 A custom key stays only when no built-in does the job, as with prefix+i.
 
+## Pane Focus History
+
+ctrl+shift+left and ctrl+shift+right step back and forward through pane focus like a browser.
+herdr 0.9.5 has no such action: `last_pane` only toggles between two panes, and `previous_*` / `next_*` follow list order, not focus order.
+The socket API offers `events.subscribe` (`pane_focused`) and `pane.focus`, so the [focus-history](focus-history/home.nix) child module runs a launchd agent that records the stack and the two key commands walk it.
+
+- The stack is reset whenever the agent (re)connects, because pane IDs from a previous server run may name different panes.
+- `back` / `forward` hold the state lock across `pane.focus`, so the focus event they cause finds the stack already pointing at that pane and is not pushed; focusing a new pane after going back drops the forward entries, as a browser does.
+- Closed panes are skipped when stepping.
+- Re-check each herdr release for a native action; if one appears, delete the module and bind the native action instead.
+
 ## Hidden Sidebar by Default
 
 With dozens of worktree workspaces open, the always-visible sidebar puts every workspace and agent in view at once, which is too much information to take in.
