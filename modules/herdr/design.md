@@ -53,3 +53,13 @@ The config and scripts are out-of-store symlinks into the main checkout (`custom
 Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.
 When debugging live herdr behavior, diff `~/.config/herdr/config.toml` against the worktree copy first, and rebase the worktree onto main before editing.
 A merged change reaches herdr only after the main checkout is fast-forwarded and `herdr server reload-config` runs.
+
+## Top Workspace
+
+The top screen is one workspace labelled `top`: a single tab with a single pane running a chat agent whose cwd is the main checkout.
+With the sidebar and the single-tab bar hidden, that pane is the whole screen, and the agent drives the others through the existing `herdr` and `herdr-next` skills.
+herdr restores workspaces, panes and focus across restarts, so nothing keeps the workspace alive.
+prefix+t focuses it by label, creates it when it was closed, and starts the chat agent when the workspace has none, so no script or skill is needed.
+The agent kind is the `kind=` line at the top of that command, and has no default elsewhere.
+
+Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
