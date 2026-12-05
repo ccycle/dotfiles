@@ -44,6 +44,10 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      navidrome = cfg.port;
+      navidrome-oauth2-proxy = oauth2ProxyPort;
+    };
     services.caddy.portalEntries = [
       {
         name = "Navidrome";

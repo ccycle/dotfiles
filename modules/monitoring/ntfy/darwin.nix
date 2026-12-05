@@ -14,6 +14,9 @@ in
   imports = [ ./options.nix ];
 
   config = lib.mkIf cfg.enable {
+    networking.loopbackPorts = {
+      ntfy = cfg.port;
+    };
     services.caddy.portalEntries = [
       {
         name = "ntfy";

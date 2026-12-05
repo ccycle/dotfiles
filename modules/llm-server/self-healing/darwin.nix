@@ -51,6 +51,9 @@ in
   ];
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      llm-server-self-healing-webhook = cfg.webhookPort;
+    };
     assertions = [
       {
         assertion = config.services.llm-server.enable;

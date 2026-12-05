@@ -54,6 +54,9 @@ in
   imports = [ ./options.nix ];
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      mtplx = cfg.port;
+    };
     services.caddy.portalEntries = [
       {
         name = "MTPLX";

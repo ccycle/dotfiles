@@ -82,6 +82,10 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      pi-web = port;
+      pi-web-oauth2-proxy = oauth2ProxyPort;
+    };
     services.caddy.portalEntries = [
       {
         name = "Pi Web";

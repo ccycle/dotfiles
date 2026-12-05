@@ -22,6 +22,9 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      t3code = cfg.port;
+    };
     services.caddy.portalEntries = [
       {
         name = "T3 Code";

@@ -42,6 +42,10 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      static-reports-oauth2-proxy = oauth2ProxyPort;
+      static-reports-delete = deleteHandlerPort;
+    };
     services.caddy.portalEntries = [
       {
         name = "Reports";

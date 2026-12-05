@@ -78,6 +78,9 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.loopbackPorts = {
+      llm-server = cfg.port;
+    };
     # The CLI talks to 127.0.0.1:11434 unless OLLAMA_HOST says otherwise.
     environment.systemPackages = [ ollama ];
 
