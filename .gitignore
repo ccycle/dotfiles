@@ -2,6 +2,7 @@ node_modules/
 .local/
 settings.local.json
 result
+__pycache__/
 modules/opencloud/tests/e2e/.env
 modules/opencloud/tests/e2e/.state/
 modules/opencloud/tests/e2e/test-results/
