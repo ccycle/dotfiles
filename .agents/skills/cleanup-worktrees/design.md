@@ -126,8 +126,9 @@ checks the home-manager live-config links, none of which exist elsewhere.
   another way. The script's exit code is the decision.
 - **Merge skill removing the worktree implicitly after merge.** Rejected:
   merging and deleting are different decisions.
-  Deletion stays the user-typed `/cleanup-worktrees`, even after the retro
-  skill has seen the merge.
+  Deletion stays an explicit user decision, even after the retro skill has
+  seen the merge: the typed `/cleanup-worktrees`, or the user's answer to the
+  question the retro skill asks when it found nothing to improve.
 - **Detecting merged branch via ORIG_HEAD in post-merge.** Rejected in
   favor of checking the current branch against `git merge-base
 --is-ancestor` main. The ORIG_HEAD approach is fragile for squash merges;
