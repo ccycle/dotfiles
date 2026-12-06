@@ -5,11 +5,21 @@ import re
 import shlex
 import sys
 
+from shell_text import without_data_heredocs
+
 OPTION = r"(?:-[rRfvd]+|--recursive|--force|--verbose)"
 LITERAL = r"[A-Za-z0-9_./,:@%+=*?-]"
 TARGET = rf"(?:/{LITERAL}*|[A-Za-z0-9_]{LITERAL}*|'/(?:{LITERAL}| )*'|\"/(?:{LITERAL}| )*\")"
 SINGLE_PLAIN_RM = re.compile(rf"rm(?: +{OPTION})*(?: +--)?((?: +{TARGET})+) *")
-RECURSIVE_RM_ANYWHERE = re.compile(r"\brm\s+-\S*[rR]")
+RECURSIVE_RM_ANYWHERE = re.compile(r"(?<![\w-])rm\s+-\S*[rR]")
+ANY_RM = re.compile(r"(?<![\w-])rm\b")
+OPTION_WORD = re.compile(OPTION)
+LITERAL_TARGET = re.compile(rf"/{LITERAL}*|[A-Za-z0-9_]{LITERAL}*")
+LITERAL_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./,:@%+=-]*")
+VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", "|&"}
+LEADING_KEYWORDS = {"do", "then", "else", "!"}
+DIRECTORY_CHANGERS = {"cd", "pushd", "popd"}
 GLOB = re.compile(r"[*?]")
 INSIDE_TMP = re.compile(
     rf"(?:{re.escape(os.path.realpath('/tmp'))}|/private/var/folders/[^/]+/[^/]+/T)/.+"
@@ -57,11 +67,87 @@ def removes_only_disposable(command, cwd):
     )
 
 
+def command_segments(text):
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    segment = []
+    for token in list(lexer) + [";"]:
+        if token in SEPARATORS:
+            yield segment
+            segment = []
+        else:
+            segment.append(token)
+
+
+def without_null_redirects(words):
+    kept, i = [], 0
+    while i < len(words):
+        redirect = words[i : i + 2]
+        if redirect in ([">", "/dev/null"], [">>", "/dev/null"], [">&", "1"], [">&", "2"]):
+            if kept and kept[-1] in ("1", "2"):
+                kept.pop()
+            i += 2
+        else:
+            kept.append(words[i])
+            i += 1
+    return kept
+
+
+def expanded(word, variables):
+    return VARIABLE.sub(lambda m: variables.get(m.group(1) or m.group(2), "$"), word)
+
+
+def removes_only_disposable_args(args, variables, cwd, directory_changed):
+    targets, options_done = [], False
+    for arg in args:
+        if not options_done and arg == "--":
+            options_done = True
+        elif not options_done and OPTION_WORD.fullmatch(arg):
+            continue
+        else:
+            options_done = True
+            targets.append(expanded(arg, variables))
+    return bool(targets) and all(
+        LITERAL_TARGET.fullmatch(t)
+        and (t.startswith("/") or not directory_changed)
+        and (strictly_inside_tmp(t, cwd) or strictly_inside_worktree(t, cwd))
+        for t in targets
+    )
+
+
+def every_rm_removes_only_disposable(text, cwd):
+    if "\n" in text or "\r" in text:
+        return False
+    try:
+        segments = [without_null_redirects(s) for s in command_segments(text)]
+    except ValueError:
+        return False
+    variables, removals, directory_changed = {}, [], False
+    for words in segments:
+        while words and words[0] in LEADING_KEYWORDS:
+            words = words[1:]
+        if not words:
+            continue
+        if all(LITERAL_ASSIGNMENT.fullmatch(w) for w in words):
+            variables.update(w.split("=", 1) for w in words)
+        elif words[0] == "rm":
+            removals.append((words[1:], dict(variables)))
+        elif words[0] in DIRECTORY_CHANGERS:
+            directory_changed = True
+    return len(removals) == len(ANY_RM.findall(text)) and all(
+        removes_only_disposable_args(args, known, cwd, directory_changed)
+        for args, known in removals
+    )
+
+
 def decide(command, cwd):
     if removes_only_disposable(command, cwd):
         return "allow", "every rm target is a literal path strictly inside a temporary directory or the current herdr worktree (outside .git)"
-    if RECURSIVE_RM_ANYWHERE.search(command):
-        return "ask", "rm -r outside a temporary directory or the current herdr worktree (or not a single plain command) needs confirmation"
+    text = without_data_heredocs(command)
+    if RECURSIVE_RM_ANYWHERE.search(text):
+        if every_rm_removes_only_disposable(text, cwd):
+            return None, None
+        return "ask", "rm -r target outside a temporary directory or the current herdr worktree, or one the guard cannot resolve to a literal path, needs confirmation"
     return None, None
 
 

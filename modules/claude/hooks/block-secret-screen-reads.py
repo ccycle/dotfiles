@@ -4,6 +4,8 @@ import os
 import shlex
 import sys
 
+from shell_text import without_data_heredocs
+
 SOPS_COMMANDS = {"sops", "sops-with-rbw"}
 SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT = {
     "set", "unset", "updatekeys", "filestatus", "encrypt", "-e", "--encrypt",
@@ -87,7 +89,7 @@ def main():
     if payload.get("tool_name") != "Bash":
         return
     command = payload.get("tool_input", {}).get("command", "")
-    found = list(segments(command))
+    found = list(segments(without_data_heredocs(command)))
 
     for segment in found:
         if shows_plaintext(segment):

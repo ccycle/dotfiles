@@ -69,7 +69,7 @@ expect ask "rm -rf ~/foo"
 expect ask "rm -Rf /etc"
 expect ask 'rm /tmp/a && rm -rf ~'
 expect ask "rm -rf /tmp/a && rm -rf ~"
-expect ask "rm -rf /tmp/a; ls"
+expect none "rm -rf /tmp/a; ls"
 expect none "rm /tmp/a; ls"
 expect none "rm /tmp/a & ls"
 expect none "rm /tmp/a | ls"
@@ -143,6 +143,36 @@ expect ask "rm -rf build"
 cwd="$work/home/.herdr/worktrees/repo/nogit"
 mkdir -p "$cwd/x"
 expect ask "rm -rf x"
+unset cwd
+
+expect none 'S=/private/tmp/x; rm -rf $S/a; ls'
+expect none 'S=/private/tmp/x; rm -rf "$S/a" && bash $S/t.sh'
+expect none 'S=/private/tmp/x && rm -rf ${S}/a && rm -rf $S/b'
+expect none "rm -rf /tmp/a 2>/dev/null; ls"
+expect none "cd /tmp && rm -rf /tmp/x"
+expect none $'git commit -F - <<\'EOF\'\nrm -rf ~\nEOF'
+expect ask $'bash <<EOF\nrm -rf ~\nEOF'
+expect ask 'S=/private/tmp/x; rm -rf $T/a'
+expect ask 'S=/etc; rm -rf $S/a'
+expect ask 'S=/tmp; rm -rf $S'
+expect ask 'S=/private/tmp/x; S=/etc; rm -rf $S/a'
+expect ask 'T=$(mktemp -d); rm -rf $T'
+expect ask 'S=$HOME/x; rm -rf $S'
+expect ask "rm -rf /tmp/a >/etc/hosts; ls"
+expect ask "ls /tmp/x | xargs rm -rf"
+expect ask "find /tmp/x -exec rm -rf {} +; ls"
+expect ask "git rm -r --cached x; ls"
+expect ask 'echo "rm -rf ~"; ls'
+expect ask "bash -c 'rm -rf ~'; ls"
+expect ask "rm -rf /tmp/a; sudo rm -rf /tmp/b"
+expect none "docker run --rm --entrypoint sh image -c true"
+expect none "docker run --rm -v /tmp:/h image; ls"
+expect ask "/bin/rm -rf ~; ls"
+cwd=$wt
+expect none "rm -rf build; ls"
+expect ask "cd /tmp && rm -rf build"
+expect ask "cd .. && rm -rf build; ls"
+expect ask "rm -rf build; cd ..; rm -rf other"
 unset cwd
 
 [ "$failures" -eq 0 ] || {
