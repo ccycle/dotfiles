@@ -32,7 +32,6 @@ mkdir -p "$HOME" "$tmp/bin"
 cat >"$tmp/bin/herdr" <<'EOF'
 #!/bin/sh
 echo "herdr $*" >>"$HERDR_LOG"
-[ "$1" = workspace ] && [ "$2" = list ] && exec cat "$HERDR_WORKSPACES_JSON"
 [ "$2" = list ] && exec cat "$HERDR_JSON"
 exit 1
 EOF
@@ -49,7 +48,7 @@ EOF
 chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 
 chmod +x "$tmp/bin/herdr" "$tmp/bin/tart"
-export PATH="$tmp/bin:$PATH" HERDR_LOG="$tmp/herdr.log" HERDR_JSON="$tmp/list.json" HERDR_WORKSPACES_JSON="$tmp/workspaces.json" CURL_JSON="$tmp/curl.json"
+export PATH="$tmp/bin:$PATH" HERDR_LOG="$tmp/herdr.log" HERDR_JSON="$tmp/list.json" CURL_JSON="$tmp/curl.json"
 
 repo="$tmp/repo"
 git init -q --bare -b main "$tmp/origin.git"
@@ -78,16 +77,6 @@ list_json() { # list_json <branch[=workspace-id]...>: listed worktrees, open in 
     else
       printf ',{"branch":"%s","open_workspace_id":null,"is_linked_worktree":true,"path":"%s"}' "$b" "$tmp/$b"
     fi
-  done
-  printf ']}}\n'
-}
-workspaces_json() { # workspaces_json <id:status>...: herdr workspace list with those agent statuses
-  local first=true pair
-  printf '{"result":{"workspaces":['
-  for pair in "$@"; do
-    $first || printf ','
-    first=false
-    printf '{"workspace_id":"%s","agent_status":"%s"}' "${pair%%:*}" "${pair#*:}"
   done
   printf ']}}\n'
 }
@@ -133,32 +122,7 @@ check "single --force succeeds" has "$out" "Removed worktree for cleanup-test-si
 check "single worktree removed" test ! -e "$tmp/cleanup-test-single"
 check "single did not call herdr remove" no_herdr_remove
 
-# cleanup-merged-worktrees.sh: scans all worktrees; it does not sync main, so merge locally.
-add_worktree cleanup-test-merged
-git -C "$repo" merge -q --ff-only cleanup-test-merged
-list_json cleanup-test-merged >"$HERDR_JSON"
-workspaces_json w1:idle >"$HERDR_WORKSPACES_JSON"
-out=$(cd "$repo" && "$here/cleanup-merged-worktrees.sh" --base main --dry-run 2>&1)
-check "merged dry-run lists candidate" has "$out" "Would remove worktree for cleanup-test-merged"
-check "merged dry-run shows no 'null' workspace" lacks "$out" null
-out=$(cd "$repo" && "$here/cleanup-merged-worktrees.sh" --base main --force 2>&1)
-check "merged --force succeeds" has "$out" "Removed worktree for cleanup-test-merged"
-check "merged worktree removed" test ! -e "$tmp/cleanup-test-merged"
-check "merged did not call herdr remove" no_herdr_remove
-
-# cleanup-merged-worktrees.sh: a merged worktree whose open workspace has a working or blocked agent is skipped.
-for status in working blocked; do
-  add_worktree "cleanup-test-$status"
-  git -C "$repo" merge -q --ff-only "cleanup-test-$status"
-  list_json "cleanup-test-$status=w2" >"$HERDR_JSON"
-  workspaces_json "w2:$status" >"$HERDR_WORKSPACES_JSON"
-  out=$(cd "$repo" && "$here/cleanup-merged-worktrees.sh" --base main --force 2>&1)
-  check "$status agent is skipped with a reason" has "$out" "Skip cleanup-test-$status: agent is $status in its open workspace"
-  check "$status agent worktree kept" test -d "$tmp/cleanup-test-$status"
-  check "$status agent did not call herdr remove" no_herdr_remove
-done
-
-check "branches are kept" git -C "$repo" show-ref -q --verify refs/heads/cleanup-test-single refs/heads/cleanup-test-merged
+check "branches are kept" git -C "$repo" show-ref -q --verify refs/heads/cleanup-test-single
 
 # cleanup-worktree.sh: repository hooks under .agents/cleanup-worktree/.
 add_hook_worktree() { # add_hook_worktree <branch> <check-body|-> <teardown-body|-> [noexec]: merged worktree whose branch carries the hooks

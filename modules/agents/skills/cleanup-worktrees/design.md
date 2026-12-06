@@ -61,11 +61,6 @@ Two layers work together:
      exit aborts the removal; whether an individual step may fail is the
      hook's decision.
 
-The all-branch scanning scripts (`cleanup-merged-worktrees.sh`,
-`detect-stale-worktrees.sh`) from the earlier hook-driven design are kept as
-supporting tools for inspecting all worktrees at once; removal itself always
-happens per-worktree from inside the target session.
-
 ## Worktree Classification
 
 "Never started" worktrees are excluded from removal; "started then
@@ -84,23 +79,14 @@ checked in order:
   entries but the branch now points at a plain main commit (e.g. the
   work was rebased away or abandoned). These are removal candidates.
 
-The all-worktree scan adds one rule before these, because it removes worktrees
-no human is looking at: a worktree whose open herdr workspace reports an agent
-that is `working` or `blocked` is skipped. The per-worktree script needs no such
-rule, since the user runs it from inside the session being removed.
-
-The same `branch_was_started` check is duplicated in each script because
-each is a self-contained POSIX script following the existing
-standalone-script convention.
-
 ## Base Branch
 
 The branch a worktree must be merged into is never an assumed `main`:
 repositories differ (`main`, `master`, ...), and a wrong guess would
-classify an unmerged branch as merged or the reverse. The scanning scripts
-require `--base`. [cleanup-worktree.sh](scripts/cleanup-worktree.sh) takes
-`--base` too, and otherwise reads the branch `origin/HEAD` points to; it
-fails when `origin/HEAD` is unset instead of falling back to a name.
+classify an unmerged branch as merged or the reverse.
+[cleanup-worktree.sh](scripts/cleanup-worktree.sh) takes `--base`, and
+otherwise reads the branch `origin/HEAD` points to; it fails when
+`origin/HEAD` is unset instead of falling back to a name.
 
 ## Merged Detection
 
@@ -149,6 +135,10 @@ hooks are in `.agents/cleanup-worktree/`; the directory is not named
   (excluded from removal) to avoid deleting work the user may resume.
 
 ## Rejected Alternatives
+
+- **Scripts that scan every worktree** (an all-worktree cleanup and a stale
+  detector, carried over from the earlier hook-driven design). Removed: nothing
+  called them, and removal is decided per worktree from inside its own session.
 
 - **Automatic cleanup via `post-merge` hook.** Rejected. Instant cleanup
   sounded attractive, but a hook cannot confirm intent, so it can delete a
