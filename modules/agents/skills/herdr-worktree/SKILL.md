@@ -1,7 +1,6 @@
 ---
 name: herdr-worktree
-description: Launch one or more tasks in new git worktrees using herdr, each handed to a fresh agent of a selectable kind (`--kind`) and model (`--model`).
-disable-model-invocation: true
+description: Launch one or more tasks in new git worktrees using herdr, each handed to a fresh agent of a selectable kind (`--kind`) and model (`--model`). Agents may invoke it on their own for work that can proceed in parallel, without the user asking for it. Requires HERDR_ENV=1.
 allowed-tools: Bash, Write, AskUserQuestion
 ---
 
@@ -115,10 +114,10 @@ main repo or any other directory.
    ```
 
    - Same → use the current branch.
-   - Different (a feature branch) → do not guess. Ask with AskUserQuestion
-     (see the ask-me-to-do skill): base on the default branch (first option,
-     for tasks unrelated to the feature branch), or on the current branch
-     (for follow-ups that need its unmerged commits). Use the answer as the base.
+   - Different (a feature branch) → use the default branch when the task can
+     be done and merged without the feature branch's unmerged commits; use the
+     current branch when it needs them. Do not ask; state the choice in the
+     report.
 
 Step 1 - Write all prompt files (in parallel):
 
