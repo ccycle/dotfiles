@@ -92,7 +92,11 @@ A request is independent when it can be done and merged without any unmerged cha
   Write a self-contained prompt file (relative paths only, all needed context included), then run `~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base <default-branch> --kind claude`.
   Resolve `<default-branch>` with `git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'`.
   Do not read or investigate the codebase for it; the dispatched agent does that.
-- Report the created branch, then continue the current task.
+- Before creating a worktree, check whether the request relates to work that already has one.
+  Match against the branch names from `herdr worktree list` and the branches or PRs named in this conversation; do not read the codebase.
+  When one matches, send the prompt there with `~/.claude/skills/herdr-worktree/scripts/dispatch.sh --into <branch> --prompt-file <file>` instead of creating a new worktree.
+  When it is unclear whether a worktree is related, ask with the interactive question tool, offering the existing worktree first.
+- Report the created or reused branch, then continue the current task.
 - When independence is unclear, ask with the interactive question tool (see the `ask-me-to-do` skill): offer "dispatch to a new worktree" first and "do it here" second.
 - Do the request in this session when it needs the current branch's unmerged changes, when it only asks a question or a read-only investigation, or when the user says to do it here.
 
