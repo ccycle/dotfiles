@@ -120,6 +120,13 @@ main repo or any other directory.
      for tasks unrelated to the feature branch), or on the current branch
      (for follow-ups that need its unmerged commits). Use the answer as the base.
 
+### Reusing an existing worktree
+
+Before creating a worktree for a task, run `herdr worktree list` and compare its branch names with the task and the branches or PRs named in this conversation.
+Do not read the codebase for this.
+When a worktree already holds related work, do not create a new one.
+Send the prompt to its agent instead (see "herdr backend"); if the match is uncertain, ask with AskUserQuestion and offer the existing worktree first.
+
 Step 1 - Write all prompt files (in parallel):
 
 ```bash
@@ -152,4 +159,11 @@ For each task, after writing the prompt file, run from the current directory:
 
 `<kind>` is the `--kind` flag's value, or `claude` when it was omitted.
 Pass `--model` only when the user gave one.
+For a task that belongs to an existing worktree, run instead:
+
+```bash
+~/.claude/skills/herdr-worktree/scripts/dispatch.sh --into <branch> --prompt-file "$tmpfile"
+```
+
+It fails when the branch has no worktree, no agent, or an agent that is working or blocked; report that to the user instead of creating a new worktree.
 `dispatch.sh --help` describes the rest.

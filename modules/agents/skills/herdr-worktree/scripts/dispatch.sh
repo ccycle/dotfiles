@@ -4,11 +4,16 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>]
+       dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
 <kind> agent in it (see `herdr agent start --help` for kinds), and send it the
 prompt in <path>. Does not wait for the agent.
 
+  --into <branch>  Send the prompt to the agent already running in the existing
+                   worktree of <branch> instead of creating a worktree. Fails if
+                   the branch has no worktree, no agent, or an agent that is
+                   working or blocked.
   --model <id>  Forwarded to the agent CLI as `--model <id>`.
                 Omit it to use the agent CLI's own default.
 EOF
@@ -19,7 +24,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model=''
+name='' prompt_file='' base='' kind='' model='' into=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -27,6 +32,7 @@ while [ $# -gt 0 ]; do
   --base) base=${2:?--base needs a value} ;;
   --kind) kind=${2:?--kind needs a value} ;;
   --model) model=${2:?--model needs a value} ;;
+  --into) into=${2:?--into needs a value} ;;
   -h | --help)
     usage
     exit 0
@@ -39,13 +45,33 @@ while [ $# -gt 0 ]; do
   shift 2
 done
 
-for v in name prompt_file base kind; do
+[ -n "$prompt_file" ] || die "--prompt-file is required"
+[ -s "$prompt_file" ] || die "prompt file is missing or empty: $prompt_file"
+[ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
+
+if [ -n "$into" ]; then
+  for v in name base kind model; do
+    [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
+  done
+  path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
+    die "no worktree for branch: $into"
+  agent=$(herdr agent list | jq -c --arg p "$path" '[.result.agents[] | select(.cwd == $p)] | first // empty')
+  [ -n "$agent" ] || die "worktree $path has no agent; start one with herdr agent start"
+  status=$(jq -r '.agent_status' <<<"$agent")
+  case "$status" in
+  working | blocked) die "agent in $into is $status; try again when it is idle" ;;
+  esac
+  target=$(jq -r '.pane_id' <<<"$agent")
+  herdr agent prompt "$target" "$(cat "$prompt_file")"
+  printf 'Sent prompt to existing agent %s (%s, was %s)\n' "$target" "$into" "$status"
+  exit 0
+fi
+
+for v in name base kind; do
   [ -n "${!v}" ] || die "--${v//_/-} is required"
 done
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] ||
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
-[ -s "$prompt_file" ] || die "prompt file is missing or empty: $prompt_file"
-[ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 pane_id=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
