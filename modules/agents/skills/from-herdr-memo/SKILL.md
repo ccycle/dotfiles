@@ -92,7 +92,7 @@ EOF
 )"
 ```
 
-For `new` items, read `~/.claude/skills/herdr-worktree/SKILL.md` and follow its Workflow and "herdr backend" sections directly (it is user-invoked only, so do not call it through the Skill tool).
+For `new` items, read `~/.claude/skills/herdr-worktree/SKILL.md` and follow its Workflow and "herdr backend" sections directly.
 Write all prompt files first, then create all worktrees and start all agents.
 Pass `--kind`/`--model` from `$ARGUMENTS` through as that skill describes.
 
