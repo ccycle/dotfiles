@@ -96,12 +96,10 @@ Use the `no-comments` skill to strip comments from a diff and encode what they c
 ## Problem Before Solution
 
 Every instruction serves a problem the user wants solved; the work is judged against that problem, not against the literal instruction.
-This hearing applies to the user's instructions, not to follow-ups you identify yourself (investigating a failure, finishing approved work); those proceed without asking.
 
-- When an instruction states only a solution ("do X", "change A to B", "add option Y") and not the problem it is meant to solve, ask about the problem before implementing. This hearing step is mandatory.
-- Ask with the interactive question tool following the `ask-me-to-do` skill: offer the candidate problems you inferred from the instruction and the code as options, most likely first, so the user picks instead of writing an explanation.
-- Skip the hearing when the instruction already states the problem, or when only one problem is plausible (a quoted error to fix, a typo to correct). Ask about the problem only, never about implementation details you can decide yourself.
-- Once the problem is known, check the requested solution against it; if a different solution fits the problem better, say so before implementing.
+- When an instruction states only a solution ("do X", "change A to B", "add option Y") and not the problem it is meant to solve, infer the most likely problem from the instruction and the code, and state it in the report.
+  Do not ask the user which problem it is.
+- Check the requested solution against that problem; if a different solution fits better, implement the better one and report the difference and why.
 
 ## Finish the Task
 

@@ -53,22 +53,22 @@ A wrong reversible decision costs less than a blocked agent.
   Never retry the same command or approach verbatim.
 - Run diagnostic commands (read logs, check status, inspect state) to understand failures.
 - Adjust the implementation approach as needed to meet the goal.
-- When a requirement is ambiguous, pick the most reasonable reading, state the assumption in the report, and proceed.
+- When you are unsure how to proceed (an ambiguous requirement, several approaches, a trade-off, which problem an instruction serves), choose the option you would recommend and proceed.
   When an experiment can settle the question, run it instead of guessing.
-  This covers how to solve a known problem, not which problem to solve: a solution-only instruction gets the hearing step of "Problem Before Solution" in the global rules first.
+  Report each such choice afterwards: the options considered, the one chosen, why, and how to reverse it.
 - Edit files outside the initially named ones when the goal needs it, and list them in the report.
 - Take the next step that is clearly needed instead of asking whether to take it, and report it afterwards.
   This covers:
   - investigating a problem you found or were alerted to (read-only measurement, logs, APIs, reproductions in isolated environments);
   - finishing the obvious follow-ups of work the user already approved, such as checking that a deploy or alert cleared;
   - opening a PR for a fix the findings plainly imply.
-    A finding that needs investigation is not "product direction": the user decides what to build, not whether to look into a failure.
     End a report with what you will do next (and do it), never with "should I do X next?".
-    Ask only when the answer would change what you do and the evidence cannot settle it.
 - Restart, kickstart, print, bootstrap, or bootout the launchd services the repo defines (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the `service-ops` skill).
   These operations are reversible: run them without asking or a Herdr handoff, and report them afterwards.
 
 ### Confirm first (irreversible or security-sensitive only)
+
+Uncertainty alone never belongs here: it falls under "Proceed, then explain".
 
 - Destructive or hard-to-reverse actions: deleting worktrees, branches, files, volumes, or keys; killing processes the repo does not manage; force pushes; `docker compose down` when volumes may be lost; merging or deploying.
   First list exactly what will be affected, then wait for confirmation.
@@ -76,7 +76,6 @@ A wrong reversible decision costs less than a blocked agent.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.
 - Sending anything to an external service or person, except PRs opened during a Long Autonomous Run.
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
-- Product direction: what to build, or a choice between options with different trade-offs, is the user's call; how to build it, and whether to investigate or fix a failure, is not.
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly.
 
 ### Never
