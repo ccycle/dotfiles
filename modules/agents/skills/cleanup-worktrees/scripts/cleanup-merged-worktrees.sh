@@ -10,6 +10,7 @@ show_usage() {
 Usage: cleanup-merged-worktrees.sh --base BRANCH [OPTIONS]
 
 Remove herdr worktrees for branches already merged to BRANCH.
+Run it from inside the repository whose worktrees are cleaned.
 
 Worktrees that were never started (branch reflog shows only the
 initial creation) or whose open herdr workspace has a working or
@@ -95,7 +96,7 @@ command -v jq >/dev/null 2>&1 || {
   exit 1
 }
 
-repo_root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
+repo_root=$(git rev-parse --show-toplevel)
 
 tmpfile=$(mktemp)
 workspaces_file=$(mktemp)
@@ -118,10 +119,20 @@ skipped=0
 # ws_id is last: an unopened worktree has an empty ID, and an empty middle
 # field would collapse under IFS whitespace splitting and shift the path.
 while IFS='	' read -r ws_branch ws_path ws_id || [ -n "$ws_branch" ]; do
-  if ! git -C "$repo_root" merge-base --is-ancestor "$ws_branch" "$base" 2>/dev/null; then
+  merged=0
+  "$(dirname -- "$0")/branch-merged.sh" "$repo_root" "$ws_branch" "$base" || merged=$?
+  case $merged in
+  0) ;;
+  1)
     skipped=$((skipped + 1))
     continue
-  fi
+    ;;
+  *)
+    printf 'Skip %s: could not decide whether it is merged\n' "$ws_branch"
+    skipped=$((skipped + 1))
+    continue
+    ;;
+  esac
 
   if ! branch_was_started "$ws_branch"; then
     printf 'Skip %s: never started (reflog shows only creation)\n' "$ws_branch"

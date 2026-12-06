@@ -7,15 +7,26 @@ set -eu
 
 show_usage() {
   cat <<'EOF'
-Usage: cleanup-worktree.sh --base BRANCH [OPTIONS]
+Usage: cleanup-worktree.sh [OPTIONS]
 
-Classify the current herdr worktree and remove it if it is merged to
-BRANCH and work was started on its branch.
+Classify the current herdr worktree and remove it if it is merged to the
+base branch and work was started on its branch. Merged means an ancestor
+of the base, or the head of a merged GitHub/Forgejo pull request (see
+branch-merged.sh).
 
 When invoked from the main checkout this script refuses to run.
 
+A repository can add two executables under .agents/cleanup-worktree/, run
+from the worktree root with CLEANUP_WORKTREE_PATH, CLEANUP_WORKTREE_BRANCH
+and CLEANUP_BASE_BRANCH set:
+  check     read-only; a non-zero exit refuses the removal, and the first
+            line of its stdout is shown as the reason. Runs on --dry-run too.
+  teardown  runs after confirmation, before the removal; a non-zero exit
+            aborts the removal.
+
 Options:
-  --base BRANCH  Branch the worktree must be merged into (e.g. main, master)
+  --base BRANCH  Branch the worktree must be merged into (default: the
+                 branch origin/HEAD points to; fails if origin/HEAD is unset)
   --dry-run   Only classify, do not remove
   --force     Remove without confirmation (SAFE classification only)
   -h, --help  Show this help
@@ -51,11 +62,6 @@ while [ "$#" -gt 0 ]; do
     ;;
   esac
 done
-
-[ -n "$base" ] || {
-  printf -- '--base BRANCH is required (e.g. --base main)\n' >&2
-  exit 1
-}
 
 command -v herdr >/dev/null 2>&1 || {
   printf 'herdr not found\n' >&2
@@ -99,6 +105,31 @@ fi
 
 worktree_repo_root=$cwd
 
+if [ -z "$base" ]; then
+  base=$(git -C "$cwd" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || {
+    printf 'origin/HEAD is not set, so the base branch is unknown.\n' >&2
+    printf 'Run: git remote set-head origin --auto   (or pass --base BRANCH)\n' >&2
+    exit 1
+  }
+  base=${base#origin/}
+fi
+
+hook_dir="$worktree_repo_root/.agents/cleanup-worktree"
+for hook_name in check teardown; do
+  if [ -e "$hook_dir/$hook_name" ] && [ ! -x "$hook_dir/$hook_name" ]; then
+    printf '%s exists but is not executable.\n' "$hook_dir/$hook_name" >&2
+    exit 1
+  fi
+done
+run_hook() {
+  hook="$hook_dir/$1"
+  [ -x "$hook" ] || return 0
+  (
+    cd "$worktree_repo_root"
+    CLEANUP_WORKTREE_PATH=$worktree_repo_root CLEANUP_WORKTREE_BRANCH=$ws_branch CLEANUP_BASE_BRANCH=$base "$hook"
+  )
+}
+
 # A Forgejo merge does not move the local base branch, and classification checks against it.
 git -C "$cwd" fetch -q origin || {
   printf 'git fetch origin failed; cannot classify against an up-to-date %s.\n' "$base" >&2
@@ -124,29 +155,32 @@ branch_was_started() {
   printf '%s\n' "$entries" | grep -qvE '^(branch: Created from|checkout:|rebase \(start\))'
 }
 
-# Return 0 if the active home-manager generation links into this worktree.
-# Out-of-store symlinks resolve to the checkout that ran darwin-rebuild, so removing that checkout would break the live ~/.claude and ~/.config files.
-is_live_config_source() {
-  home_files="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")/home-files"
-  [ -d "$home_files" ] || return 1
-  find "$home_files/" -type l | while read -r link; do
-    case "$(readlink -f "$link")" in "$worktree_repo_root"/*) echo hit && break ;; esac
-  done | grep -q hit
-}
-
-# Classification: IN PROGRESS / NEVER STARTED / NOT MERGED / LIVE CONFIG / SAFE
+# Classification: IN PROGRESS / NEVER STARTED / NOT MERGED / REFUSED / SAFE
 status=""
 
 if [ -n "$(git -C "$cwd" status --porcelain 2>/dev/null)" ]; then
   status="IN PROGRESS (uncommitted changes)"
 elif ! branch_was_started "$ws_branch"; then
   status="NEVER STARTED (reflog shows only creation)"
-elif ! git -C "$worktree_repo_root" merge-base --is-ancestor "$ws_branch" "$base" 2>/dev/null; then
-  status="NOT MERGED (branch is not an ancestor of $base)"
-elif is_live_config_source; then
-  status="LIVE CONFIG (home-manager links point here; darwin-rebuild from $base first)"
 else
-  status="SAFE (started, merged to $base, clean)"
+  merged=0
+  "$(dirname -- "$0")/branch-merged.sh" "$worktree_repo_root" "$ws_branch" "$base" || merged=$?
+  case $merged in
+  0)
+    check_rc=0
+    check_reason=$(run_hook check) || check_rc=$?
+    if [ "$check_rc" -ne 0 ]; then
+      status="REFUSED (${check_reason:-.agents/cleanup-worktree/check exited $check_rc})"
+    else
+      status="SAFE (started, merged to $base, clean)"
+    fi
+    ;;
+  1) status="NOT MERGED (branch is not merged to $base)" ;;
+  *)
+    printf 'Could not decide whether %s is merged to %s.\n' "$ws_branch" "$base" >&2
+    exit 1
+    ;;
+  esac
 fi
 
 printf '%s\t%s\t%s\n' "$ws_branch" "$status" "$cwd"
@@ -171,35 +205,10 @@ if [ "$force" = "false" ]; then
   }
 fi
 
-vm_name="dotfiles-verify-$(basename "$worktree_repo_root")"
-if command -v tart >/dev/null 2>&1; then
-  tart list --quiet 2>/dev/null | grep -xE "${vm_name}(--run[0-9]+)?" | while IFS= read -r vm; do
-    tart stop "$vm" >/dev/null 2>&1 || true
-    tart delete "$vm" >/dev/null 2>&1 || true
-  done
-fi
-
-# Tear down every co-located e2e test stack (modules/*/tests/*/scripts/
-# stack.sh), so containers, networks and named volumes don't linger after
-# the worktree directory disappears. Suites that keep a one-time passkey
-# bootstrap (OpenCloud, reports) only `down` after each run, so their
-# volumes survive until this point. Bind-mounted data lives under each
-# suite's .state/ inside the checkout and is removed along with it.
-for stack in "$worktree_repo_root"/modules/*/tests/*/scripts/stack.sh; do
-  [ -x "$stack" ] || continue
-  "$stack" teardown >/dev/null 2>&1 || true
-done
-
-# Remove this branch's published e2e reports (modules/static-reports),
-# keyed the same way the e2e run.sh scripts publish them: branch name with
-# '/' replaced by '-'. Whole branch dir, not per-service, since a branch may
-# have reports from multiple e2e suites (opencloud/forgejo/immich/monitoring).
-# Best-effort: reports_base_dir may not exist on hosts without static-reports
-# enabled, and each run.sh's own retention prune (14d) remains as a backstop
-# for branches whose cleanup script was never run (e.g. orphaned worktrees).
-reports_base_dir="/var/lib/static-reports"
-branch_slug=$(printf '%s' "$ws_branch" | tr '/' '-')
-rm -rf "${reports_base_dir:?}/${branch_slug}" 2>/dev/null || true
+run_hook teardown || {
+  printf 'The teardown hook failed; not removing %s.\n' "$ws_branch" >&2
+  exit 1
+}
 
 # herdr worktree remove only accepts --workspace, so a worktree not open in
 # any workspace goes through git. No --force: classification already required

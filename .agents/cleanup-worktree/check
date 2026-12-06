@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+set -eu
+
+home_files="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")/home-files"
+[ -d "$home_files" ] || exit 0
+
+if find "$home_files/" -type l | while read -r link; do
+  case "$(readlink -f "$link")" in "$CLEANUP_WORKTREE_PATH"/*) echo hit && break ;; esac
+done | grep -q hit; then
+  printf 'LIVE CONFIG: home-manager links point here; darwin-rebuild from %s first\n' "$CLEANUP_BASE_BRANCH"
+  exit 1
+fi

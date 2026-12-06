@@ -74,14 +74,13 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
   `--base main`, never the current branch: it is the merged branch, and main may have moved past it.
 
 Report the findings, what was picked, and the branches dispatched.
-Then tell the user this worktree can now be removed (`/cleanup-worktrees` where the repo has it); never remove it yourself.
+Then tell the user this worktree can now be removed (`/cleanup-worktrees`); never remove it yourself.
 
 ## 6. Offer to remove the worktree
 
 Only when step 2 found nothing to improve.
 Removal ends this session and cannot be undone, so it happens only on the user's answer to the question below.
-The [cleanup-worktrees skill](../../../../.agents/skills/cleanup-worktrees/SKILL.md) is user-invocation only, so do not call it through the Skill tool.
-If the repo has no such skill, say so and stop; do not write a replacement.
+The [cleanup-worktrees skill](../cleanup-worktrees/SKILL.md) is user-invocation only, so do not call it through the Skill tool.
 
 Ask with AskUserQuestion, following the [ask-me-to-do skill](../ask-me-to-do/SKILL.md).
 State that the PR is merged, that the retro found nothing to improve, and that removal is irreversible.

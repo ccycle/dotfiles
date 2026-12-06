@@ -11,18 +11,21 @@ explicit, interactive action — nothing removes a worktree automatically.
 
 - Server-side branch protection. Forgejo settings (enable push protection,
   restrict merge style to fast-forward-only) are required for full enforcement
-  but are outside this repo's scope.
+  but are outside this skill's scope.
 - Deleting local branches after worktree removal. Branch deletion is a
   separate operation (`git branch -d`).
-- Cross-repo or monorepo worktree management. Only the dotfiles repo is
-  covered.
+- Cross-repo or monorepo worktree management. One run handles the worktree
+  it is started in.
+- Forges other than GitHub and Forgejo/Gitea. An origin on any other host
+  fails hard instead of guessing.
 
 ## How It Works
 
 Two layers work together:
 
-1. **Git hooks (event-driven)** keep the history linear locally (`hooks/` at
-   the repo root, installed with `just install-git-hooks`):
+1. **Git hooks (event-driven)** keep the history linear locally (dotfiles
+   only: `hooks/` at the repo root, installed with `just install-git-hooks`;
+   other repositories need none of it):
    - `reference-transaction` — rejects any update of local `main` that would
      leave it different from `refs/remotes/origin/main`, covering direct
      commits, merges, rebases, cherry-picks, and `branch -f`. main is
@@ -44,6 +47,19 @@ Two layers work together:
      safe. The agent makes neither decision, so it has no judgment to get
      wrong and no procedure to re-derive.
    - The script is the only code path that removes a worktree.
+
+3. **Repository hooks (optional)** carry everything that is true of one
+   repository only. The script runs two executables from
+   `.agents/cleanup-worktree/` of the worktree being removed, from the
+   worktree root with `CLEANUP_WORKTREE_PATH`, `CLEANUP_WORKTREE_BRANCH` and
+   `CLEANUP_BASE_BRANCH` set. A missing hook is skipped; a hook that exists but
+   is not executable fails hard:
+   - `check` is read-only and runs during classification, `--dry-run`
+     included. A non-zero exit refuses the removal and its first stdout line
+     becomes the reason.
+   - `teardown` runs after confirmation and before the removal. A non-zero
+     exit aborts the removal; whether an individual step may fail is the
+     hook's decision.
 
 The all-branch scanning scripts (`cleanup-merged-worktrees.sh`,
 `detect-stale-worktrees.sh`) from the earlier hook-driven design are kept as
@@ -79,34 +95,55 @@ standalone-script convention.
 
 ## Base Branch
 
-The branch a worktree must be merged into is a required `--base` argument
-on every script, never an assumed `main`: repositories differ (`main`,
-`master`, ...), and a wrong guess would classify an unmerged branch as
-merged or the reverse. Callers in this repo pass `--base main` explicitly.
+The branch a worktree must be merged into is never an assumed `main`:
+repositories differ (`main`, `master`, ...), and a wrong guess would
+classify an unmerged branch as merged or the reverse. The scanning scripts
+require `--base`. [cleanup-worktree.sh](scripts/cleanup-worktree.sh) takes
+`--base` too, and otherwise reads the branch `origin/HEAD` points to; it
+fails when `origin/HEAD` is unset instead of falling back to a name.
+
+## Merged Detection
+
+[branch-merged.sh](scripts/branch-merged.sh) decides "merged" in two steps.
+The branch tip being an ancestor of the base is exact and needs no network.
+Failing that, the branch counts as merged only when a merged pull request of
+origin has exactly the branch tip as its head. GitHub's default merge styles
+(squash, rebase) never make the tip an ancestor, so ancestry alone would
+report every such branch as unmerged. Requiring the head to equal the tip
+keeps commits pushed after the merge from being discarded.
+
+The host comes from origin, as in the retro skill's
+[wait-for-merge.sh](../retro/scripts/wait-for-merge.sh): `gh` for GitHub, the
+`/api/v1` pull request list for other https hosts. The Forgejo query reads the
+50 most recent closed pull requests, so a squash-merged branch older than that
+reads as unmerged; the failure direction is a refusal, never a removal.
 
 ## Syncing the Main Checkout
 
 [cleanup-worktree.sh](scripts/cleanup-worktree.sh) fast-forwards local main because it classifies against it, but it runs only when the user removes the worktree, which can be long after the merge.
 Home-manager links skills and configs into the main checkout, and comin deploys a merge on its own schedule, so a stale main checkout leaves those links dangling until something pulls it.
-The fast-forward that closes this gap therefore lives in the retro skill's [wait-for-merge.sh](../../../modules/agents/skills/retro/scripts/wait-for-merge.sh), which runs the moment the merge is detected; it is plain git and works in any repository, so it does not belong to this repo-scoped skill.
+The fast-forward that closes this gap therefore lives in the retro skill's [wait-for-merge.sh](../retro/scripts/wait-for-merge.sh), which runs the moment the merge is detected.
 
 ## Scope
 
-The skill is repo-scoped (`.agents/skills/`), not global: removal also tears
-down this repo's vm-verify VM, e2e stacks, static-reports output, and
-checks the home-manager live-config links, none of which exist elsewhere.
+The skill is global (`modules/agents/skills/`): worktree classification,
+merged detection and removal use only git, herdr and the origin forge.
+Everything that depends on one repository (this repo's vm-verify VM, e2e
+stacks, static-reports output, and the home-manager live-config links) lives
+in that repository's hooks, so the skill itself never names them. Dotfiles'
+hooks are in `.agents/cleanup-worktree/`; the directory is not named
+`worktree-*` because a global gitignore may ignore that pattern.
 
 ## Constraints
 
-- Scripts must work with only POSIX sh, git, jq, and herdr — all already
-  present on the development machine.
+- Scripts need git, jq and herdr, plus `gh` for a GitHub origin and `curl` for
+  a Forgejo one. They run from inside the target repository, never from where
+  the skill is installed.
 - `herdr worktree remove` requires a workspace ID (not a branch name), so
   scripts map the current directory to its branch/workspace via
   `herdr worktree list --json` and match on `path`.
 - The main checkout is identified by `is_linked_worktree == false` and is
   never removable.
-- The repo enforces linear history locally; server-side enforcement
-  (Forgejo branch protection) is documented but not scripted.
 - Reflog-based detection is local-only and reflog entries expire (default
   90 days); a branch with no reflog is treated as never started
   (excluded from removal) to avoid deleting work the user may resume.
@@ -133,6 +170,18 @@ checks the home-manager live-config links, none of which exist elsewhere.
   favor of checking the current branch against `git merge-base
 --is-ancestor` main. The ORIG_HEAD approach is fragile for squash merges;
   the ancestor check is idempotent and safe.
+- **Ancestry as the only merged test.** Rejected once the skill went global:
+  it misreads every squash or rebase merge on GitHub as unmerged. Pull request
+  state from the host is the fallback.
+- **Matching a merged pull request by branch name alone.** Rejected: a branch
+  reused after its first pull request merged, or extended after the merge,
+  would be removed with unmerged commits. The head must equal the tip.
+- **Keeping the repo-specific teardown in the skill, or in a second skill the
+  user runs too.** Rejected: the first makes the skill repo-scoped again, and
+  with the second a forgotten run leaves VMs and containers behind. Hooks keep
+  one command.
+- **Naming the hook directory in a config file.** Rejected: a fixed path
+  needs no extra setting that could be missing or wrong.
 - **Detecting "never started" via git topology.** Rejected: a never-started
   branch and a fast-forward-merged branch are topologically identical
   (both are ancestors of main with zero unique commits). Only the branch

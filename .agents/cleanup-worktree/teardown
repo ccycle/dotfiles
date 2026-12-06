@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+vm_name="dotfiles-verify-$(basename "$CLEANUP_WORKTREE_PATH")"
+if command -v tart >/dev/null 2>&1; then
+  tart list --quiet 2>/dev/null | grep -xE "${vm_name}(--run[0-9]+)?" | while IFS= read -r vm; do
+    tart stop "$vm" >/dev/null 2>&1 || true
+    tart delete "$vm" >/dev/null 2>&1 || true
+  done
+fi
+
+for stack in "$CLEANUP_WORKTREE_PATH"/modules/*/tests/*/scripts/stack.sh; do
+  [ -x "$stack" ] || continue
+  "$stack" teardown >/dev/null 2>&1 || true
+done
+
+branch_slug=$(printf '%s' "$CLEANUP_WORKTREE_BRANCH" | tr '/' '-')
+rm -rf "/var/lib/static-reports/${branch_slug:?}" 2>/dev/null || true
