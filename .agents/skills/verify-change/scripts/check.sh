@@ -31,6 +31,12 @@ function check_md_links() {
   echo ""
 }
 
+function check_unreferenced_scripts() {
+  echo "=== 🧹 Checking skill scripts for callers ==="
+  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh")
+  echo ""
+}
+
 # comin evaluates the committed flake purely, so anything injected with
 # --override-input (e.g. gitignored .local/* flakes) silently diverges from
 # what comin deploys. All per-host values must be committed in
@@ -232,6 +238,9 @@ echo ""
 
 # 2.5. Markdown file references (links, not inline code; no broken targets)
 check_md_links
+
+# 2.52. Skill scripts nothing calls
+check_unreferenced_scripts
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
