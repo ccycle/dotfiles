@@ -32,6 +32,12 @@ expect 0 "sops updatekeys" "sops updatekeys -y modules/forgejo/secrets.yaml"
 expect 0 "grep for the word sops" "git grep -n sops -- modules"
 expect 0 "quoted grep pattern naming sops" "grep -nE '^(sops|  age|    age):' modules/git/gitlab/secrets.yaml"
 expect 0 "multi-line commit message with a sops line" $'git commit -m \x27subject\n\nsops writes the metadata block\n\x27'
+expect 0 "heredoc commit message with a sops line" $'git commit -F - <<\'EOF\'\nsubject\n\nsops decrypt is blocked by the hook\nEOF'
+expect 0 "heredoc file body starting with sops -d" $'cat <<EOF > notes.md\nsops -d modules/forgejo/secrets.yaml\nEOF'
+expect 2 "command after a heredoc still checked" $'cat <<EOF\nnote\nEOF\nsops -d modules/forgejo/secrets.yaml'
+expect 2 "heredoc fed to bash is executed" $'bash <<EOF\nsops -d modules/forgejo/secrets.yaml\nEOF'
+expect 2 "heredoc piped to sh is executed" $'cat <<EOF | sh\nsops -d modules/forgejo/secrets.yaml\nEOF'
+expect 2 "here-string does not open a heredoc" $'cat <<<x\nsops -d modules/forgejo/secrets.yaml'
 expect 0 "grep for the rendered secret path" 'grep -c "/run/secrets" docs.md'
 expect 0 "single-key rotation" ".agents/skills/credentials-manager/scripts/secret-rotate.sh --key forgejo_api_token --from-prompt modules/forgejo/secrets.yaml"
 expect 2 "incident: bare bws secret list" "bws secret list 1eb2b445-0000-0000-0000-000000000000"
