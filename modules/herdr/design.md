@@ -111,6 +111,17 @@ It only takes requests: every change goes to its own herdr worktree, so top is a
 herdr restores workspaces across restarts, so nothing keeps it alive; prefix+t ([open-top.sh](open-top.sh)) recreates it when it was closed.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
-The agent kind is therefore not checked at build time, and Bash stays allowed because dispatching needs it, so only the prompt stops edits through the shell.
+The agent kind is therefore not checked at build time.
+
+"Never implement here" is enforced by a PreToolUse hook ([top-workspace-guard.py](../claude/hooks/top-workspace-guard.py)) that resolves the label of the session's own workspace, not by flags on the agent's command line.
+herdr restores a pane's agent with `claude --resume <id>`, and anyone can start `claude` in the pane by hand, so no start path carries the flags reliably; the workspace label is the only signal every path shares.
+The prompt file in top.env only tells the agent why it is refused.
+
+Trade-offs of the hook:
+
+- Bash stays allowed because dispatching needs it, so write detection is lexical: redirections, file-mutating commands and work-tree-changing git subcommands outside temporary directories are refused, while code run through an interpreter (`python -c`) or command substitution is not inspected.
+- It fails closed: when the workspace lookup fails, a file-changing call is refused rather than allowed.
+
+Rejected: `--disallowedTools` in top.env (lost on restore, and a second copy of the rule); a `permissions.deny` entry (settings apply to every session and cannot depend on the workspace).
 
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
