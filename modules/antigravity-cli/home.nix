@@ -1,6 +1,6 @@
 {
-  config,
   lib,
+  pkgs,
   ...
 }:
 {
@@ -8,15 +8,14 @@
   # to install the agy binary imperatively (official docs:
   # https://antigravity.google/docs/cli/install/). Because the Nix package only
   # exists in nixpkgs-unstable and agy self-updates in the background on every
-  # run, home-manager manages only the installer entrypoint and settings.json.
+  # run, home-manager manages only the installer entrypoint and merges settings.json
+  # (see design.md).
   home.file.".local/bin/agy-install".source = ./install.sh;
 
-  # settings.json is rewritten by agy at runtime (e.g. during first-run setup or
-  # configuration updates), so an out-of-store symlink lets those changes land
-  # in the tracked file instead of a Nix-owned copy. The CLI persists
-  # only non-default values, so the empty baseline stays valid across updates.
-  home.file."${config.home.homeDirectory}/.gemini/antigravity-cli/settings.json".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/antigravity-cli/settings.json";
+  home.activation.antigravityCliSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./merge-settings.sh} \
+      ${./settings.json} "$HOME/.gemini/antigravity-cli/settings.json"
+  '';
 
   home.activation.antigravityCliCheck = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     if [ ! -x "$HOME/.local/bin/agy" ]; then
