@@ -88,6 +88,405 @@
           "legendFormat": "{{status}} {{commit_id}}"
         }
       ]
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "Week over week: last 7 days vs the 7 days before",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Deployments · higher is better",
+      "description": "Distinct commits comin deployed successfully. Green: more than the 7 days before; red: fewer; grey: same.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 15 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "vs previous 7 days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "red", "value": null },
+                    { "color": "text", "value": 0 },
+                    { "color": "green", "value": 0.0001 }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "last 7 days",
+          "instant": true,
+          "expr": "count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\"}[1w]))) or vector(0)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "vs previous 7 days",
+          "instant": true,
+          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\"}[1w]))) or vector(0)) - (count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\"}[1w] offset 1w))) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Change failure rate · lower is better",
+      "description": "Failed / (done + failed) distinct commits. Green: lower than the 7 days before; red: higher; grey: same. The change is in percentage points.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 15 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "vs previous 7 days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "green", "value": null },
+                    { "color": "text", "value": 0 },
+                    { "color": "red", "value": 0.0001 }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "last 7 days",
+          "instant": true,
+          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\"}[1w])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "vs previous 7 days",
+          "instant": true,
+          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\"}[1w]))) - (count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w] offset 1w))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\"}[1w] offset 1w)))"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Mean time to restore · lower is better",
+      "description": "Time the latest deployment was in failed state / failed commits. Green: shorter than the 7 days before; red: longer; grey: same. No data when either window had no failure.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 15 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "vs previous 7 days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "green", "value": null },
+                    { "color": "text", "value": 0 },
+                    { "color": "red", "value": 0.0001 }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "last 7 days",
+          "instant": true,
+          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w])))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "vs previous 7 days",
+          "instant": true,
+          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w]))) - sum_over_time(max(comin_deployment_info{status=\"failed\"})[1w:1m] offset 1w) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w] offset 1w)))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Deployments per week",
+      "description": "Each bar covers the 7 days ending at its right edge.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 20 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "drawStyle": "bars", "barAlignment": -1, "fillOpacity": 80, "lineWidth": 1 },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "deployments",
+          "expr": "count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\"}[1w]))) or (0 * count(max_over_time(comin_deployment_info[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Change failure rate per week",
+      "description": "Each bar covers the 7 days ending at its right edge.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 20 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": { "drawStyle": "bars", "barAlignment": -1, "fillOpacity": 80, "lineWidth": 1 },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "change failure rate",
+          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\"}[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Mean time to restore per week",
+      "description": "Each bar covers the 7 days ending at its right edge. No bar for a week without a failed deployment.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 20 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": { "drawStyle": "bars", "barAlignment": -1, "fillOpacity": 80, "lineWidth": 1 },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "mean time to restore",
+          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\"}[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Endpoints probed · higher is better",
+      "description": "Distinct probe_success instances seen in the window. Green: more than the 7 days before; red: fewer; grey: same.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 28 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "vs previous 7 days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "red", "value": null },
+                    { "color": "text", "value": 0 },
+                    { "color": "green", "value": 0.0001 }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "last 7 days",
+          "instant": true,
+          "expr": "count(count by (instance) (count_over_time(probe_success[1w]))) or vector(0)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "vs previous 7 days",
+          "instant": true,
+          "expr": "(count(count by (instance) (count_over_time(probe_success[1w]))) or vector(0)) - (count(count by (instance) (count_over_time(probe_success[1w] offset 1w))) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Alerts firing over 24 h · lower is better",
+      "description": "Alerts that have fired through the whole last 24 hours, now and 7 days ago. Green: fewer than 7 days ago; red: more; grey: same.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 28 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      },
+      "fieldConfig": {
+        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "vs previous 7 days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "green", "value": null },
+                    { "color": "text", "value": 0 },
+                    { "color": "red", "value": 0.0001 }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "now",
+          "instant": true,
+          "expr": "count(count_over_time(ALERTS{alertstate=\"firing\"}[24h:5m]) >= 288) or vector(0)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "vs previous 7 days",
+          "instant": true,
+          "expr": "(count(count_over_time(ALERTS{alertstate=\"firing\"}[24h:5m]) >= 288) or vector(0)) - (count(count_over_time(ALERTS{alertstate=\"firing\"}[24h:5m] offset 1w) >= 288) or vector(0))"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "text",
+      "title": "Lead time and rework rate",
+      "gridPos": { "h": 13, "w": 8, "x": 16, "y": 28 },
+      "options": {
+        "mode": "markdown",
+        "content": "Lead time, rework rate, and the fix-follows-change failure rate come from git and Forgejo, not Prometheus, so they are not on this dashboard.\n\nThe dora-metrics skill's `weekly` command renders them week by week, with an improved/worse verdict per metric:\n\n[Weekly DORA page](https://reports.mac-mini-m4-pro.internal/dora-weekly.html)\n\nThe page is a snapshot from the last time the command ran."
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Endpoints probed per week",
+      "description": "Each bar covers the 7 days ending at its right edge.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 33 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "drawStyle": "bars", "barAlignment": -1, "fillOpacity": 80, "lineWidth": 1 },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "endpoints probed",
+          "expr": "count(count by (instance) (count_over_time(probe_success[1w]))) or vector(0)"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Alerts firing over 24 h, at each week's end",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 33 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "drawStyle": "bars", "barAlignment": -1, "fillOpacity": 80, "lineWidth": 1 },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "alerts firing over 24 h",
+          "expr": "count(count_over_time(ALERTS{alertstate=\"firing\"}[24h:5m]) >= 288) or vector(0)"
+        }
+      ]
     }
   ]
 }

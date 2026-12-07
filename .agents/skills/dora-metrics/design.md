@@ -45,7 +45,27 @@ The two answer different questions and neither replaces the other:
 
 - The dashboard counts a deployment as failed when comin's eval, build, or activation fails; this skill counts a change as failed when a fix to the same scope follows it, which also catches changes that deployed cleanly and broke a service.
 - The dashboard only reaches back as far as comin's deployment store and Prometheus retention (data starts 2026-11-22 on `mac-mini-m4-pro`), and has no lead time; this skill reads months of merged PRs.
-- Once endpoint probes exist, detection coverage is a plain Prometheus query and belongs on a dashboard; the `detection` subcommand exists to measure the gap before that.
+- The dashboard shows how many endpoints are probed; the `detection` subcommand adds the denominator, the host's `portalEntries`, which is not in Prometheus.
+
+## Weekly Trend
+
+A snapshot cannot show whether a refactoring helped, so `weekly` re-buckets the same measurements by ISO week and compares the latest week with the previous one, per metric, in the direction where that metric improves.
+
+- The latest week is judged only once it is complete.
+  A partial week has too few merges to compare, so the page draws it as a hollow point and leaves it out of the verdict.
+- A change counts as failed only after a same-scope fix follows it, so the change failure rate of the newest weeks is a lower bound until seven days have passed.
+- Time to restore and alerts firing over 24 hours come from Prometheus `ALERTS`, so they have a value only for the last 30 days and show a gap before that, never a zero.
+- Endpoint coverage is the share of today's `portalEntries` that had a `probe_success` series in that week, so it also has a value only for the last 30 days.
+  The denominator is today's endpoint list, because the history of which endpoints a host exposed cannot be reconstructed.
+- Endpoints that are down now (`endpoints_down_now`) stay out of the series: it is a point-in-time probe with no history.
+- Blast radius needs a `nix eval` per merge (about 35 seconds), so it is an input file from a separate `blast-radius` run, not computed inside `weekly`.
+  Weeks the file does not cover show a gap.
+
+The week-over-week view is split by data source.
+The Grafana dashboard shows what Prometheus has (comin deployments and failures, time to restore, probed endpoints, alerts firing over 24 hours) as rolling 7-day windows, so its comparison is always current; it reaches back only as far as the 30-day retention.
+The page from `weekly` shows what only git and Forgejo have (lead time, rework rate, the fix-follows-change failure rate, blast radius) by ISO week over the whole history, and the dashboard links to it at a fixed path on the static-reports host.
+The two count different things: the dashboard counts commits comin deployed, which batch several PRs, and the page counts merged PRs.
+Getting the git-derived series into Grafana would need a periodic job that feeds Prometheus, or a JSON datasource plugin.
 
 ## Rejected Alternatives
 

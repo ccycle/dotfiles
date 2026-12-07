@@ -21,6 +21,7 @@ FAILED_CHANGE_WINDOW = timedelta(days=7)
 STALE_ALERT_AGE = timedelta(hours=24)
 PROMETHEUS_STEP_SECONDS = 300
 PROMETHEUS_WINDOW = timedelta(days=30)
+PROBE_STEP_SECONDS = 3600
 
 UNVERIFIED_TLS = ssl.create_default_context()
 UNVERIFIED_TLS.check_hostname = False
@@ -89,7 +90,7 @@ def comin_generation_times(log_path):
     return first_seen
 
 
-def firing_alert_runs(prometheus):
+def alert_runs(prometheus):
     end = datetime.now(timezone.utc)
     start = end - PROMETHEUS_WINDOW
     query = urllib.parse.urlencode(
@@ -101,26 +102,31 @@ def firing_alert_runs(prometheus):
         }
     )
     series = get_json(f"{prometheus}/api/v1/query_range?{query}")["data"]["result"]
-    resolved, ongoing = [], []
+    runs = []
     for s in series:
+        label = f"{s['metric']['alertname']}/{s['metric'].get('job', '')}"
         stamps = [float(t) for t, _ in s["values"]]
         run_start = previous = stamps[0]
         for stamp in stamps[1:] + [None]:
             if stamp is not None and stamp - previous <= 2 * PROMETHEUS_STEP_SECONDS:
                 previous = stamp
                 continue
-            duration = (previous - run_start) / 3600
-            is_ongoing = end.timestamp() - previous <= 2 * PROMETHEUS_STEP_SECONDS
-            if is_ongoing:
-                ongoing.append(f"{s['metric']['alertname']}/{s['metric'].get('job', '')}: {duration:.0f}h")
-            else:
-                resolved.append(round(duration, 2))
+            ongoing = end.timestamp() - previous <= 2 * PROMETHEUS_STEP_SECONDS
+            runs.append({"label": label, "start": run_start, "end": previous, "ongoing": ongoing})
             if stamp is not None:
                 run_start = previous = stamp
-    return {"resolved_hours": summarize(resolved), "ongoing": sorted(ongoing)}
+    return runs
 
 
-def dora(args):
+def firing_alert_runs(prometheus):
+    runs = alert_runs(prometheus)
+    return {
+        "resolved_hours": summarize([round((r["end"] - r["start"]) / 3600, 2) for r in runs if not r["ongoing"]]),
+        "ongoing": sorted(f"{r['label']}: {(r['end'] - r['start']) / 3600:.0f}h" for r in runs if r["ongoing"]),
+    }
+
+
+def pull_rows():
     pulls = merged_pulls()
     rows, missing = [], []
     for previous, pull in zip(pulls, pulls[1:]):
@@ -137,12 +143,16 @@ def dora(args):
                 "number": pull["number"],
                 "merged": merged,
                 "sha": pull["merge_commit_sha"],
+                "previous_sha": previous["merge_commit_sha"],
                 "lead_hours": hours(merged - min(parse_time(c["authored"]) for c in commits)),
                 "rework": all(REWORK_SUBJECT.match(c["subject"]) for c in commits),
                 "scopes": scopes(commits),
             }
         )
+    return rows, missing
 
+
+def classify(rows):
     changes = [r for r in rows if not r["rework"]]
     reworks = [r for r in rows if r["rework"]]
     failed = [
@@ -153,6 +163,12 @@ def dora(args):
             for r in reworks
         )
     ]
+    return changes, reworks, failed
+
+
+def dora(args):
+    rows, missing = pull_rows()
+    changes, reworks, failed = classify(rows)
     weeks = Counter(r["merged"].strftime("%G-W%V") for r in rows)
     result = {
         "window": {"first_merge": rows[0]["merged"].isoformat(), "last_merge": rows[-1]["merged"].isoformat()},
@@ -173,6 +189,153 @@ def dora(args):
             [hours(seen[r["sha"]] - r["merged"]) for r in rows if r["sha"] in seen]
         )
     result["time_to_restore"] = {host: firing_alert_runs(prometheus_url(host)) for host in args.host}
+    print(json.dumps(result, indent=2))
+
+
+WEEKLY_METRICS = {
+    "deployments": +1,
+    "lead_time_median_hours": -1,
+    "lead_time_p90_hours": -1,
+    "change_failure_rate": -1,
+    "rework_rate": -1,
+    "time_to_restore_median_hours": -1,
+    "alerts_firing_over_24h": -1,
+    "endpoints_probed_ratio": +1,
+    "feature_dirs_per_pull_median": -1,
+    "changed_profiles_per_pull_median": -1,
+}
+WEEKLY_TEMPLATE = Path(__file__).with_name("weekly.html")
+WEEKLY_PLACEHOLDER = "__WEEKLY_JSON__"
+
+
+def verdict(metric, previous, latest):
+    if previous is None or latest is None:
+        return "no_data"
+    if previous == latest:
+        return "flat"
+    return "improved" if (latest - previous) * WEEKLY_METRICS[metric] > 0 else "worse"
+
+
+def median_or_none(values):
+    return round(statistics.median(values), 2) if values else None
+
+
+def week_starts(first, now):
+    start = (first - timedelta(days=first.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    while start <= now:
+        yield start
+        start += timedelta(days=7)
+
+
+def probe_sample_times(prometheus):
+    end = datetime.now(timezone.utc)
+    query = urllib.parse.urlencode(
+        {
+            "query": "probe_success",
+            "start": (end - PROMETHEUS_WINDOW).timestamp(),
+            "end": end.timestamp(),
+            "step": PROBE_STEP_SECONDS,
+        }
+    )
+    series = get_json(f"{prometheus}/api/v1/query_range?{query}")["data"]["result"]
+    return {s["metric"]["instance"].rstrip("/"): [float(t) for t, _ in s["values"]] for s in series}
+
+
+def weekly(args):
+    rows, _ = pull_rows()
+    for r in rows:
+        r["merged"] = r["merged"].astimezone()
+    changes, _, failed = classify(rows)
+    failed_numbers = {c["number"] for c in failed}
+    blast = {}
+    if args.blast_radius:
+        blast = {r["sha"]: r["changed_profiles"] for r in json.loads(Path(args.blast_radius).read_text())["pulls"]}
+    runs = [run for host in args.host for run in alert_runs(prometheus_url(host))]
+    portal = {
+        host: [
+            e.rstrip("/")
+            for e in nix_eval(".", f'cs: map (e: e.url) cs."{host}".config.services.caddy.portalEntries', False)
+        ]
+        for host in args.host
+    }
+    probe_times = {host: probe_sample_times(prometheus_url(host)) for host in args.host}
+    portal_total = sum(len(urls) for urls in portal.values())
+    now = datetime.now().astimezone()
+    alert_window_start = (now - PROMETHEUS_WINDOW).timestamp()
+
+    weeks = []
+    for start in week_starts(rows[0]["merged"], now):
+        end = start + timedelta(days=7)
+        in_week = [r for r in rows if start <= r["merged"] < end]
+        week_changes = [r for r in changes if start <= r["merged"] < end]
+        has_alert_data = start.timestamp() >= alert_window_start
+        observed_at = min(end, now).timestamp()
+        week = {
+            "week": start.strftime("%G-W%V"),
+            "start": start.date().isoformat(),
+            "complete": end <= now,
+            "deployments": len(in_week),
+            "lead_time_median_hours": median_or_none([r["lead_hours"] for r in in_week]),
+            "lead_time_p90_hours": summarize([r["lead_hours"] for r in in_week]).get("p90"),
+            "change_failure_rate": round(sum(r["number"] in failed_numbers for r in week_changes) / len(week_changes), 3)
+            if week_changes
+            else None,
+            "rework_rate": round(sum(r["rework"] for r in in_week) / len(in_week), 3) if in_week else None,
+            "time_to_restore_median_hours": median_or_none(
+                [
+                    (run["end"] - run["start"]) / 3600
+                    for run in runs
+                    if not run["ongoing"] and start.timestamp() <= run["end"] < end.timestamp()
+                ]
+            )
+            if has_alert_data
+            else None,
+            "alerts_firing_over_24h": sum(
+                run["start"] <= observed_at - STALE_ALERT_AGE.total_seconds() and (run["ongoing"] or run["end"] >= observed_at)
+                for run in runs
+            )
+            if has_alert_data
+            else None,
+            "endpoints_probed_ratio": round(
+                sum(
+                    any(start.timestamp() <= t < end.timestamp() for t in probe_times[host].get(url, []))
+                    for host, urls in portal.items()
+                    for url in urls
+                )
+                / portal_total,
+                3,
+            )
+            if has_alert_data
+            else None,
+            "feature_dirs_per_pull_median": median_or_none(
+                [len(changed_feature_dirs(r["previous_sha"], r["sha"])) for r in in_week]
+            ),
+            "changed_profiles_per_pull_median": median_or_none(
+                [len(blast[r["sha"][:7]]) for r in in_week if blast.get(r["sha"][:7]) is not None]
+            )
+            if blast
+            else None,
+        }
+        weeks.append(week)
+
+    complete = [w for w in weeks if w["complete"]]
+    previous, latest = complete[-2], complete[-1]
+    result = {
+        "weeks": weeks,
+        "latest_vs_previous": {
+            "previous_week": previous["week"],
+            "latest_week": latest["week"],
+            "metrics": {
+                m: {"previous": previous[m], "latest": latest[m], "verdict": verdict(m, previous[m], latest[m])}
+                for m in WEEKLY_METRICS
+            },
+        },
+        "directions": {m: "higher_is_better" if d > 0 else "lower_is_better" for m, d in WEEKLY_METRICS.items()},
+    }
+    if args.html:
+        template = WEEKLY_TEMPLATE.read_text()
+        assert WEEKLY_PLACEHOLDER in template, f"{WEEKLY_TEMPLATE} lost its {WEEKLY_PLACEHOLDER} placeholder"
+        Path(args.html).write_text(template.replace(WEEKLY_PLACEHOLDER, json.dumps(result).replace("</", "<\\/")))
     print(json.dumps(result, indent=2))
 
 
@@ -202,6 +365,16 @@ cs: builtins.listToAttrs (builtins.concatMap (name:
 """
 
 
+def changed_feature_dirs(before, after):
+    return sorted(
+        {
+            path.split("/")[1]
+            for path in git("diff", "--name-only", before, after).splitlines()
+            if path.startswith("modules/") and path.count("/") >= 2
+        }
+    )
+
+
 def blast_radius(args):
     shas = [p["merge_commit_sha"] for p in merged_pulls()][-(args.pulls + 1) :]
     root = git("rev-parse", "--show-toplevel").strip()
@@ -215,17 +388,13 @@ def blast_radius(args):
             rows.append({"sha": after[:7], "changed_profiles": None})
             continue
         changed = sorted(p for p in drv_paths[after] if drv_paths[after][p] != drv_paths[before].get(p))
-        feature_dirs = {
-            path.split("/")[1]
-            for path in git("diff", "--name-only", before, after).splitlines()
-            if path.startswith("modules/") and path.count("/") >= 2
-        }
+        feature_dirs = changed_feature_dirs(before, after)
         rows.append(
             {
                 "sha": after[:7],
                 "changed_profiles": changed,
                 "every_profile": changed == sorted(drv_paths[after]),
-                "feature_dirs": sorted(feature_dirs),
+                "feature_dirs": feature_dirs,
             }
         )
     measured = [r for r in rows if r["changed_profiles"] is not None]
@@ -288,6 +457,11 @@ def main():
     p.add_argument("--host", action="append", required=True)
     p.add_argument("--comin-log")
     p.set_defaults(run=dora)
+    p = sub.add_parser("weekly")
+    p.add_argument("--host", action="append", required=True)
+    p.add_argument("--blast-radius")
+    p.add_argument("--html")
+    p.set_defaults(run=weekly)
     p = sub.add_parser("blast-radius")
     p.add_argument("--pulls", type=int, required=True)
     p.set_defaults(run=blast_radius)
