@@ -84,7 +84,7 @@ The [cleanup-worktrees skill](../cleanup-worktrees/SKILL.md) is user-invocation 
 
 Ask with AskUserQuestion, following the [ask-me-to-do skill](../ask-me-to-do/SKILL.md).
 State that the PR is merged, that the retro found nothing to improve, and that removal is irreversible.
-Options: `Remove this worktree (Recommended)`, `Keep it`, `Explain first`.
+Options: `Remove this worktree (Recommended)` and `Keep it`.
 
 - `Remove this worktree`: give the final report first, since this session ends with the removal.
   Then run the command in that skill's code block with no arguments and relay its output verbatim; the script refuses a worktree it does not classify as safe, and that refusal is the answer.
