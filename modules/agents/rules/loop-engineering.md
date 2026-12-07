@@ -28,6 +28,22 @@ Exceptions:
   With no bar stated, the minimum criteria above apply.
 - Throwaway prototypes built outside the repository follow the `prototype` skill instead of these criteria.
 
+## Reviewer Deliverable
+
+For implementation work, produce a reviewer-verifiable deliverable whenever one can be produced, and name it in the final report.
+It is an artifact that lets the reviewer check the result without re-deriving it from the diff, such as:
+
+- a screenshot or recording of the changed UI or TUI (`cli-shortcut-snapshot` skill)
+- command output captured to a file
+- a before/after comparison
+- a test run log
+- a rendered HTML report (`html-report` skill)
+- a minimal reproduction script
+- a decision trail (`show-me-your-work` skill)
+
+The report states where the deliverable is and how the reviewer uses it to verify the change.
+When none can be produced, the report says so in one line with the reason.
+
 ## Long Autonomous Runs
 
 Applies only when the user explicitly starts a long-running loop (`/loop`, "keep going until X", "run overnight").
