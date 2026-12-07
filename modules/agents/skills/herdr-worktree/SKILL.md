@@ -48,6 +48,7 @@ The prompt file should:
 - Use RELATIVE paths only (never absolute paths, since each worktree has its own
   root directory)
 - Be specific about what the agent should accomplish
+- Never name a forge (GitHub, Forgejo, `gh`, `fj`) or a remote in the prompt unless the user did; the receiving agent picks it from `origin`
 
 ## Skill delegation
 
@@ -76,7 +77,7 @@ start the retro skill, which waits for the merge before looking back.
 
 ```
 ...
-Then open a PR for the branch: on Forgejo with the forgejo-create-pr skill, which starts the retro skill itself; on GitHub with `gh pr create`, then use the retro skill (/retro).
+Then open a PR for the forge that `git remote get-url origin` points at: the forgejo-create-pr skill for Forgejo (it starts the retro skill itself), or `gh pr create` for GitHub followed by the retro skill (/retro).
 ```
 
 Only add this instruction if the user explicitly requested it in the task.
