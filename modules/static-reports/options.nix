@@ -33,6 +33,13 @@ in
       '';
     };
 
+    oauth2ProxyPort = mkOption {
+      type = types.port;
+      readOnly = true;
+      default = oauth2ProxyPort;
+      description = "Loopback port of the oauth2-proxy gate, for vhosts of other modules that forward_auth against the same session.";
+    };
+
     url = mkOption {
       type = types.str;
       readOnly = true;
@@ -164,7 +171,8 @@ in
           --cookie-csrf-per-request=false \
           --skip-provider-button=true \
           --provider-display-name="Pocket ID" \
-          --whitelist-domain=reports.${domain}
+          --cookie-domain=.${domain} \
+          --whitelist-domain=.${domain}
       '';
     };
 

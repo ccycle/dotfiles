@@ -14,5 +14,10 @@ for stack in "$CLEANUP_WORKTREE_PATH"/modules/*/tests/*/scripts/stack.sh; do
   "$stack" teardown >/dev/null 2>&1 || true
 done
 
+branch_preview="$CLEANUP_WORKTREE_PATH/modules/branch-preview/scripts/branch-preview.sh"
+if [ -x "$branch_preview" ] && command -v docker >/dev/null 2>&1; then
+  (cd "$CLEANUP_WORKTREE_PATH" && "$branch_preview" down) >/dev/null 2>&1 || true
+fi
+
 branch_slug=$(printf '%s' "$CLEANUP_WORKTREE_BRANCH" | tr '/' '-')
 rm -rf "/var/lib/static-reports/${branch_slug:?}" 2>/dev/null || true

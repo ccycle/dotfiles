@@ -93,6 +93,7 @@
 
   services.atticd.enable = true;
   services.staticReports.enable = true;
+  services.branchPreview.enable = true;
 
   services.tokenUsage.enable = true;
 

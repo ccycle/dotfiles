@@ -124,6 +124,9 @@ weakened check relative to the rest of the stack: no other Pocket
 ID-backed client here (OpenCloud, Immich, Grafana, Forgejo) enforces
 `email_verified` either.
 
+The session cookie is scoped to `.<hostname>.internal` and the redirect whitelist to the same domain, so other modules' vhosts can `forward_auth` against this proxy ([modules/branch-preview](../branch-preview/design.md) does).
+The cost is that the cookie is sent to every vhost under the host domain.
+
 ## Why Deletion Is a Loopback Python Handler
 
 Reports pile up and clutter the listing, so any authenticated user can delete a file from the browse page.

@@ -15,6 +15,7 @@
     ./ghostty/darwin.nix
     ./git/darwin.nix
     ./gitlab/darwin.nix
+    ./branch-preview/darwin.nix
     ./immich/darwin.nix
     ./kiac/darwin.nix
     ./llm-server/darwin.nix
