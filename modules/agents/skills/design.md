@@ -12,6 +12,23 @@ One symlink per skill, rather than a single symlink for the whole target
 directory, so a sibling repo can add its own skills into the same target
 directory without fighting for ownership of it.
 
+The per-skill links are made by a home-manager activation script that lists
+the skills in the main checkout (`custom.dotfiles.dir`) when it runs, not by
+`home.file` entries. A `home.file` list has to be enumerated at evaluation
+time, and the only directory a pure evaluation can enumerate is the flake
+source being rebuilt. That source is a worktree whenever the rebuild runs from
+one, while every link target must point into the main checkout. The two
+disagree: a worktree behind main silently dropped the skills it lacked, and a
+worktree ahead of main linked a skill the main checkout does not have yet.
+The activation script reads the same checkout the links point into, so the
+list and the targets cannot diverge.
+
+The script runs after `linkGeneration`. Home Manager removes only links whose
+target is inside its own store generation, so links pointing straight into the
+checkout are never cleaned up by it; the script prunes its own dangling links
+instead and leaves every other entry alone, which is what lets a sibling repo
+share the directory.
+
 ## Rejected Alternatives
 
 A single directory-wide out-of-store symlink (`~/.claude/skills` pointing
@@ -36,6 +53,10 @@ stale symlink from a malicious or unexpected one — it only enforces the
 invariant this design depends on: the two target directories must be real
 directories, never symlinks themselves, so that per-skill entries inside
 them are the only symlinks Home Manager ever needs to reconcile.
+
+A list built with `builtins.readDir` over an impure path (`--impure`, or a
+`path:` input) would also fix the mismatch, but comin deploys with pure
+evaluation (see [the comin design](../../comin/design.md)), so it was ruled out.
 
 ## Constraints
 
