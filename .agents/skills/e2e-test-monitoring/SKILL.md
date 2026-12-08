@@ -45,7 +45,7 @@ Run from anywhere inside the repository (any worktree):
    `modules/static-reports`'s `dataDir` under `<branch-slug>/monitoring/`
    (pruned after 14 days of inactivity) - after `services.staticReports`
    has been applied via `darwin-rebuild switch`, it's browsable at
-   `https://reports.<hostname>.internal/<branch-slug>/monitoring/` from
+   `https://reports.<hostname>.internal/e2e/<branch-slug>/monitoring/` from
    any device on the tailnet after a Pocket ID passkey login.
    Best-effort: a worktree on a host without
    that module enabled doesn't fail the test run over it.

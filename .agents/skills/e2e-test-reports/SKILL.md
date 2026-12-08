@@ -50,7 +50,7 @@ Run from anywhere inside the repository (any worktree):
    (pruned after 14 days of inactivity) — after
    `services.staticReports` is applied via `darwin-rebuild switch`,
    browsable at
-   `https://reports.<hostname>.internal/<branch-slug>/reports/` from any
+   `https://reports.<hostname>.internal/e2e/<branch-slug>/reports/` from any
    device on the tailnet after a Pocket ID passkey login. Best-effort: a
    worktree on a host without that module enabled doesn't fail over it.
 5. Stops the containers, test Caddy, and oauth2-proxy (data persists,

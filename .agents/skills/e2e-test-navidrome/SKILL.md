@@ -38,7 +38,7 @@ Run from anywhere inside the repository (any worktree):
    `dataDir` under `<branch-slug>/navidrome/` (pruned after 14 days of
    inactivity) — after `services.staticReports` has been applied via
    `darwin-rebuild switch`, it's browsable at
-   `https://reports.<hostname>.internal/<branch-slug>/navidrome/` from any
+   `https://reports.<hostname>.internal/e2e/<branch-slug>/navidrome/` from any
    device on the tailnet after a Pocket ID passkey login.
 6. Tears the stack (containers + volumes + data dirs) down completely,
    so every run starts from a clean instance.

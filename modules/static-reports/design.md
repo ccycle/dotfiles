@@ -135,6 +135,20 @@ So the vhost sends `DELETE` requests, after `forward_auth`, to a stdlib-only Pyt
 - The handler is the only path check: `reverse_proxy` forwards encoded `..` unchanged, so the handler resolves the real path and refuses anything outside `dataDir`, directories, and symlinks ([tests/delete-handler](tests/delete-handler/test_delete_report.py)).
 - Age-based pruning would also fight clutter, but nothing knows which reports are still wanted; that stays manual until it hurts.
 
+## Layout Ownership
+
+Every publisher owns exactly one top-level entry of `dataDir`, and only publishers that own an entry may delete from it:
+
+- `e2e/<branch>/<service>/`: the e2e suites, through [tests/lib/e2e-reports.sh](tests/lib/e2e-reports.sh). The only subtree that automation prunes by age.
+- `agent-reports/<repo>/`: the html-report skill.
+- `dora-weekly.html`: the dora-metrics skill.
+
+A new publisher claims a new top-level name instead of sharing one.
+
+The e2e reports used to sit at `<branch>/<service>/` directly under `dataDir`.
+A prune keyed on that depth could not tell an e2e branch directory from `agent-reports/<repo>/`, so it deleted other features' reports once they went 14 days without a new one.
+Putting the e2e reports under their own entry makes the prune root the boundary, not a depth that other features happen to share.
+
 ## Constraints
 
 - **Consumers are responsible for populating and pruning their own

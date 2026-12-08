@@ -52,7 +52,7 @@ with its own per-worktree CA, which nothing outside the suite trusts.
    `dataDir` under `<branch-slug>/opencloud/` (pruned after 14 days of
    inactivity) — after this repo's `services.staticReports` module has
    been applied via `darwin-rebuild switch`, it's browsable at
-   `https://reports.<hostname>.internal/<branch-slug>/opencloud/` from
+   `https://reports.<hostname>.internal/e2e/<branch-slug>/opencloud/` from
    any device on the tailnet after a Pocket ID passkey login (see
    [modules/static-reports/design.md](../../../modules/static-reports/design.md) for
    why this is the only way to get an ad-hoc report reachable from

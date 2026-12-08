@@ -125,7 +125,7 @@ statusCheckContexts` in [modules/mac-mini-m4-pro/darwin.nix](../../../mac-mini-m
 3. [scripts/run.sh](scripts/run.sh) publishes `test-results/html/` (Playwright's own HTML
    reporter, trace.zip included) to `modules/static-reports`'s
    `dataDir/<branch-slug>/forgejo/` - browsable at
-   `https://reports.<hostname>.internal/<branch-slug>/forgejo/` once that
+   `https://reports.<hostname>.internal/e2e/<branch-slug>/forgejo/` once that
    module is applied, same mechanism
    `.agents/skills/e2e-test-opencloud` uses. Keyed by branch rather than
    worktree so the report survives worktree cleanup; the `<service>`
