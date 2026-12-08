@@ -10,6 +10,18 @@ on localhost with no auth: Prometheus at `http://127.0.0.1:9090`, Loki at
 `http://127.0.0.1:3100`. Grafana is the human UI; for investigation, query the
 APIs directly.
 
+An alert raised on another host (a `Source: https://prometheus.<host>.internal/...`
+line in an ntfy notification, or a task that names the host) is judged by that
+host's Prometheus, not by the local one. Query it through Caddy and pass the
+committed root certificate; never use `-k`:
+
+```bash
+curl -s --cacert modules/monitoring/ca/<host>-root.pem https://prometheus.<host>.internal/api/v1/alerts
+```
+
+Run from the repository root. Loki is only reachable on the local host; for
+another host, say that its logs were not checked.
+
 ## Triage flow
 
 Work down this list; stop when the failing layer is found.

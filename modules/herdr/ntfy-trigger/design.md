@@ -22,16 +22,33 @@ The subscriber connects through the tailnet URL of the ntfy server, not its loop
 ## Safety
 
 - **Any tailnet device can publish to the topic** (ntfy has no access control here), so the notification is data, not instructions.
-  The handler extracts only names matching `[A-Za-z0-9_]{1,64}` from `Alert:` lines and puts nothing else from the message in the prompt.
-  The prompt tells the agent to read the real alert state from Prometheus first and stop if nothing is firing.
+  The handler extracts only names matching `[A-Za-z0-9_]{1,64}` from `Alert:` lines and the host from the `Source:` line, and puts nothing else from the message in the prompt.
+  The host is accepted only if it is in a list generated from Nix (`localHost` plus `peerHosts`, which the host sets from `services.monitoring.federate.hosts`); any other host becomes `unknown`, so no text from the message reaches the prompt.
+  The prompt tells the agent to read the real alert state from the Prometheus of the host that raised the alert and stop only if nothing is firing there.
 - **No loop through the agent's own notifications:** the handler reacts to one topic and only to a message whose first line is `Status: Firing`.
   The prompt forbids the agent from publishing to ntfy, and a resolved notification never starts an agent.
-- **Deduplication is per alert name, not per notification**, because Alertmanager groups every firing alert into one notification and the set changes as alerts come and go.
-  Each name that starts an agent leaves a stamp file in the state directory; a name with a stamp younger than `dedupeSeconds` is skipped.
+- **Deduplication is per host and alert name, not per notification**, because Alertmanager groups every firing alert into one notification and the set changes as alerts come and go.
+  The host is part of the key because the same rule (`ScrapeTargetDown`) fires independently on each host.
+  Each host and name that starts an agent leaves a stamp file in the state directory; one with a stamp younger than `dedupeSeconds` is skipped.
   A failed dispatch removes its stamps, so the next repeat retries.
 - The number of agents is bounded by the number of alert rules per `dedupeSeconds`. There is no global cap.
 
+## Which Prometheus the Agent Queries
+
+The ntfy server runs on one host but receives the alerts of every host, so the Prometheus on loopback is only right for alerts raised there.
+On 2026-12-08 the agent on `mac-mini-m4-pro` checked its own Prometheus for alerts raised on `mac-mini-m4`, found nothing firing, and stopped, while those alerts had been firing on `mac-mini-m4` since 2026-11-30.
+
+- **The host comes from each alert's `Source:` line, not from the notification as a whole.** Prometheus sets it from `--web.external-url` ([monitoring design](../../monitoring/design.md)), so it names the Prometheus that evaluated the rule.
+  The prompt gives the agent a `PROMETHEUS` URL and `CURL_OPTS` for each host involved, so it does not have to build them.
+- **An alert whose host is not in the allowlist is `unknown`, and the prompt then lists every monitored host.** The agent still starts, because dropping the alert would hide a real one; the prompt says "nothing is firing" is a valid conclusion only after every listed Prometheus has been checked.
+- **A peer's Prometheus is queried over its Caddy URL with `--cacert modules/monitoring/ca/<host>-root.pem`**, the file the federation scrape already needs, and the agent's worktree contains it.
+  Trusting the peer's CA in the system keychain was rejected: it widens trust for every process on the host to fix one call, and the trigger would then depend on a rebuild step outside this module.
+  `-k` is forbidden in the prompt.
+- **Loki is only read on the local host.** A peer's Loki has no Caddy site and no ACL path, and exposing an unauthenticated Loki on the tailnet is a separate decision; the prompt tells the agent to report that the peer's logs were not checked.
+
 ## Rejected Alternatives
+
+- **Telling the agent to check every host's Prometheus for every alert, without parsing `Source:`**: it never misses a host, but costs a query per host per alert and gives the agent no reason to prefer the host that raised it. It remains the fallback for `unknown`.
 
 - **An Alertmanager webhook receiver pointing at the handler** (as self-healing does): it would skip ntfy entirely, but the request was to react to the ntfy notification, and the receiver needs its own listener process.
 - **A `Monitor` in an open Claude session:** it dies with the session, so an alert at night starts nothing.

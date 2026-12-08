@@ -31,6 +31,8 @@
       enable = true;
       serverUrl = "https://ntfy.${config.services.monitoring.notify.ntfyHost}.internal";
       topic = config.services.monitoring.notify.topic;
+      localHost = config.networking.hostName;
+      peerHosts = config.services.monitoring.federate.hosts;
       dedupeSeconds = 24 * 60 * 60;
     };
   };

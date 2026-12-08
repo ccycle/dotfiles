@@ -1,20 +1,42 @@
-: "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}"
+: "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}" "${LOCAL_HOST:?}"
+: "${PEER_HOSTS?}"
 : "${NTFY_TOPIC:?}" "${NTFY_MESSAGE:?}"
 
 [ "$NTFY_TOPIC" = "$EXPECTED_TOPIC" ] || exit 0
 [ "$(head -n1 <<<"$NTFY_MESSAGE")" = "Status: Firing" ] || exit 0
 
 mkdir -p "$STATE_DIR"
-new=()
-while IFS= read -r alert; do
-  if [ -z "$(find "$STATE_DIR" -maxdepth 1 -name "$alert" -mmin "-$((DEDUPE_SECONDS / 60))")" ]; then
-    new+=("$alert")
+read -ra peers <<<"$PEER_HOSTS"
+monitored=("$LOCAL_HOST" "${peers[@]}")
+pairs=()
+alert=""
+host=""
+emit() {
+  if [ -n "$alert" ]; then pairs+=("${host:-unknown} $alert"); fi
+  alert=""
+  host=""
+}
+while IFS= read -r line; do
+  if [[ $line =~ ^Alert:\ ([A-Za-z0-9_]{1,64})$ ]]; then
+    emit
+    alert=${BASH_REMATCH[1]}
+  elif [[ -n $alert && -z $host && $line =~ ^Source:\ https://prometheus\.([a-z0-9-]{1,63})\.internal/ ]]; then
+    case " ${monitored[*]} " in *" ${BASH_REMATCH[1]} "*) host=${BASH_REMATCH[1]} ;; esac
   fi
-done < <(sed -n 's/^Alert: \([A-Za-z0-9_]\{1,64\}\)$/\1/p' <<<"$NTFY_MESSAGE" | sort -u)
+done <<<"$NTFY_MESSAGE"
+emit
+[ "${#pairs[@]}" -gt 0 ] || exit 0
+
+new=()
+while read -r host alert; do
+  if [ -z "$(find "$STATE_DIR" -maxdepth 1 -name "$host.$alert" -mmin "-$((DEDUPE_SECONDS / 60))")" ]; then
+    new+=("$host $alert")
+  fi
+done < <(printf '%s\n' "${pairs[@]}" | sort -u)
 [ "${#new[@]}" -gt 0 ] || exit 0
 
 stamps=()
-for alert in "${new[@]}"; do stamps+=("$STATE_DIR/$alert"); done
+for entry in "${new[@]}"; do stamps+=("$STATE_DIR/${entry% *}.${entry#* }"); done
 touch "${stamps[@]}"
 prompt=$(mktemp)
 dispatched=0
@@ -25,11 +47,24 @@ cleanup() {
 trap cleanup EXIT
 
 digest=$(printf '%s\n' "${new[@]}" | sha256sum)
-first=$(tr 'A-Z_' 'a-z-' <<<"${new[0]}")
+first=$(tr 'A-Z_' 'a-z-' <<<"${new[0]#* }")
 branch="alert-${first:0:16}-${digest:0:8}"
 
+alert_lines=$(for entry in "${new[@]}"; do printf -- '- %s (raised on: %s)\n' "${entry#* }" "${entry% *}"; done)
+queried=$(printf '%s\n' "${new[@]}" | cut -d' ' -f1 | sort -u)
+if grep -qx unknown <<<"$queried"; then queried=$(printf '%s\n' "${monitored[@]}"); fi
+prometheus_lines=$(
+  while read -r host; do
+    if [ "$host" = "$LOCAL_HOST" ]; then
+      printf -- '- %s: PROMETHEUS=http://127.0.0.1:9090 CURL_OPTS=\n' "$host"
+    else
+      printf -- '- %s: PROMETHEUS=https://prometheus.%s.internal CURL_OPTS="--cacert modules/monitoring/ca/%s-root.pem"\n' "$host" "$host" "$host"
+    fi
+  done <<<"$queried"
+)
 template=$(<"$PROMPT_TEMPLATE")
-printf '%s\n' "${template//@ALERTS@/$(printf -- '- %s\n' "${new[@]}")}" >"$prompt"
+template=${template//@ALERTS@/$alert_lines}
+printf '%s\n' "${template//@PROMETHEUS@/$prometheus_lines}" >"$prompt"
 
 cd "$REPO_DIR"
 base=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')

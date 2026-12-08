@@ -47,6 +47,8 @@ in
           DISPATCH = "${config.home.homeDirectory}/.claude/skills/herdr-worktree/scripts/dispatch.sh";
           REPO_DIR = config.custom.dotfiles.dir;
           STATE_DIR = "${config.home.homeDirectory}/.local/state/herdr-ntfy-trigger";
+          LOCAL_HOST = cfg.localHost;
+          PEER_HOSTS = lib.concatStringsSep " " cfg.peerHosts;
           DEDUPE_SECONDS = toString cfg.dedupeSeconds;
           PROMPT_TEMPLATE = "${./prompt.md}";
         };
