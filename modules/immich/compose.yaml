@@ -17,6 +17,10 @@ services:
       REDIS_HOSTNAME: redis
       IMMICH_SERVER_URL: ${IMMICH_SERVER_URL}
       IMMICH_TELEMETRY_INCLUDE: all
+      # v3.4.2 defaults the bind host to "::", which makes the OpenTelemetry
+      # Prometheus exporter answer every /metrics request with 400.
+      # https://github.com/immich-app/immich/issues/33466
+      IMMICH_HOST: 0.0.0.0
       # Immich has no per-field OIDC env vars; OAuth can only be set via the
       # admin API/UI (system-config, in Postgres) or this file, which is
       # generated fresh on every start from Pocket ID's registered client
