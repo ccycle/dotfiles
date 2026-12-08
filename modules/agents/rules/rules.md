@@ -105,6 +105,7 @@ Every instruction serves a problem the user wants solved; the work is judged aga
 
 - Do not stop early with time or budget left. Before ending, confirm every stated completion criterion is met and report what remains.
 - When a command fails or state is unexpected, diagnose it with a measurement (log, status, file read) and continue; stop only when the failure blocks further progress, and then report the exact blocker.
+- In the final report, name each skill you loaded that changed a decision, and the choice it changed.
 
 ## Japanese Output
 
