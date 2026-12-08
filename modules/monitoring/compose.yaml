@@ -15,6 +15,7 @@ services:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
       - "--storage.tsdb.retention.time=30d"
+      - "--web.external-url=${PROMETHEUS_EXTERNAL_URL:?set PROMETHEUS_EXTERNAL_URL to the tailnet URL of Prometheus}"
     extra_hosts:
       - "host-gateway:host-gateway"
     depends_on:

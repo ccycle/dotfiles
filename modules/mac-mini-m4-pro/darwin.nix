@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   username,
   ...
@@ -21,9 +22,17 @@
   };
   services.comin.enable = true;
   custom.attic.useHomeCache = true;
-  home-manager.users.${username}.obsidian = {
-    enable = true;
-    vaults = [ "/Users/ccycle/Obsidian/zettelkasten" ];
+  home-manager.users.${username} = {
+    obsidian = {
+      enable = true;
+      vaults = [ "/Users/ccycle/Obsidian/zettelkasten" ];
+    };
+    custom.herdr.ntfyTrigger = {
+      enable = true;
+      serverUrl = "https://ntfy.${config.services.monitoring.notify.ntfyHost}.internal";
+      topic = config.services.monitoring.notify.topic;
+      dedupeSeconds = 24 * 60 * 60;
+    };
   };
 
   services.altserver.enable = true;
@@ -40,6 +49,7 @@
   custom.kiac.dnsServers = [ "192.168.10.1" ];
   services.monitoring.enable = true;
   services.monitoring.notify.ntfyHost = "mac-mini-m4-pro";
+  services.monitoring.notify.topic = "alerts";
   services.ntfy.enable = true;
   services.monitoring.federate.hosts = [ "mac-mini-m4" ];
   # Dormant: superseded by Forgejo (modules/forgejo) for git hosting. Kept

@@ -10,6 +10,7 @@
   imports = [
     ./options.nix
     ./focus-history/home.nix
+    ./ntfy-trigger/home.nix
   ];
 
   home.packages = [

@@ -30,5 +30,6 @@
   services.pocket-id.enable = true;
   services.monitoring.enable = true;
   services.monitoring.notify.ntfyHost = "mac-mini-m4-pro";
+  services.monitoring.notify.topic = "alerts";
   services.monitoring.federate.hosts = [ ];
 }

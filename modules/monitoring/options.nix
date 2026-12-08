@@ -103,7 +103,8 @@ let
   alloyConfig = ./alloy-config.alloy;
   tempoConfig = ./tempo.yml;
   alertmanagerConfig = ./alertmanager.yml;
-  notifyUrlFile = pkgs.writeText "notify-url" "https://ntfy.${cfg.notify.ntfyHost}.internal/alerts?template=alertmanager";
+  prometheusUrl = "https://prometheus.${config.networking.hostName}.internal";
+  notifyUrlFile = pkgs.writeText "notify-url" "https://ntfy.${cfg.notify.ntfyHost}.internal/${cfg.notify.topic}?template=alertmanager&click=${prometheusUrl}/alerts";
   notifyCaFile = ./ca + "/${cfg.notify.ntfyHost}-root.pem";
   grafanaProvisioningDir = ./grafana/provisioning;
   grafanaDashboardsDir = ./grafana/dashboards;
@@ -127,6 +128,11 @@ in
     notify.ntfyHost = mkOption {
       type = types.str;
       description = "Host running services.ntfy that receives every alert for a human. Its public Caddy root certificate must be committed as modules/monitoring/ca/<host>-root.pem.";
+    };
+
+    notify.topic = mkOption {
+      type = types.str;
+      description = "ntfy topic every alert is posted to; the herdr ntfy trigger subscribes to the same topic.";
     };
 
     federate.hosts = mkOption {
@@ -417,6 +423,7 @@ in
         export GRAFANA_OIDC_CLIENT_SECRET=$(cat ${config.sops.secrets.grafana_oidc_client_secret.path})
         export GRAFANA_OIDC_ISSUER="https://auth.${config.networking.hostName}.internal"
         export MONITORING_DATA_DIR="${cfg.dataDir}"
+        export PROMETHEUS_EXTERNAL_URL="${prometheusUrl}"
         export PROMETHEUS_CONFIG="${prometheusConfig}"
         export PROMETHEUS_RULES="${prometheusRules}"
         export PROMETHEUS_SCRAPE_DIR="${scrapeDir}"
