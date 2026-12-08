@@ -128,7 +128,7 @@ Then tell the user:
 
 - The path to the result page (`AgentDrafts/<title>.md`)
 - A brief summary of what it contains
-- Remind them to merge the PR on Forgejo and then run `/cleanup-worktrees`
+- Remind them to merge the PR on Forgejo; once it is merged, the "Worktree Removal" rule in `~/.claude/rules/loop-engineering.md` applies
 
 If `AgentDrafts/` does not exist, output the result page as a code block in
 chat instead, and tell the user to create `AgentDrafts/` manually if they

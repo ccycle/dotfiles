@@ -155,7 +155,7 @@ hooks are in `.agents/cleanup-worktree/`; the directory is not named
   merging and deleting are different decisions.
   Deletion stays an explicit user decision, even after the retro skill has
   seen the merge: the typed `/cleanup-worktrees`, or the user's answer to the
-  question the retro skill asks when it found nothing to improve.
+  "Worktree Removal" question in `~/.claude/rules/loop-engineering.md`.
 - **Detecting merged branch via ORIG_HEAD in post-merge.** Rejected in
   favor of checking the current branch against `git merge-base
 --is-ancestor` main. The ORIG_HEAD approach is fragile for squash merges;

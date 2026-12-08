@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Run a retrospective on the current herdr worktree session once its pull request (GitHub or Forgejo) is merged — wait for the merge in the background, find what went wrong or slow, let the user pick the improvements to do now, dispatch each picked task to its own herdr worktree, and when there is nothing to improve offer to remove the worktree. Use for /retro, "retrospective", "振り返り", or right after opening the PR for this session's work. Requires HERDR_ENV=1.
+description: Run a retrospective on the current herdr worktree session once its pull request (GitHub or Forgejo) is merged — wait for the merge in the background, find what went wrong or slow, let the user pick the improvements to do now, dispatch each picked task to its own herdr worktree, and offer to remove the worktree. Use for /retro, "retrospective", "振り返り", or right after opening the PR for this session's work. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 
@@ -74,18 +74,9 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
   `--base main`, never the current branch: it is the merged branch, and main may have moved past it.
 
 Report the findings, what was picked, and the branches dispatched.
-Then tell the user this worktree can now be removed (`/cleanup-worktrees`); never remove it yourself.
+Then continue with step 6.
 
 ## 6. Offer to remove the worktree
 
-Only when step 2 found nothing to improve.
-Removal ends this session and cannot be undone, so it happens only on the user's answer to the question below.
-The [cleanup-worktrees skill](../cleanup-worktrees/SKILL.md) is user-invocation only, so do not call it through the Skill tool.
-
-Ask with AskUserQuestion, following the [ask-me-to-do skill](../ask-me-to-do/SKILL.md).
-State that the PR is merged, that the retro found nothing to improve, and that removal is irreversible.
-Options: `Remove this worktree (Recommended)` and `Keep it`.
-
-- `Remove this worktree`: give the final report first, since this session ends with the removal.
-  Then run the command in that skill's code block with no arguments and relay its output verbatim; the script refuses a worktree it does not classify as safe, and that refusal is the answer.
-- Any other answer: do nothing.
+Whether or not step 2 found anything, ask the removal question in "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md).
+Ask it after the report of step 5, so the report is in front of the user; say in the question whether tasks were dispatched.

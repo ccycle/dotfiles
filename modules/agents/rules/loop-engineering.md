@@ -116,6 +116,22 @@ A request is independent when it can be done and merged without any unmerged cha
 - When independence is unclear, ask with the interactive question tool (see the `ask-me-to-do` skill): offer "dispatch to a new worktree" first and "do it here" second.
 - Do the request in this session when it needs the current branch's unmerged changes, when it only asks a question or a read-only investigation, or when the user says to do it here.
 
+## Worktree Removal
+
+Applies when the current worktree's work is finished: its PR is merged and nothing is pending.
+Never end a report by telling the user to run `/cleanup-worktrees`; ask instead.
+
+Removal ends the session and cannot be undone, so it happens only on the user's answer to this question.
+Ask with the interactive question tool, following the `ask-me-to-do` skill.
+State that the PR is merged, what else the session found or dispatched, and that removal is irreversible.
+Options: `Remove this worktree (Recommended)` and `Keep it`.
+
+- `Remove this worktree`: give the final report first, since the session ends with the removal.
+  Then run the command in the code block of `~/.claude/skills/cleanup-worktrees/SKILL.md` with no arguments and relay its output verbatim.
+  Do not call that skill through the Skill tool: it is user-invocation only.
+  The script refuses a worktree it does not classify as safe, and that refusal is the answer.
+- Any other answer: do nothing.
+
 ## Progress Reporting
 
 Silent stretches are indistinguishable from a hang. The user should never have to ask "are you stuck?" or "is it still running?".
