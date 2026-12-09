@@ -38,11 +38,27 @@ jobs:
         env:
           GIT_CONFIG_GLOBAL: /dev/null
         run: |
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+
+          tests=()
+          while IFS= read -r t; do
+            [ -n "$t" ] && tests+=("$t")
+          done < <(git ls-files '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh')
+
+          printf '%s\0' "${tests[@]}" | xargs -0 -n 1 -P 8 bash -c '
+            log="$1/${2//\//__}.log"
+            if bash "$2" >"$log" 2>&1; then touch "$log.ok"; fi
+          ' _ "$tmpdir"
+
           failed=()
-          for t in $(git ls-files '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh'); do
+          for t in "${tests[@]}"; do
+            log="$tmpdir/${t//\//__}.log"
             echo "=== $t"
-            bash "$t" || failed+=("$t")
+            cat "$log"
+            [ -e "$log.ok" ] || failed+=("$t")
           done
+
           if [ "${#failed[@]}" -ne 0 ]; then
             printf 'FAILED: %s\n' "${failed[@]}"
             exit 1

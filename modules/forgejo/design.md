@@ -71,18 +71,22 @@ until a kickstart re-declared. A `runnerLabels` change therefore takes
 effect when the runner restarts and declares, not when the bootstrap
 re-runs.
 
-**`runnerCapacity` is sized to one push's workflows, not to the host.**
+**`runnerCapacity` is sized to one push's workflows plus burst headroom, not to the host.**
 Measured on 2026-11-29, no run ever overlapped another under the
 generated default of one job at a time, so the seconds-long lint and
-md-links jobs queued behind the minute-long verify job. Three lets all
-workflows of one push start together. The cost is that verify jobs of
-up to three different pushes can now run at once, and each one's
+md-links jobs queued behind the minute-long verify job. It was initially
+raised to 3 for the 3 workflows present then, and raised to 5 once a
+4th workflow (`script-tests.yaml`) left `lint` and `md-links` waiting
+p50=182–192s in queue: 4 slots let all workflows of one push start
+together, and the 5th lets a fast check from a second concurrent push
+start without queuing behind `verify` or `script-tests`. The cost is
+that `verify` jobs of concurrent pushes can run at once, and each one's
 `nix build` asks the shared nix-daemon for every core (`max-jobs`
 auto, `cores` 0). That is accepted because the evaluated systems are
 mostly substituted from Attic, the `cancel-in-progress` groups drop
 superseded runs of the same ref, and an overloaded CPU only slows jobs
 down, which is no worse than the queue wait it replaces. Raise the
-value only after measurement shows queue wait with all slots busy.
+value further only after measurement shows queue wait with all slots busy.
 
 **Workflows skip pushes to `main` (`branches-ignore: [main]`).**
 `main` refuses direct pushes and allows only fast-forward merges, so

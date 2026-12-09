@@ -398,7 +398,12 @@ check_structure
 echo ""
 
 # 2.5. Markdown file references (links, not inline code; no broken targets)
-check_md_links
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "=== 🔗 Skipping markdown file references (enforced by md-links.yaml in CI) ==="
+  echo ""
+else
+  check_md_links
+fi
 
 # 2.52. Skill scripts nothing calls
 check_unreferenced_scripts
@@ -415,7 +420,12 @@ check_herdr_config
 
 check_herdr_tapes
 
-check_formatting
+if [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "=== 🎨 Skipping formatting check (enforced by lint.yaml in CI) ==="
+  echo ""
+else
+  check_formatting
+fi
 
 # 2.6. Sops recipient check against the age key ledger
 check_recipients
