@@ -32,6 +32,49 @@ let
     "$schema" = "https://opencode.ai/config.json";
     permission = {
       "*" = "allow";
+      read = {
+        "*" = "allow";
+        "/etc/nix/nix-access-tokens.conf" = "deny";
+        "/run/secrets/*" = "deny";
+      };
+      bash = {
+        "*" = "allow";
+        "shred *" = "deny";
+        "wipefs *" = "deny";
+        "dd *" = "deny";
+        "sudo dd *" = "deny";
+        "sudo rm *" = "deny";
+        "sudo mkfs *" = "deny";
+        "sudo fdisk *" = "deny";
+        "sudo diskutil *" = "deny";
+        "diskutil eraseDisk *" = "deny";
+        "diskutil eraseVolume *" = "deny";
+        "gh auth token*" = "deny";
+        "rm -rf *" = "ask";
+        "git reset --hard *" = "ask";
+        "git clean -f *" = "ask";
+        "git branch -D *" = "ask";
+        "git push --force *" = "ask";
+        "git push -f *" = "ask";
+        "git credential *" = "ask";
+        "gh repo delete *" = "ask";
+        "gh auth logout *" = "ask";
+        "gh secret *" = "ask";
+        "diskutil *" = "ask";
+        "truncate *" = "ask";
+        "reboot *" = "ask";
+        "shutdown *" = "ask";
+        "halt *" = "ask";
+        "sudo reboot *" = "ask";
+        "sudo shutdown *" = "ask";
+        "sops *" = "ask";
+        "rbw get *" = "ask";
+        "bws *" = "ask";
+        "darwin-rebuild *" = "ask";
+        "sudo darwin-rebuild *" = "ask";
+        ".agents/skills/darwin-rebuild/scripts/*" = "ask";
+        "./.agents/skills/darwin-rebuild/scripts/*" = "ask";
+      };
     };
     plugin = [
       "@dietrichgebert/ponytail"
