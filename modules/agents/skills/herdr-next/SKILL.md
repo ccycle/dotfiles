@@ -31,4 +31,4 @@ scripts/next.sh unblock <branch> <blocker>
 Both branches must be live herdr worktrees for `block`.
 A blocker counts as finished once its worktree is removed, so no manual `unblock` is needed after a merge and cleanup.
 
-Run `scripts/next.test.sh` after changing `next.sh`.
+Run [scripts/next.test.sh](scripts/next.test.sh) after changing `next.sh`.

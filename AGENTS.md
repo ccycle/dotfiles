@@ -23,17 +23,17 @@ Every task follows: **Plan → Implement → Verify → Report**. State completi
 
 ## Module Structure Policy
 
-To ensure maintainability and clear dependency trees, we follow a strict **Package by Feature** aggregation pattern. For full conventions, see `.agents/skills/nix-module/references/conventions.md`.
+To ensure maintainability and clear dependency trees, we follow a strict **Package by Feature** aggregation pattern. For full conventions, see [.agents/skills/nix-module/references/conventions.md](.agents/skills/nix-module/references/conventions.md).
 
-These rules are enforced mechanically: `.agents/skills/verify-change/scripts/package-by-feature/check.nix` validates the module trees against the declarative rule set in `.agents/skills/verify-change/scripts/package-by-feature/rules.nix` (run automatically by the verify-change skill). Intentional exceptions (disabled modules, generated code) belong in `rules.nix`, not in the checker.
+These rules are enforced mechanically: [.agents/skills/verify-change/scripts/package-by-feature/check.nix](.agents/skills/verify-change/scripts/package-by-feature/check.nix) validates the module trees against the declarative rule set in [.agents/skills/verify-change/scripts/package-by-feature/rules.nix](.agents/skills/verify-change/scripts/package-by-feature/rules.nix) (run automatically by the verify-change skill). Intentional exceptions (disabled modules, generated code) belong in `rules.nix`, not in the checker.
 
 **Rules:**
 
 - **Aggregation Files:** Every directory that contains sub-modules must have a `darwin.nix` (for system config) and/or `home.nix` (for user config) that imports the corresponding files from its children.
-- **Recursive Imports:** Top-level `modules/darwin.nix` imports `modules/<feature>/darwin.nix`, which in turn imports `modules/<feature>/<subfeature>/darwin.nix`.
+- **Recursive Imports:** Top-level [modules/darwin.nix](modules/darwin.nix) imports `modules/<feature>/darwin.nix`, which in turn imports `modules/<feature>/<subfeature>/darwin.nix`.
 - Never import a grandchild file directly if a child aggregation file exists.
 - **Sub-modules must be directories:** Every sub-module must live in its own directory with `darwin.nix` and/or `home.nix`. Flat `<name>.nix` files as sub-modules are forbidden. Allowed support files beside aggregation files are: `options.nix`, `secrets.nix`, `drv.nix` (and drv helpers like `gemset.nix`), and data files.
-- **Host modules set options only:** Host-profile modules (`modules/<hostname>/darwin.nix`) must only set option values and enable flags — they must never import sibling feature modules via `../<feature>/darwin.nix`. Host-toggled features are imported globally by `modules/darwin.nix` and gated with `enable` options.
+- **Host modules set options only:** Host-profile modules (`modules/<hostname>/darwin.nix`) must only set option values and enable flags — they must never import sibling feature modules via `../<feature>/darwin.nix`. Host-toggled features are imported globally by [modules/darwin.nix](modules/darwin.nix) and gated with `enable` options.
 - **Category modules are legitimate features:** Directories like `cli-tools`, `languages`, `build-tools` that group related packages by category are valid feature modules.
 - **Directory hierarchy reflects dependencies:** If module A depends on module B, then B must be a child directory of A. The directory tree mirrors the dependency graph — a child is a dependency of its parent (e.g., `git/github/gh/home.nix`, not `git/gh/home.nix`).
 
@@ -110,7 +110,7 @@ See [the nix-module conventions](.agents/skills/nix-module/references/convention
 See `.agents/skills/nix-module/references/conventions.md`.
 ```
 
-The rule and its scope (docs, `design.md`, skill files) live in `.agents/skills/verify-change/scripts/check-md-links.sh`, which also rejects relative links whose target does not exist. It runs in CI and inside the verify-change suite.
+The rule and its scope (`AGENTS.md`, `docs/`, `design.md`, `.agents/skills/`, and `modules/agents/`) live in [.agents/skills/verify-change/scripts/check-md-links.sh](.agents/skills/verify-change/scripts/check-md-links.sh), which also rejects relative links whose target does not exist and skips symlinked markdown files. It runs in CI and inside the verify-change suite.
 
 ## Age Key Management with rbw
 
@@ -121,7 +121,7 @@ Age private keys are managed via rbw (Rust Bitwarden CLI) to eliminate plaintext
 1. Install rbw: `nix-env -iA nixpkgs.rbw` or via home-manager
 2. Configure rbw: `rbw config set email your@email.com`
 3. Add age key to rbw: `rbw add dotfiles-age-key-$(hostname -s)`
-4. Verify integration: `.agents/skills/credentials-manager/scripts/verify-rbw-integration.sh`
+4. Verify integration: [.agents/skills/credentials-manager/scripts/verify-rbw-integration.sh](.agents/skills/credentials-manager/scripts/verify-rbw-integration.sh)
 
 ### Usage
 
@@ -161,7 +161,7 @@ Run the verification script to ensure rbw integration works:
 
 ## Agent Skills
 
-We use [Agent Skills](https://agentskills.io) for task automation and guideline enforcement. Repo-scoped skills live in `.agents/skills/`; repo-agnostic skills live in `modules/agents/skills/` and are deployed globally to `~/.claude/skills` and `~/.agents/skills`. Placement criteria are documented in `.agents/skills/README.md`.
+We use [Agent Skills](https://agentskills.io) for task automation and guideline enforcement. Repo-scoped skills live in `.agents/skills/`; repo-agnostic skills live in `modules/agents/skills/` and are deployed globally to `~/.claude/skills` and `~/.agents/skills`. Placement criteria are documented in [.agents/skills/README.md](.agents/skills/README.md).
 
 - **[nix-module](./.agents/skills/nix-module/SKILL.md):** Use this skill when creating new features or modules. It handles the directory structure and boilerplate generation.
 - **[credentials-manager](./.agents/skills/credentials-manager/SKILL.md):** Use this skill for managing secrets and Nix access tokens.
@@ -194,8 +194,8 @@ A profile built with `darwinSystem` directly builds at `.#darwinConfigurations.<
 When asked to implement a feature:
 
 1. **Place Skills First:** If the task creates or moves a skill, decide the tree before writing it, using [the skills README](.agents/skills/README.md): repo-agnostic (still useful with this repository not checked out) goes to `modules/agents/skills/`, repository-dependent goes to `.agents/skills/`.
-2. **Use `nix-module` Skill:** Start by reading `.agents/skills/nix-module/SKILL.md` and running the generation script.
-3. **Use `credentials-manager` Skill:** If handling secrets, refer to `.agents/skills/credentials-manager/SKILL.md`.
+2. **Use `nix-module` Skill:** Start by reading [.agents/skills/nix-module/SKILL.md](.agents/skills/nix-module/SKILL.md) and running the generation script.
+3. **Use `credentials-manager` Skill:** If handling secrets, refer to [.agents/skills/credentials-manager/SKILL.md](.agents/skills/credentials-manager/SKILL.md).
 4. **Check Structure:** Does it fit into an existing feature directory? If not, create `modules/<feature>`. Ensure file dependencies are clear from the structure.
 5. **Separate Platforms:** Use `darwin.nix` for system config and `home.nix` for user config inside each feature directory.
-6. **Verify Changes:** Run `.agents/skills/verify-change/scripts/check.sh` before finishing the task.
+6. **Verify Changes:** Run [.agents/skills/verify-change/scripts/check.sh](.agents/skills/verify-change/scripts/check.sh) before finishing the task.

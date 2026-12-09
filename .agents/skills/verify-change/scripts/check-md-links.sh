@@ -51,7 +51,7 @@ if [ "${1:-}" = "--all" ]; then
   while IFS= read -r f; do files+=("$f"); done < <(git ls-files '*.md')
 else
   while IFS= read -r f; do files+=("$f"); done < <(
-    git ls-files '*.md' | grep -E '(^docs/|(^|/)design\.md$|^\.agents/skills/)' || true
+    git ls-files '*.md' | grep -E '(^AGENTS\.md$|^docs/|(^|/)design\.md$|^\.agents/skills/|^modules/agents/)' || true
   )
 fi
 
@@ -105,6 +105,7 @@ report() {
 
 existing=()
 for file in "${files[@]}"; do
+  [ -L "$file" ] && continue
   [ -f "$file" ] && existing+=("$file")
 done
 
@@ -137,4 +138,4 @@ if [ "$violations" -gt 0 ]; then
   echo "Markdown link check failed: ${violations} violation(s)." >&2
   exit 1
 fi
-echo "Markdown link check passed (${#files[@]} file(s))."
+echo "Markdown link check passed (${#existing[@]} file(s))."
