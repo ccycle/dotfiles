@@ -75,6 +75,13 @@ if ! git -C "${repo_root}" merge-base --is-ancestor FETCH_HEAD HEAD; then
   exit 1
 fi
 
+head_in_main=0
+git -C "${repo_root}" merge-base --is-ancestor HEAD FETCH_HEAD || head_in_main=$?
+if [ "${head_in_main}" -gt 1 ]; then
+  echo "Could not check whether HEAD is contained in origin/main (git merge-base exit ${head_in_main}); fix the repository state in ${repo_root}, then rerun." >&2
+  exit 1
+fi
+
 eval sudo -H ${NIX} run "${flake_root}#${app}" -- switch --flake "${flake_root}#${config}" --impure -L
 
 # Best-effort push of the new system and home-manager closures to the attic
@@ -94,4 +101,9 @@ if [ "${app}" != "default" ] && command -v attic >/dev/null 2>&1; then
       echo "Hint: If this is a new machine, ensure you have run 'attic login' and installed the Caddy CA." >&2
     fi
   done
+fi
+
+if [ "${head_in_main}" -eq 1 ]; then
+  echo "Note: this generation stays only until comin deploys the next commit on main; merging this branch makes it permanent." >&2
+  echo "Go back to comin's last deployment without pushing: comin deployment submit-latest" >&2
 fi
