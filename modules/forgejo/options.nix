@@ -209,6 +209,8 @@ in
         /var/log/forgejo.log                  644   7      10240 *     GZ
       '';
 
+      networking.loopbackPorts.forgejo = 3000;
+
       environment.etc."caddy/sites/forgejo.caddy".text = ''
         https://forgejo.${config.networking.hostName}.internal {
           import internal_tls

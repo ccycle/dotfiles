@@ -167,6 +167,8 @@ in
       /var/log/pocket-id.log                  644   7      10240 *     GZ
     '';
 
+    networking.loopbackPorts.pocket-id = 1411;
+
     environment.etc."caddy/sites/pocket-id.caddy".text = ''
       https://auth.${domain} {
         import internal_tls

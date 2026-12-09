@@ -14,7 +14,14 @@ A literal grep would miss host overrides and flag ports of services that never r
 Keyed by owner, valued by port: the owner name is what the error message reports, and attribute-set merging already rejects two modules registering the same owner.
 Each module registers next to where it defines the port, inside its `enable` guard.
 
+## Unregistered ports fail evaluation
+
+The registry only works if every port is in it: branch-preview picked 4185 because the scheduled-jobs oauth2-proxy never registered it, and Docker bound it anyway.
+A second assertion scans the rendered `/etc/caddy/sites/*` and launchd scripts for `reverse_proxy`/`forward_auth` upstreams and `--<flag>=127.0.0.1:<port>` binds, and fails for any port no owner registered.
+Compose-published services register their literal next to the caddy site that proxies to it, so a changed upstream fails until the registration follows.
+
 ## Not covered
 
-Host ports published only in `compose.yaml` files (Forgejo, GitLab, Immich, monitoring, Pocket ID) and Attic's `listen` string are not registered: registering them would restate a literal that lives in a non-Nix file.
-Moving those ports into Nix and interpolating them into the compose files would bring them under the check.
+Host ports published only in `compose.yaml` files and Attic's `listen` string are registered by hand, as a literal beside the caddy upstream; nothing ties the literal to the compose file.
+A port a service binds without a `127.0.0.1:<port>` flag or caddy upstream (a bare argument such as the scheduled-jobs toggle handler) is seen only through its caddy site.
+Moving those ports into Nix and interpolating them into the compose files would bring them fully under the check.

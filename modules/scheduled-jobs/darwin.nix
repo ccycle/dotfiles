@@ -102,6 +102,11 @@ in
     }
 
     (mkIf cfg.web.enable {
+      networking.loopbackPorts = {
+        scheduled-jobs-oauth2-proxy = oauth2ProxyPort;
+        scheduled-jobs-toggle = toggleHandlerPort;
+      };
+
       launchd.user.agents.scheduled-jobs-toggle = {
         serviceConfig = {
           KeepAlive = true;

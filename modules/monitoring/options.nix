@@ -200,6 +200,13 @@ in
       /var/log/monitoring.log                644   7      10240 *     GZ
     '';
 
+    networking.loopbackPorts = {
+      grafana = 3200;
+      prometheus = 9090;
+      blackbox-exporter = 9115;
+      node-exporter = 9100;
+    };
+
     environment.etc."caddy/sites/grafana.caddy".text = ''
       https://grafana.${config.networking.hostName}.internal {
         import internal_tls

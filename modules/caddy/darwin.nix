@@ -122,6 +122,12 @@ in
       }
     ];
 
+    networking.loopbackPorts = {
+      opencloud = 9200;
+      immich = 2283;
+      attic = 8081;
+    };
+
     environment.etc = {
       "caddy/Caddyfile".text = builtins.readFile caddyfile;
       "caddy/sites/opencloud.caddy".text = builtins.readFile sites."opencloud.caddy";

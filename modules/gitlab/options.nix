@@ -58,6 +58,8 @@ in
       /var/log/gitlab.log                   644   7      10240 *     GZ
     '';
 
+    networking.loopbackPorts.gitlab = 8929;
+
     environment.etc."caddy/sites/gitlab.caddy".text = ''
       https://gitlab.${config.networking.hostName}.internal {
         import internal_tls
