@@ -14,4 +14,10 @@
   # as Cursor above: rules.md only, not the topic-specific rules/*.md files.
   home.file."${config.home.homeDirectory}/.pi/agent/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/agents/rules/rules.md";
+
+  home.file."${config.home.homeDirectory}/.gemini/GEMINI.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/agents/rules/rules.md";
+
+  home.file."${config.home.homeDirectory}/.config/opencode/AGENTS.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/agents/rules/rules.md";
 }
