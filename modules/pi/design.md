@@ -8,7 +8,7 @@ Install the `pi` coding-agent CLI as a hermetic, Cachix-cacheable Nix package, s
 
 - Building `pi` ourselves via `buildNpmPackage`/`importNpmLock` (the pattern used for `opencode-ai` in `modules/nodejs/node-tools`). Blocked by the npm behavior described below; delegated entirely to the upstream `pi.nix` flake instead.
 - Using `pi.nix`'s `programs.pi.coding-agent` home-manager module. Only its `packages.<system>.coding-agent` output is consumed (exposed here as the `piPackage` special arg, alongside `herdrPackage`/`hunkPackage`). The module wraps the binary in a generated shell script that injects `rules`/`settings`/`environment` at runtime instead of writing real files, which doesn't fit this repo's convention of symlinking config files directly into the dotfiles checkout. `jail.enable` (bubblewrap sandboxing) is also part of that module and is Linux-only besides, moot for this Darwin-only repo.
-- Imperative (`.text`-owned) management of `~/.pi/agent/settings.json`. That file mixes interactive state pi persists at runtime (the saved `defaultProvider`/`defaultModel` from `/model`, `theme`, etc.), so it is symlinked out-of-store instead: pi's runtime writes land in the tracked `settings.json`, and the diff is committed to update the baseline. See "settings.json — Live-Editable Baseline" below.
+- Nix-store (`.text`-owned) management of `~/.pi/agent/settings.json`. That file mixes interactive state pi persists at runtime (`lastChangelogVersion`, `/model`, `pi install` packages, etc.), so it is merged into a regular file at activation time instead of owned read-only in the Nix store. See "settings.json — Activation Merge" below.
 
 ## Why This Structure
 
@@ -40,20 +40,21 @@ pi's built-in `opencode` provider instead talks the zen wire protocol directly a
 
 Constraint: unlike the `opencode run` CLI (which serves the free models with no account), the native `opencode` provider requires a **valid zen API key** — pi refuses a missing key (`No API key found for opencode`) and the gateway rejects a dummy one (`401: Invalid API key.`). The key must be provisioned via `/login opencode` (stored in `~/.pi/agent/auth.json`, a secret not managed by this repo) or the `OPENCODE_API_KEY` env var.
 
-## settings.json — Live-Editable Baseline
+## settings.json — Activation Merge
 
-`~/.pi/agent/settings.json` mixes declarative user preference (`theme`, `defaultThinkingLevel`, `enableSkillCommands`) with interactive state pi persists at runtime (`defaultProvider`/`defaultModel`, the `packages` list that `pi install` mutates). Because pi rewrites this file itself, it is **not** owned as Nix-generated `.text` content — that would clobber pi's runtime writes on every rebuild. Instead it is an out-of-store symlink to [modules/pi/settings.json](settings.json) (tracked in the checkout). Unlike Claude Code (see [modules/claude/design.md](../claude/design.md)), pi has no flag or settings layer that would let the tracked file live outside the file pi writes, so the commit-the-diff workflow stays.
+`~/.pi/agent/settings.json` mixes declarative preferences (`theme`, `defaultThinkingLevel`, `enableSkillCommands`, baseline `packages`) with interactive state `pi` persists at runtime (`lastChangelogVersion`, `/model`, `pi install`). Unlike Claude Code (see [modules/claude/design.md](../claude/design.md)), `pi` 0.85.1 has no `--settings` flag or settings layer that would keep tracked defaults outside the file `pi` writes (`PI_CODING_AGENT_DIR` moves the entire `~/.pi/agent` directory, including `auth.json` and `sessions/`).
+
+The tracked [settings.json](settings.json) is therefore merged into the live `~/.pi/agent/settings.json` at activation time by [merge-settings.sh](merge-settings.sh) (matching [modules/antigravity-cli/design.md](../antigravity-cli/design.md)): declared keys win, runtime-only keys (such as `lastChangelogVersion`) survive, `packages` is the union of both, and any legacy symlink is atomically replaced by a regular 0600 file without modifying its target.
 
 Consequences:
 
-- When pi writes `settings.json` (via `/model`, `pi config`, `pi install`), the change lands directly in the tracked [modules/pi/settings.json](settings.json). To persist it, commit that diff — the baseline then represents "intended state" rather than Nix-forced state.
-- Rebuilds recreate the symlink to the tracked file but never overwrite its contents, so pi's runtime state is preserved across rebuilds (it is not rolled back).
-- The saved `defaultProvider`/`defaultModel` only resolve to a working model once the matching provider is wired up; the committed baseline pins `opencode`/`opencode/deepseek-v4-flash-free` (a free opencode zen model), which requires a valid opencode zen API key — see "DeepSeek via the Native `opencode` Provider".
-
-The `packages` list is committed in the same file. `pi install`-added packages should be committed deliberately; the baseline pins the currently intended set (including `npm:pi-free`). Note `pi list` may not enumerate every installed extension, so treat the committed `packages` list — not `pi list` output — as the source of truth, and drop an entry only when it is genuinely unwanted.
+- Runtime writes from `pi` (`/model`, `pi config`, `pi install`, changelog version bumps) land only in `~/.pi/agent/settings.json` and never dirty the tracked dotfiles checkout or block `comin` deploys.
+- To make a preference or package change permanent across machines, edit [settings.json](settings.json) and commit it.
+- Removing a package from [settings.json](settings.json) requires `pi remove` on existing hosts because `packages` is unioned with live state.
 
 ## Rejected Alternatives
 
+- **Out-of-store symlink for `~/.pi/agent/settings.json`** (the previous design): `pi` writes through the symlink at runtime (`lastChangelogVersion`, `/model`, `pi install`), which dirties the main dotfiles checkout and blocks fast-forwards and `comin` deploys — the same failure mode rejected in [modules/claude/design.md](../claude/design.md).
 - **`buildNpmPackage`/`importNpmLock` via `modules/nodejs/node-tools`**: blocked by the npm behavior described above.
 - **`pnpm add --global` from a `home.activation` step** (mirroring `modules/herdr`'s imperative-installer pattern): worked and was implemented first, but was abandoned once `pi.nix` was found. It traded away Nix's hermeticity and Cachix caching, required network access on every `darwin-rebuild switch`, and needed an explicit `--ignore-scripts` decision to avoid running arbitrary install scripts with full user permissions outside any sandbox.
 - **`node2nix`**: forbidden repository-wide — removed from nixpkgs and unmaintained.
@@ -66,4 +67,4 @@ The `packages` list is committed in the same file. `pi install`-added packages s
 - Freshness tracks `pi.nix`'s own sync cadence (daily cron in that repo) plus whenever this repo runs `nix flake update` on the `pi` input — not continuous per-build "latest" like an imperative installer would give.
 - `~/.pi/agent/AGENTS.md` only gets `rules.md`, not the topic-specific `rules/loop-engineering.md` — a real file can only symlink to one source, and `pi` has no directory-of-files convention like Claude's `~/.claude/rules/` to point at instead. This matches how Cursor is already handled in the same file.
 - models.json's `baseUrl` is the tailnet hostname `http://llm.mac-mini-m4-pro.internal/v1`, so pi only talks to the local server when the tailnet DNS is reachable and `services.llm-server` is up (mac-mini-m4-pro). The file is generated on every host regardless of that enablement, same as the opencode config.
-- The saved default in `settings.json` is now owned by this module as a live baseline (see "settings.json — Live-Editable Baseline"); it is initialized (via the symlink target) to `opencode`/`opencode/deepseek-v4-flash-free` (a free opencode zen model). pi may still overwrite it at runtime, but rebuilds no longer roll it back and the diff is commit-able.
+- The saved default in [settings.json](settings.json) is merged into `~/.pi/agent/settings.json` at activation time (see "settings.json — Activation Merge"). Runtime writes stay in `~/.pi/agent/settings.json` without dirtying the repo; declared keys re-apply on the next `darwin-rebuild`.
