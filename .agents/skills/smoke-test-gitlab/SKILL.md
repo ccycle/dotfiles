@@ -1,6 +1,7 @@
 ---
 name: smoke-test-gitlab
 description: Run smoke tests to verify GitLab CE is running and accessible after deployment.
+disable-model-invocation: true
 ---
 
 # GitLab Smoke Test

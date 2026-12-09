@@ -84,9 +84,9 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```
    - It exits as soon as the newest run of every workflow for that commit is terminal, printing them: exit 0 means every run passed, exit 1 means a run failed or was cancelled. Exit 3 (no run appeared) and exit 4 (timed out) mean CI did not run as expected; report them instead of re-waiting.
    - It reads the Actions runs API, not `fj actions tasks`. Forgejo creates every workflow run when the push arrives, but it creates a run's task only when a runner starts it (up to 88s later). Path-filtered workflows such as `lint.yaml` may not run at all. So the task list cannot tell when a commit's CI is complete.
-   - Where the timeouts come from: across the last 100 runs from `/api/v1/repos/ccycle/dotfiles/actions/runs` (measured 2026-11-23), the longest push-to-finish time (`stopped - created`, queueing included) was 240s, for `verify.yaml` (median 90s). 480s is twice that. Forgejo created all runs of a measured push 2s after `git push` returned, so 60s with no run means CI was not triggered.
-   - If a job fails, follow the `investigate-forgejo-ci` skill to fetch the log and classify the cause.
-   - Fix only routine causes: formatter diffs (`nix fmt`), stale vendored hashes (`vendorHash` / `npmDepsHash` / `cargoHash`), and Package by Feature structure violations. Verify with the `verify-change` skill (at minimum the build output owning the failure) before pushing.
+   - Where the timeouts come from: empirically, push-to-finish times (queueing included) stay under 240s, so 480s gives 2x headroom; Forgejo creates workflow runs within a few seconds of `git push` returning, so 60s with no run means CI was not triggered.
+   - If a job fails, inspect the workflow logs (or use the repository's CI-investigation skill if present) to classify the cause.
+   - Fix only routine, mechanical causes (formatter diffs, lockfile/vendored-hash updates, lint/structure violations) and run the repository's local verification before pushing.
    - Push the fix to the same PR branch with a normal push (force-push is rejected on protected branches) and return to monitoring.
    - Attempt at most 3 repair pushes for one PR. If the cause is unclassifiable or CI is still red after 3 attempts, stop and hand over to the user (or queue a herdr worker), reporting the classification and the failing log excerpt.
 
@@ -95,7 +95,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```bash
      ~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh origin <N> '<verify-command>'
      ```
-   - `<verify-command>` is the local verification that must pass before a rebased branch is pushed (in the dotfiles repo, `.agents/skills/verify-change/scripts/check.sh <profile>`).
+   - `<verify-command>` is the repository's local verification command that must pass before a rebased branch is pushed.
    - Report its last line as the verdict. `not mergeable: CI failed` goes back to step 8, and `not mergeable: conflict in <files>` needs a manual rebase (it already kept both sides where both only inserted lines into a file). Exit 4 (`base moved again`) is not a failure: main kept moving during the rebases, so rerun the script. Exit 3 is a blocker only the user can clear (for `rbw is locked`, hand `rbw unlock` over in a Herdr tab; for a stuck runner, say so), so ask instead of retrying.
    - Never merge the PR yourself.
 

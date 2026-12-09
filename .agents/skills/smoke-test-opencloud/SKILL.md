@@ -1,6 +1,7 @@
 ---
 name: smoke-test-opencloud
 description: Run smoke tests to verify OpenCloud is running and accessible after deployment.
+disable-model-invocation: true
 ---
 
 # OpenCloud Smoke Test

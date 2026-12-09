@@ -1,6 +1,6 @@
 ---
 name: vm-verify
-description: Verify darwin-rebuild switch (macbook-air-m1 profile), dotfiles symlinks, and sops secret activation inside an ephemeral Apple Silicon macOS VM (Tart), without touching the host machine's $HOME or system. Safe to run from several worktrees at once. Use when validating dotfiles changes made in a git worktree.
+description: Verify darwin-rebuild switch (macbook-air-m1), symlinks, and sops activation in an ephemeral Tart macOS VM without touching the host. Safe for parallel worktrees. Use to validate dotfiles changes.
 ---
 
 # VM-Based darwin-rebuild Verification

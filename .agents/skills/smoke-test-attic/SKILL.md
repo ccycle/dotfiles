@@ -1,6 +1,7 @@
 ---
 name: smoke-test-attic
 description: Run smoke tests to verify the Attic Nix binary cache is reachable and can push/read cache objects correctly.
+disable-model-invocation: true
 ---
 
 # Attic Smoke Test

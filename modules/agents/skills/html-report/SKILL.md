@@ -1,6 +1,6 @@
 ---
 name: html-report
-description: Deliver a long report as one HTML page instead of a long chat message, so the user only reads the conclusion and the decisions they must make. Use when a final report would exceed about three lines of prose, contains a table, compares options, or shows before/after edits. Not for design.md or other files that belong in the repository.
+description: Deliver a long report as one HTML page so chat only shows conclusion and pending decisions. Use for reports >3 lines, tables, option comparisons, or before/after edits. Not for repo files like design.md.
 ---
 
 # HTML Report

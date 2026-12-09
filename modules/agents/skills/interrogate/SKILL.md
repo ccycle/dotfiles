@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: Adversarial multi-model review. Other agent CLIs (opencode, pi) and a Claude subagent each try to break a change or design in their own git worktree, and only findings a rerun reproduces survive. Reports findings; does not fix them. Use for "interrogate", "adversarial review", "multi-model review", "try to break this", "stress test this change", or "find blind spots".
+description: Adversarial multi-model review in isolated worktrees (opencode, pi, Claude) where only reproduced findings survive; reports without fixing. Use for "interrogate", "adversarial review", or "stress test this".
 ---
 
 # Interrogate

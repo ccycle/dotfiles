@@ -15,7 +15,7 @@ Enable the official Obsidian CLI (`obsidian`) to be used from the command line a
 
 - **Single-file module** (`home.nix` with both `options` and `config`): The module has one small function. Splitting it into `options.nix` and `home.nix` would add import boilerplate without benefit.
 - **Vaults set in the host module**: `obsidian.vaults` is set via `home-manager.users.<username>.obsidian` in `modules/<host>/darwin.nix`. All hosts share one username, so a per-user value is a per-host value, and comin can only deploy committed values.
-- **Agent Skill in `.agents/skills/obsidian-manager/`**: The `obsidian` CLI is best exercised by an Agent calling its subcommands. The Skill provides the task descriptions; the module provides the environment (PATH, activation) that makes those commands work.
+- **Agent Skill in [modules/agents/skills/obsidian-manager/](../agents/skills/obsidian-manager/SKILL.md)**: The `obsidian` CLI is best exercised by an Agent calling its subcommands. The Skill provides the task descriptions; the module provides the environment (PATH, activation) that makes those commands work.
 
 ## Rejected Alternatives
 

@@ -1,6 +1,6 @@
 ---
 name: why
-description: Explain why code, config, or a decision is the way it is, from the record rather than the code — the commits and PR discussions that introduced it and each later change, plus design.md files. Cites commits and PRs, marks inferences as inferences, and says what the record does not answer. Use for "why is X like this", "why did we pick Y", regressions, and design rationale. For what the code does at runtime, read the code instead.
+description: Explain why code, config, or a decision is the way it is from commits, PRs, and design.md. Use for "why is X like this", regressions, and design rationale; for runtime behavior, read the code.
 ---
 
 # Why

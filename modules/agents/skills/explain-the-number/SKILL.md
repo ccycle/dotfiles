@@ -1,6 +1,6 @@
 ---
 name: explain-the-number
-description: Before measuring, and before trusting, reporting, or acting on a measured number (a speedup, regression, latency, throughput, token rate, DORA metric, or eval score), decide what result would change the decision, find what limits the number, and rule out that it measured something else. Use whenever a number backs a claim or a decision.
+description: Before trusting or reporting a measured number (speedup, latency, DORA metric, eval score), check what decision it changes, what limits it, and whether it measured something else. Use when numbers back claims.
 ---
 
 # Explain the Number

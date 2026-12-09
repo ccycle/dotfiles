@@ -1,6 +1,6 @@
 ---
 name: blast-radius
-description: Find what a change to this dotfiles repo could break outside its diff — other profiles, merged option values, activation, launchd services, deployed hosts — and prove the one fact it is safe because of by running nix, not by writing it up. Use for "blast radius of X", "what could this break", or before merging a small diff you do not fully trust.
+description: Find what a dotfiles change could break outside its diff (other profiles, merged options, activation, launchd, hosts) and prove safety by running nix. Use for "blast radius" or "what could this break".
 ---
 
 # Blast Radius

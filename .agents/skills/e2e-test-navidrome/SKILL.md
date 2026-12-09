@@ -1,6 +1,7 @@
 ---
 name: e2e-test-navidrome
 description: Run a Playwright E2E test of Navidrome's web UI, Subsonic API, and music library scanning, against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # Navidrome E2E Test (Web UI + Subsonic API + Library Scanning)

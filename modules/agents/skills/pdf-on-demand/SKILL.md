@@ -1,6 +1,6 @@
 ---
 name: pdf-on-demand
-description: Read PDFs page by page and figure by figure instead of dumping whole documents into context, so long books and paper reading stay within rate limits. Use whenever a task involves reading, searching, quoting, summarising, or extracting figures from a PDF (including Zotero attachments), before reaching for whole-document extraction such as `zot fulltext get`.
+description: Read PDFs page-by-page and figure-by-figure instead of dumping whole documents. Use whenever reading, searching, quoting, or extracting figures from a PDF (including Zotero attachments) before `zot fulltext get`.
 ---
 
 # PDF On-Demand Reading

@@ -1,6 +1,7 @@
 ---
 name: smoke-test-herdr-reviewr
 description: Run smoke tests to verify the herdr-reviewr plugin is installed, configured, and launchable after deployment.
+disable-model-invocation: true
 ---
 
 # herdr-reviewr Smoke Test

@@ -1,6 +1,7 @@
 ---
 name: e2e-test-reports
 description: Run a browser-driven E2E test of the static-reports Caddy forward_auth gate (oauth2-proxy + Pocket ID passkey login), against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # Reports E2E Test (static-reports forward_auth gate)

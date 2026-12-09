@@ -1,6 +1,6 @@
 ---
 name: tdd
-description: Fix a bug test-first when there is a cheap local test path — a regression test that fails before the fix and passes after — and judge every test written, changed, or kept by whether it asserts observable behavior rather than implementation. Use for /tdd, "write a failing test first", "add a regression test", or when writing or reviewing tests.
+description: Fix bugs test-first with a failing regression test and assert observable behavior rather than implementation. Use for /tdd, "write a failing test first", or when writing/reviewing tests.
 ---
 
 # TDD

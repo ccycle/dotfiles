@@ -1,6 +1,6 @@
 ---
 name: herdr-tab-handoff
-description: Inside Herdr, when you cannot run a shell command yourself, pre-type it into a new Herdr tab and let the user review it and press Enter. Use when a command was denied by the permission check or a safety rule (even if the user already approved it in conversation), needs a sudo password (only after the exact command run with `sudo -n` failed with "a password is required"; `sudo -n launchctl ...` on the repo's launchd services runs without one, so run it directly), needs a password, needs an interactive TTY or interactive auth (e.g. `rbw unlock`, `gcloud auth login`), fails because rbw is locked (output such as "rbw is locked", "the vault is locked", "run 'rbw unlock'", or "is rbw unlocked?"; hand off `rbw unlock` instead of asking in chat), or is long-running and the user wants to watch it. Requires HERDR_ENV=1.
+description: Pre-type a command into a new Herdr tab for the user to review and press Enter. Use when a command is permission-denied, needs sudo/interactive auth, fails with locked rbw, or is long-running to watch. Requires HERDR_ENV=1.
 ---
 
 # Herdr Tab Handoff
@@ -10,6 +10,14 @@ can review it and press Enter themselves.
 This is the Herdr-native form of the "human-only action" case in
 [ask-me-to-do](../ask-me-to-do/SKILL.md); follow that skill for how to phrase
 the question.
+
+## When to use
+
+- Permission-denied or safety-blocked command (even if the user already approved it in conversation).
+- Command needing a sudo password — only after running the exact command with `sudo -n` failed with "a password is required" (passwordless sudo commands run directly).
+- Password, interactive TTY, or interactive auth (e.g. `rbw unlock`, `gcloud auth login`).
+- Locked `rbw` errors ("rbw is locked", "the vault is locked", "run 'rbw unlock'", "is rbw unlocked?"): hand off `rbw unlock` instead of asking in chat.
+- Long-running command the user wants to watch.
 
 ## The one rule that must not bend
 

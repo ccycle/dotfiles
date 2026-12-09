@@ -1,6 +1,7 @@
 ---
 name: smoke-test-herdr-file-viewer
 description: Run smoke tests to verify the herdr-file-viewer plugin is installed, configured, and launchable after deployment.
+disable-model-invocation: true
 ---
 
 # herdr-file-viewer Smoke Test

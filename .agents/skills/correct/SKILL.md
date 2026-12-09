@@ -1,6 +1,6 @@
 ---
 name: correct
-description: Find mistakes agents keep repeating in this dotfiles repo and make each one impossible instead of documenting it — module structure first, then Nix option types and assertions, then a verify-change check whose error names the fix, then a test, and prose rules last. Proves each new check fails on a real past mistake. Use for /correct, "stop making this mistake", or when the same correction has been given twice.
+description: Make recurring agent mistakes in this dotfiles repo structurally impossible via module structure, Nix types/assertions, verify-change checks, and tests. Use for /correct or repeated corrections.
 ---
 
 # Correct

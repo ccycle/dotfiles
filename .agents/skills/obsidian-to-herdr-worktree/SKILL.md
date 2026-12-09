@@ -60,7 +60,7 @@ re-reading a note, otherwise every local read below can miss notes that were
 syncing as they sit in the running app:
 
 ```bash
-.claude/skills/obsidian-livesync-sync/scripts/sync.sh
+~/.claude/skills/obsidian-livesync-sync/scripts/sync.sh
 cat "$HOME/Obsidian/zettelkasten/<any-note>.md"   # confirm content is current
 ```
 
@@ -300,7 +300,7 @@ After all card moves are done, trigger a final LiveSync cycle so the Kanban
 changes propagate to other devices (Obsidian mobile, other desktops):
 
 ```bash
-.claude/skills/obsidian-livesync-sync/scripts/sync.sh
+~/.claude/skills/obsidian-livesync-sync/scripts/sync.sh
 ```
 
 ## Rules

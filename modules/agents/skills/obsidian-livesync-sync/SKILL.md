@@ -24,13 +24,13 @@ Triggers a one-shot replication cycle of the Obsidian LiveSync plugin via the Ad
 ## Usage
 
 ```bash
-.claude/skills/obsidian-livesync-sync/scripts/sync.sh
+~/.claude/skills/obsidian-livesync-sync/scripts/sync.sh
 ```
 
 Run a different LiveSync command:
 
 ```bash
-.claude/skills/obsidian-livesync-sync/scripts/sync.sh --command obsidian-livesync:livesync-toggle
+~/.claude/skills/obsidian-livesync-sync/scripts/sync.sh --command obsidian-livesync:livesync-toggle
 ```
 
 ## Verification

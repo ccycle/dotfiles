@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Run a retrospective on the current herdr worktree session once its pull request (GitHub or Forgejo) is merged — wait for the merge in the background, find what went wrong or slow, let the user pick the improvements to do now, dispatch each picked task to its own herdr worktree, and offer to remove the worktree. Use for /retro, "retrospective", "振り返り", or right after opening the PR for this session's work. Requires HERDR_ENV=1.
+description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and offer cleanup. Use for /retro, "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 

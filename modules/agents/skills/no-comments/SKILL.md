@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: Strip code comments from a diff and encode what each one claimed — as a name, type, assertion, check, or test — so the constraint is enforced instead of written down. Keeps only comments about things the code cannot change, with a link to the external source. Use before committing or opening a PR, for /no-comments, or when asked to remove or audit comments.
+description: Strip code comments from a diff and encode their claims as names, types, assertions, checks, or tests, keeping only linked external constraints. Use before committing/PR, for /no-comments, or comment audits.
 ---
 
 # No Comments

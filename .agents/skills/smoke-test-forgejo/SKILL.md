@@ -1,6 +1,7 @@
 ---
 name: smoke-test-forgejo
 description: Run smoke tests to verify Forgejo is running and accessible after deployment.
+disable-model-invocation: true
 ---
 
 # Forgejo Smoke Test

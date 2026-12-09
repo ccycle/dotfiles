@@ -1,6 +1,7 @@
 ---
 name: e2e-test-k8s-immich
 description: Validate whether k8s actually solves the six container-management pain points (resource control, startup ordering, self-healing, update management, visibility, port collisions) by running the Immich-shaped testbed in ~/k8s-lab against OrbStack's native K3s. Never touches production.
+disable-model-invocation: true
 ---
 
 # K8s Testbed Validation (Immich-shaped, OrbStack K3s)

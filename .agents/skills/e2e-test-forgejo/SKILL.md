@@ -1,6 +1,7 @@
 ---
 name: e2e-test-forgejo
 description: Run a Playwright E2E test (trace-viewer-inspectable API calls) of Forgejo's CI-runner, branch-protection, and backup automation, against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # Forgejo E2E Test (Runner + Branch Protection + Backup)

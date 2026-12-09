@@ -1,6 +1,7 @@
 ---
 name: smoke-test-llm-server
 description: Verify the Ollama LLM server is running and accessible via the Caddy reverse proxy, and benchmark its tokens/sec. Use after deployment or when debugging LLM server health, reachability, or throughput.
+disable-model-invocation: true
 ---
 
 # LLM Server Smoke Test

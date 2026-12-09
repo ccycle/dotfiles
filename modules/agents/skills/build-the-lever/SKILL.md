@@ -1,6 +1,6 @@
 ---
 name: build-the-lever
-description: For any non-trivial edit, migration, analysis, or check, build the smallest rerunnable tool that does or proves the work (a script, codemod, generator, or check) instead of doing it by hand, so the reviewer reruns it instead of trusting a transcript. Use when work touches more than a couple of obvious places, or when a result must be checked again later.
+description: Build the smallest rerunnable script, codemod, generator, or check instead of doing non-trivial edits or checks by hand. Use when work spans multiple places or must be re-verified later.
 ---
 
 # Build the Lever

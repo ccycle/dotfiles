@@ -97,7 +97,7 @@ First read the handoff file and follow it:
 
 Task: <task text / session task>
 
-Bar: <the checks this work must pass, e.g. "verify-change for mac-mini-m4-pro">
+Bar: <the checks this work must pass, e.g. "unit tests and linter pass">
 
 Continue the work in this worktree. Do NOT create new worktrees, do NOT spawn
 more agents, and do NOT write handoff files — just do the task. Keep your

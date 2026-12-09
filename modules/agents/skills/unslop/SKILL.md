@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Remove AI-sounding patterns from English prose — filler, hype vocabulary, hedges, forced triplets, decorative formatting, figurative language — without changing its meaning. Use when writing or revising English text people will read (commit messages, PR descriptions, docs, design.md, skill files) or when asked to unslop, tighten, or de-AI English writing. For Japanese text, use the japanese-writing skill instead.
+description: Remove AI-sounding patterns from English prose without changing meaning. Use when writing or revising user-facing English (commits, PRs, docs, design.md, skills) or asked to unslop/de-AI. For Japanese, use japanese-writing.
 ---
 
 # Unslop

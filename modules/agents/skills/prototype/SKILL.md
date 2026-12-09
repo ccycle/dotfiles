@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Build a throwaway prototype outside the repository to settle a design or behavioral question cheaply — which layout, which approach, how a tool actually behaves — then recommend from what was observed. Use when a choice could be settled by an experiment instead of a guess or a question, or for /prototype.
+description: Build a throwaway prototype outside the repo to settle a design or tool-behavior question by experiment, then recommend from observations. Use for /prototype or testable design choices.
 ---
 
 # Prototype

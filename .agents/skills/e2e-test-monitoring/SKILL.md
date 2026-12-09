@@ -1,6 +1,7 @@
 ---
 name: e2e-test-monitoring
 description: Run API-driven (plus one browser-rendered) E2E checks of the monitoring stack's real Prometheus scrape config, Grafana local-admin login/dashboard, and Loki log ingestion, against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # Monitoring E2E Test (Prometheus + Grafana + Loki)

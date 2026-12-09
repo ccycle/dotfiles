@@ -1,6 +1,6 @@
 ---
 name: dora-metrics
-description: Measure this repo's DORA metrics (deployment frequency, lead time, change failure rate, rework rate, time to restore) and the sub-metrics that drive them — blast radius per merged PR and service detection coverage. Use for "DORA metrics", "measure change failure rate", "how many profiles did recent PRs touch", "which services are unmonitored or down", or before and after a refactoring meant to reduce coupling.
+description: Measure this repo's DORA metrics, PR blast radius, and service monitoring coverage. Use for "DORA metrics", change failure rate, profile coupling, or unmonitored/down services.
 ---
 
 # DORA Metrics

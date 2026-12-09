@@ -1,6 +1,7 @@
 ---
 name: smoke-test-monitoring
 description: Run smoke tests against the monitoring stack to verify all containers are running and healthy after deployment.
+disable-model-invocation: true
 ---
 
 # Monitoring Stack Smoke Test

@@ -1,6 +1,7 @@
 ---
 name: e2e-test-opencloud
 description: Run a browser-driven E2E test of OpenCloud's passkey (Pocket ID) login and file upload, against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # OpenCloud E2E Test (Passkey Login + Upload)

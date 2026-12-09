@@ -1,6 +1,6 @@
 ---
 name: research
-description: Mandatory workflow for researching external information (documentation, specs, product behavior, versions, papers, news) on the web. Every claim must cite a Text Fragment link that highlights the supporting passage, and the report must pass a citation checker before it is shown. Use whenever the user asks to research, look up, survey, compare, or fact-check something whose answer lives on the web. For the state of local systems, files, or services, use measure-first instead.
+description: Mandatory workflow for web research with Text Fragment citations and citation checking. Use to research, look up, survey, compare, or fact-check external info; for local systems, use measure-first.
 ---
 
 # Research: Cited Web Investigation

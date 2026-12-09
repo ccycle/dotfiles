@@ -1,6 +1,6 @@
 ---
 name: pocket-id-register-clients
-description: Register OIDC clients and user groups on the production Pocket ID instance by running this skill's script on the target host. Use when adding or updating an SSO client (OpenCloud, Forgejo, Immich, Grafana), the opencloud_role groups, or the admin user's group membership. Must be run on the target host itself, never from a random machine.
+description: Register OIDC clients and user groups on production Pocket ID via this skill's script. Use when adding/updating SSO clients or opencloud_role groups. Must run on the target host itself.
 ---
 
 # Pocket ID OIDC Client / Group Registration

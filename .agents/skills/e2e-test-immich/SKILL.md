@@ -1,6 +1,7 @@
 ---
 name: e2e-test-immich
 description: Run a browser-driven E2E test of Immich's local-auth admin sign-up, photo upload, and thumbnail generation, against an isolated per-worktree stack — never production.
+disable-model-invocation: true
 ---
 
 # Immich E2E Test (Local Admin Sign-Up + Upload + Thumbnail)

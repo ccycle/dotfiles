@@ -21,6 +21,7 @@ board="$vault/Kanban (dotfiles).md"
 drafts="$vault/AgentDrafts"
 state_file="$HOME/.local/state/obsidian-todo-dispatch/dispatched.json"
 skills="$REPO_DIR/.agents/skills"
+global_skills="$REPO_DIR/modules/agents/skills"
 
 ask_llm() {
   local args=(-p --model "$MODEL" --tools "" --no-session-persistence --output-format json
@@ -47,7 +48,7 @@ if [ "$DRY_RUN" != 1 ]; then
   # written against an old board. -g keeps it in the background.
   open -g -a Obsidian
   sleep 30
-  "$skills/obsidian-livesync-sync/scripts/sync.sh"
+  "$global_skills/obsidian-livesync-sync/scripts/sync.sh"
   sleep 30
   # Deterministic moves only. CONFIRM lines need a human and are left for
   # the interactive kanban-sync skill.
@@ -65,7 +66,7 @@ mapfile -t todo < <(awk '
   f && /^- \[ \] / { line = $0; sub(/^- \[ \] /, "", line); gsub(/^\[\[|\]\]$/, "", line); print line }
 ' "$board")
 
-conventions=$(cat "$skills/obsidian-manager/references/note-conventions.md")
+conventions=$(cat "$global_skills/obsidian-manager/references/note-conventions.md")
 dispatched=0
 for title in "${todo[@]}"; do
   [ "$dispatched" -ge "$MAX_PER_RUN" ] && break
@@ -149,5 +150,5 @@ ${content}"
   dispatched=$((dispatched + 1))
 done
 
-[ "$DRY_RUN" = 1 ] || "$skills/obsidian-livesync-sync/scripts/sync.sh"
+[ "$DRY_RUN" = 1 ] || "$global_skills/obsidian-livesync-sync/scripts/sync.sh"
 log "done: $dispatched dispatched"

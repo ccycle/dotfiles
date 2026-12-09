@@ -1,6 +1,7 @@
 ---
 name: smoke-test-caddy-cert
 description: Run smoke tests to verify Caddy CA certificate is correctly generated in DER format and served with proper HTTP headers.
+disable-model-invocation: true
 ---
 
 # Caddy CA Certificate Smoke Test

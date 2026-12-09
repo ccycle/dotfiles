@@ -1,6 +1,7 @@
 ---
 name: smoke-test-immich
 description: Run smoke tests to verify Immich is running and accessible after deployment.
+disable-model-invocation: true
 ---
 
 # Immich Smoke Test

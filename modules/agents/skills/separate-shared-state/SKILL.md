@@ -1,6 +1,6 @@
 ---
 name: separate-shared-state
-description: When several actors (parallel agents, herdr worktrees, subagents, cron jobs, services) might write the same file, branch, key, stash, or state directory, give each actor its own target first and merge only where the state is read; add a lock only when one shared writer is a real invariant. Use when designing parallel work, background jobs, or anything two sessions could run at once.
+description: Avoid shared-writer races across parallel agents, worktrees, cron jobs, or services by giving each actor its own target and merging on read. Use when designing parallel or concurrent state writes.
 ---
 
 # Separate Shared State

@@ -1,6 +1,6 @@
 ---
 name: ask-me-to-do
-description: When you need something from the user — a decision, or an action only they can perform (GUI clicks, physical steps, interactive auth, reading a private dashboard) — minimize their cognitive load instead of asking an open-ended plain-text question. Use when an irreversible or security-sensitive decision needs the user's confirmation, or when you need them to execute something your tools can't reach and report the result back. Not for next steps that are clearly needed: take those.
+description: Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards). Not for clearly needed next steps: take those.
 ---
 
 # Ask Me To Do

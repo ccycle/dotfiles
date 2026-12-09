@@ -1,6 +1,6 @@
 ---
 name: branch-preview
-description: Start, list, or stop a per-worktree preview of a service (currently Grafana dashboards against production data) at https://<branch-slug>.<service>.<hostname>.internal, reachable from the user's own devices on the tailnet. Use when the user wants to look at a branch's change in the browser before it is merged.
+description: Start, list, or stop a per-worktree tailnet preview of a service (e.g. Grafana) at https://<branch-slug>.<service>.<hostname>.internal. Use to preview a branch in the browser before merging.
 ---
 
 # Branch Preview

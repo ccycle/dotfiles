@@ -1,6 +1,6 @@
 ---
 name: measure-first
-description: Mandatory workflow for investigation tasks. Use when the user asks to investigate, debug, root-cause, verify, check the cause of, or confirm the current state of a system, service, file, config, or behavior. Requires starting from measurement (creating the measurement if none exists) and re-running every cited measurement before finalizing. Do not answer investigation questions from memory or speculation.
+description: Mandatory workflow for local investigation, debugging, root-causing, or verifying system/service/file/config state. Measure first and re-run cited measurements before finalizing; never speculate.
 ---
 
 # Measure First: Investigation Workflow

@@ -1,6 +1,6 @@
 ---
 name: triage-prs
-description: Triage the open Forgejo PRs of this repo (forgejo.mac-mini-m4-pro.internal/ccycle/dotfiles) — rebase each PR in its herdr worktree, push, wait for CI, and fast-forward merge it, one PR at a time; only a rebase conflict or red CI goes to the herdr agent in that worktree. Use when asked to "merge what can be merged and fix the rest" for this repo's PRs. Requires HERDR_ENV=1.
+description: Triage open Forgejo PRs for this repo: rebase in each herdr worktree, push, wait for CI, fast-forward merge, and hand conflicts/red CI to that worktree's agent. Use for "merge what can be merged". Requires HERDR_ENV=1.
 ---
 
 # Triage PRs

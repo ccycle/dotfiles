@@ -1,6 +1,6 @@
 ---
 name: summarize-to-obsidian
-description: Create a result page in the Obsidian vault's AgentDrafts/ summarizing what was implemented for a task, derived from the git diff, with a link back to the source task. Use only when the user asks for it, from inside the worktree of the task's branch before it is removed; no development flow calls it.
+description: Write an implementation summary from git diff into Obsidian's AgentDrafts/ linked to the source task. Use only when explicitly asked, from the task worktree before removal.
 allowed-tools: Bash, Read, Write
 ---
 
@@ -53,7 +53,7 @@ If this fails, say you are not running inside Herdr and stop.
 1. Read note conventions (must follow them for the result page):
 
    ```bash
-   .claude/skills/obsidian-manager/references/note-conventions.md
+   ~/.claude/skills/obsidian-manager/references/note-conventions.md
    ```
 
 2. Check `AgentDrafts/` exists:
