@@ -20,8 +20,16 @@
       "command(truncate)",
       "command(reboot)",
       "command(shutdown)",
+      "command(halt)",
       "command(sudo reboot)",
-      "command(sudo shutdown)"
+      "command(sudo shutdown)",
+      "command(git credential)",
+      "command(sops)",
+      "command(rbw get)",
+      "command(bws)",
+      "command(darwin-rebuild)",
+      "command(sudo darwin-rebuild)",
+      "command(regex:(\\./)?\\.agents/skills/darwin-rebuild/scripts/.*)"
     ],
     "deny": [
       "command(shred)",
@@ -30,8 +38,10 @@
       "command(sudo fdisk)",
       "command(diskutil eraseDisk)",
       "command(diskutil eraseVolume)",
-      "command(gh auth token)"
+      "command(gh auth token)",
+      "read_file(/etc/nix/nix-access-tokens.conf)",
+      "read_file(/run/secrets)"
     ]
   },
-  "trustedWorkspaces": ["/Users/ccycle/repositories/github.com/ccycle/dotfiles"]
+  "trustedWorkspaces": []
 }
