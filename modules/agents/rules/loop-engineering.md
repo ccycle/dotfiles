@@ -12,7 +12,6 @@ Each assertion must be verifiable by reading a file, running a command, or obser
 
 Minimum criteria by task type:
 
-- Nix changes: `nix flake check` passes (or `/verify-change` skill)
 - Service changes: the relevant smoke-test skill passes
 - All changes: name the specific files created or modified
 - Investigation tasks: every assertion must be backed by a measurement command that was run and re-run before finalizing (see the `measure-first` skill)
@@ -33,7 +32,7 @@ Exceptions:
 For implementation work, produce a reviewer-verifiable deliverable whenever one can be produced, and name it in the final report.
 It is an artifact that lets the reviewer check the result without re-deriving it from the diff, such as:
 
-- a screenshot or recording of the changed UI or TUI (`cli-shortcut-snapshot` skill)
+- a screenshot or recording of the changed UI or TUI
 - command output captured to a file
 - a before/after comparison
 - a test run log
@@ -79,8 +78,6 @@ A wrong reversible decision costs less than a blocked agent.
   - finishing the obvious follow-ups of work the user already approved, such as checking that a deploy or alert cleared;
   - opening a PR for a fix the findings plainly imply.
     End a report with what you will do next (and do it), never with "should I do X next?".
-- Restart, kickstart, print, bootstrap, or bootout the launchd services the repo defines (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the `service-ops` skill).
-  These operations are reversible: run them without asking or a Herdr handoff, and report them afterwards.
 
 ### Confirm first (irreversible or security-sensitive only)
 
@@ -156,17 +153,6 @@ Silent stretches are indistinguishable from a hang. The user should never have t
   Never read files speculatively.
 - In unfamiliar areas, read `design.md` (if it exists) before reading code files.
 - For files longer than ~200 lines, read only the relevant line range.
-
-### Nix-specific
-
-- The directory structure mirrors the dependency graph.
-  Read only the target module and its parent aggregation file.
-  Read sibling modules only if the change depends on them.
-
-### Incremental verification
-
-- After editing a `.nix` file, run `nix-instantiate --parse <file>` on just the changed file before running full `/verify-change`.
-- When checking a single profile, pass the profile name to avoid checking all profiles.
 
 ### Avoid redundant reads
 

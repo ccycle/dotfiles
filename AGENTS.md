@@ -19,7 +19,19 @@ Deliver a final report with the [html-report skill](modules/agents/skills/html-r
 
 ## Task Lifecycle
 
-Every task follows: **Plan → Implement → Verify → Report**. State completion criteria before implementing, verify each criterion before declaring done. See `~/.claude/rules/loop-engineering.md` for the full protocol, autonomy boundaries, and token efficiency guidelines. For multi-step or interrupted work, persist plan and progress with the `export-session-info-to-local-md` skill so the next session resumes from a file, not a transcript.
+Every task follows: **Plan → Implement → Verify → Report**. State completion criteria before implementing, verify each criterion before declaring done. See `~/.claude/rules/loop-engineering.md` for the full protocol, autonomy boundaries, and token efficiency guidelines.
+
+The [export-session-info-to-local-md skill](modules/agents/skills/export-session-info-to-local-md/SKILL.md) is user-invoked only (`/export-session-info-to-local-md`, `disable-model-invocation: true`) — do not invoke it or write a handoff file on your own initiative. For multi-step or long-running work, keep progress visible in status updates, record iterations with the [show-me-your-work skill](modules/agents/skills/show-me-your-work/SKILL.md) during long autonomous runs, and suggest `/export-session-info-to-local-md` when the user wants to pause unfinished work for another session.
+
+### Repository-Specific Operational Rules
+
+These dotfiles-specific rules extend `~/.claude/rules/loop-engineering.md`:
+
+- **Completion criteria (Nix):** Nix changes must pass `nix flake check` (or the [verify-change skill](.agents/skills/verify-change/SKILL.md)).
+- **Reviewer deliverables (TUI):** For CLI/TUI shortcut changes, capture a snapshot or recording with the [cli-shortcut-snapshot skill](.agents/skills/cli-shortcut-snapshot/SKILL.md).
+- **Reversible launchd operations:** Restarting, kickstarting, printing, bootstrapping, or booting out launchd services defined by this repo (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the [service-ops skill](.agents/skills/service-ops/SKILL.md)) is reversible — run them without asking or a Herdr handoff, and report them afterwards.
+- **Token efficiency (Nix):** Because the directory structure mirrors the dependency graph, read only the target module and its parent aggregation file; read sibling modules only if the change depends on them.
+- **Incremental verification (Nix):** After editing a `.nix` file, run `nix-instantiate --parse <file>` on just the changed file before running full [verify-change](.agents/skills/verify-change/SKILL.md). When checking a single profile, pass the profile name to avoid checking all profiles.
 
 ## Module Structure Policy
 
@@ -167,18 +179,6 @@ We use [Agent Skills](https://agentskills.io) for task automation and guideline 
 - **[credentials-manager](./.agents/skills/credentials-manager/SKILL.md):** Use this skill for managing secrets and Nix access tokens.
 - **[verify-change](./.agents/skills/verify-change/SKILL.md):** Use this skill to verify changes before committing. It runs syntax checks, lints, and build dry-runs.
 - **[obsidian-manager](./.agents/skills/obsidian-manager/SKILL.md):** Use this skill to draft zettelkasten notes on the user's behalf. Note conventions live in `references/note-conventions.md`; it never edits existing notes.
-
-## Measure-First for Investigation Tasks
-
-When asked to investigate, debug, root-cause, or verify the current state of a
-system, service, file, or behavior, follow the `measure-first` skill: start
-from measurement, never from memory or speculation.
-
-- Decompose the question into checkable claims, assign each claim a measurement
-  command, and run it. If no measurement exists, create one.
-- Report claims in claim / evidence / confidence schema.
-- Before finalizing, re-run every cited measurement and fix any claim whose
-  output no longer matches.
 
 ## Legacy Guidelines
 
