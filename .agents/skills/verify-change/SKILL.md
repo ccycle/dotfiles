@@ -12,7 +12,7 @@ This skill provides a comprehensive check suite to ensure that your changes to t
 Run the verification script from the repository root:
 
 ```bash
-.agents/skills/verify-change/scripts/check.sh [profile]
+.agents/skills/verify-change/scripts/check.sh [--script-tests|--skip-script-tests] [profile]
 ```
 
 Profiles are discovered from the flake's `darwinConfigurations`. If no profile is specified, all profiles compatible with the current system (architecture) are checked.
@@ -27,6 +27,7 @@ Profiles are discovered from the flake's `darwinConfigurations`. If no profile i
 5.  **Markdown References:** Checks that markdown prose refers to repository paths as relative links rather than inline code, and that every relative link target exists.
 6.  **herdr Config:** Runs `herdr config check` (herdr taken from the flake input, so it works on the CI runner) against a temp copy of [modules/herdr/config.toml](../../../modules/herdr/config.toml); the live config symlinks into the main checkout, so without this a worktree typo is only found after merge.
 7.  **Unreferenced Scripts:** Fails on a script under a skill's `scripts/` that nothing calls, naming the script; delete it or add the caller. See [check-unreferenced-scripts.sh](scripts/check-unreferenced-scripts.sh).
+8.  **Script Tests:** Runs all tracked `*.test.sh` tests in parallel (excluding [bws-agent.test.sh](../../../modules/agents/skills/bws/scripts/bws-agent.test.sh)) whenever local changes match the [script-tests.yaml](../../../.forgejo/workflows/script-tests.yaml) gate. Pass `--script-tests` to force-run or `--skip-script-tests` to skip; skipped automatically in CI because the workflow runs them in a dedicated job.
 
 ## Affected Test Suites
 

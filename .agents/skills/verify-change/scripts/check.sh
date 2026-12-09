@@ -94,6 +94,83 @@ function check_recipients() {
   echo ""
 }
 
+SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^\.forgejo/workflows/script-tests\.yaml$'
+
+function has_script_changes() {
+  local changed=""
+  if git -C "${REPO_ROOT}" rev-parse --verify origin/main >/dev/null 2>&1; then
+    changed+="$(git -C "${REPO_ROOT}" diff --name-only origin/main...HEAD)"$'\n'
+  fi
+  changed+="$(git -C "${REPO_ROOT}" diff --name-only)"$'\n'
+  changed+="$(git -C "${REPO_ROOT}" diff --cached --name-only)"$'\n'
+  changed+="$(git -C "${REPO_ROOT}" ls-files --others --exclude-standard)"
+  printf '%s\n' "$changed" | grep -qE "${SCRIPT_TESTS_GATE_REGEX}"
+}
+
+function check_script_tests() {
+  local mode="$1"
+  if [ "$mode" = "skip" ]; then
+    echo "=== 🧪 Skipping tracked *.test.sh (--skip-script-tests) ==="
+    echo ""
+    return 0
+  fi
+  if [ "$mode" = "auto" ]; then
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+      echo "=== 🧪 Skipping tracked *.test.sh in CI (covered by script-tests.yaml) ==="
+      echo ""
+      return 0
+    fi
+    if ! has_script_changes; then
+      echo "=== 🧪 Skipping tracked *.test.sh (no script changes; pass --script-tests to force) ==="
+      echo ""
+      return 0
+    fi
+  fi
+
+  echo "=== 🧪 Running tracked *.test.sh ==="
+  local test_path="${PATH}"
+  if ! command -v sops >/dev/null 2>&1 || ! command -v age >/dev/null 2>&1; then
+    local extra_path
+    extra_path="$(nix build --inputs-from "${REPO_ROOT}" nixpkgs#sops nixpkgs#age --no-link --print-out-paths | sed 's|$|/bin|' | paste -sd: -)"
+    test_path="${extra_path}:${test_path}"
+  fi
+
+  local jobs fail_dir
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+  if [ "$jobs" -gt 8 ]; then
+    jobs=8
+  fi
+  fail_dir="$(mktemp -d)"
+
+  (
+    cd "${REPO_ROOT}"
+    export PATH="${test_path}"
+    export CHECK_SCRIPT_TESTS_FAIL_DIR="${fail_dir}"
+    git ls-files -z '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh' |
+      xargs -0 -P "${jobs}" -n 1 bash -c '
+        t="$1"
+        if out="$(bash "$t" 2>&1)"; then
+          printf "  ✅ %s\n" "$t"
+        else
+          printf "  ❌ %s\n%s\n" "$t" "$out" >&2
+          printf "%s\n" "$t" >"${CHECK_SCRIPT_TESTS_FAIL_DIR}/$(printf "%s" "$t" | tr "/" "_")"
+        fi
+      ' _
+  )
+
+  local failed_count
+  failed_count="$(find "${fail_dir}" -type f | wc -l | xargs)"
+  if [ "${failed_count}" -ne 0 ]; then
+    echo "❌ ${failed_count} script test(s) failed:" >&2
+    cat "${fail_dir}"/* | sed 's/^/  - /' >&2
+    rm -rf "${fail_dir}"
+    return 1
+  fi
+  rm -rf "${fail_dir}"
+  echo "✅ All tracked script tests passed."
+  echo ""
+}
+
 # Verify every module's declared expected-bins.txt binaries actually exist in
 # a profile's built closure. Package attribute names don't always match their
 # binary name (e.g. `ripgrep` -> `rg`), so this checks concrete binary names
@@ -228,6 +305,33 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 
+SCRIPT_TESTS_MODE="auto"
+PROFILE=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --script-tests)
+    SCRIPT_TESTS_MODE="force"
+    ;;
+  --skip-script-tests)
+    SCRIPT_TESTS_MODE="skip"
+    ;;
+  -*)
+    echo "❌ Unknown option: $1" >&2
+    echo "Usage: $0 [--script-tests|--skip-script-tests] [profile]" >&2
+    exit 1
+    ;;
+  *)
+    if [ -n "$PROFILE" ]; then
+      echo "❌ Unexpected extra argument: $1" >&2
+      echo "Usage: $0 [--script-tests|--skip-script-tests] [profile]" >&2
+      exit 1
+    fi
+    PROFILE="$1"
+    ;;
+  esac
+  shift
+done
+
 # 1. Syntax check
 check_syntax
 echo ""
@@ -252,8 +356,10 @@ check_formatting
 # 2.6. Sops recipient check against the age key ledger
 check_recipients
 
-# 3. Build every compatible profile (or only the one given as $1)
-PROFILE="${1:-}"
+# 2.7. Tracked *.test.sh scripts (auto when scripts changed locally; --script-tests to force)
+check_script_tests "${SCRIPT_TESTS_MODE}"
+
+# 3. Build every compatible profile (or only the one given as [profile])
 echo "=== 📋 Discovering profiles in root flake ==="
 ROOT_CONFIGS=$(list_configs ".")
 echo "Found: $ROOT_CONFIGS"

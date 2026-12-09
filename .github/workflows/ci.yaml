@@ -4,21 +4,27 @@ on:
   push:
     branches:
       - "**"
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "issues/**"
-      - ".agents/skills/**"
-      - "modules/agents/skills/*/**"
-      - ".claude/**"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "!issues/**"
+      - "!.agents/skills/**"
+      - "!modules/agents/skills/*/**"
+      - "!.claude/**"
+      - ".agents/skills/verify-change/**"
+      - "**.nix"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "issues/**"
-      - ".agents/skills/**"
-      - "modules/agents/skills/*/**"
-      - ".claude/**"
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "!issues/**"
+      - "!.agents/skills/**"
+      - "!modules/agents/skills/*/**"
+      - "!.claude/**"
+      - ".agents/skills/verify-change/**"
+      - "**.nix"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
