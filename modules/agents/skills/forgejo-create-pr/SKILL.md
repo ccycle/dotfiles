@@ -90,13 +90,9 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - Push the fix to the same PR branch with a normal push (force-push is rejected on protected branches) and return to monitoring.
    - Attempt at most 3 repair pushes for one PR. If the cause is unclassifiable or CI is still red after 3 attempts, stop and hand over to the user (or queue a herdr worker), reporting the classification and the failing log excerpt.
 
-9. **Judge Mergeability**
-   - Green CI is not "mergeable" when the base only accepts fast-forward merges: a PR behind its base must be rebased first. Once CI is green, end with the verdict of [scripts/mergeable.sh](scripts/mergeable.sh), run from the PR's worktree in the background like step 8:
-     ```bash
-     ~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh origin <N> '<verify-command>'
-     ```
-   - `<verify-command>` is the repository's local verification command that must pass before a rebased branch is pushed.
-   - Report its last line as the verdict. `not mergeable: CI failed` goes back to step 8, and `not mergeable: conflict in <files>` needs a manual rebase (it already kept both sides where both only inserted lines into a file). Exit 4 (`base moved again`) is not a failure: main kept moving during the rebases, so rerun the script. Exit 3 is a blocker only the user can clear (for `rbw is locked`, hand `rbw unlock` over in a Herdr tab; for a stuck runner, say so), so ask instead of retrying.
+9. **Defer Final Rebase to Merge Time**
+   - Once step 8's CI is green, stop rebasing. Do not run [scripts/mergeable.sh](scripts/mergeable.sh) or rebase again just because the base branch moved while CI was running: auto-rebasing every open PR on each base commit creates an O(N^2) CI storm.
+   - Final fast-forward rebasing happens serially, one PR at a time, at merge time — either via a repository's merge-time triage workflow (using [scripts/rebase-push.sh](scripts/rebase-push.sh)) or by explicitly running [scripts/mergeable.sh](scripts/mergeable.sh) (`~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh origin <N> '<verify-command>'`, where `<verify-command>` is the repository's local verification command) when ready to merge this PR.
    - Never merge the PR yourself.
 
 10. **Triage Review Comments**
@@ -110,7 +106,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 11. **Start the Retro**
 
-- When `HERDR_ENV=1`, start the retro skill for this PR right after steps 9 and 10, without asking; it waits for the merge in the background.
+- When `HERDR_ENV=1`, start the retro skill for this PR right after steps 8 and 10, without asking; it waits for the merge in the background.
 - Review comments that arrive while it waits go through step 10; the wait keeps running.
 
 ## Sources

@@ -14,18 +14,15 @@ Take the PR number from this conversation (the PR this session opened); if there
 Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session:
 
 ```bash
-~/.claude/skills/retro/scripts/wait-for-merge.sh <N> '<verify-command>'
+~/.claude/skills/retro/scripts/wait-for-merge.sh <N>
 ```
 
-`<verify-command>` is the local verification a rebased branch must pass before it is pushed, as in step 9 of the [forgejo-create-pr skill](../forgejo-create-pr/SKILL.md).
-Whenever the base moves past the PR's head, the script rebases, verifies, force-pushes (on Forgejo through `mergeable.sh`, which also waits for green CI), and keeps waiting however often the base moves again; it never merges.
+The script only polls the PR state; it does not rebase, force-push, or merge when the base branch moves (final fast-forward rebasing happens serially at merge time via `triage-prs` or an explicit rebase).
 
 - Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
 - Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
 - Exit 1, closed without merging: tell the user and stop.
-- Exit 4, still open but the rebase onto the moved base failed (conflict, verification, rejected push, or red CI): fix the cause the output names, push, then start the wait again. Never merge the PR.
-- Exit 5, still open but the rebase is blocked on the user (signing failed because rbw is locked, or CI did not run): hand off the fix (herdr-tab-handoff skill for `rbw unlock`; the script runs [signing-ready.sh](../forgejo-create-pr/scripts/signing-ready.sh) before it rebases, so a locked signer stops it before a half-done rebase), then start the wait again.
-- Exit 2: relay its error and stop. If gh failed because rbw is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
+- Exit 2: relay its error and stop. If `gh` failed because `rbw` is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
 ## 2. Collect findings
 

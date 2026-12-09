@@ -9,20 +9,18 @@ skills="$tmp/skills"
 mkdir -p "$skills/retro/scripts" "$skills/forgejo-create-pr/scripts"
 cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/retro/scripts/"
 cp "$here/../../forgejo-create-pr/scripts/git-fetch-retry.sh" "$skills/forgejo-create-pr/scripts/"
-cat >"$skills/forgejo-create-pr/scripts/signing-ready.sh" <<'EOF'
+cat >"$skills/forgejo-create-pr/scripts/rebase-push.sh" <<'EOF'
 #!/usr/bin/env bash
-exit "$(cat "$STUB_DIR/signing-rc")"
+printf '%s\n' "$*" >>"$STUB_DIR/rebase-push-calls"
+exit 99
 EOF
-chmod +x "$skills/forgejo-create-pr/scripts/signing-ready.sh"
-cp "$here/../../forgejo-create-pr/scripts/rebase-push.sh" "$skills/forgejo-create-pr/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/mergeable.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/mergeable-calls"
-exit "$(cat "$STUB_DIR/mergeable-rc")"
+exit 99
 EOF
-chmod +x "$skills/forgejo-create-pr/scripts/mergeable.sh"
+chmod +x "$skills/forgejo-create-pr/scripts/rebase-push.sh" "$skills/forgejo-create-pr/scripts/mergeable.sh"
 failures=0
-echo 0 >"$tmp/signing-rc"
 
 check() {
   local name="$1"
@@ -49,16 +47,28 @@ done
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
-jq -nr --arg s "$state" --arg h "$(git --git-dir="$STUB_DIR/origin.git" rev-parse feature)" \
-  '{state: ($s | ascii_upcase), baseRefName: "main", headRefOid: $h}' | jq -r "$q"
+if [ "$state" = "error" ]; then
+  exit 1
+fi
+jq -nr --arg s "$state" \
+  '{state: ($s | ascii_upcase), baseRefName: "main"}' | jq -r "$q"
 EOF
 cat >"$tmp/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
-jq -n --arg s "$state" --arg h "$(git --git-dir="$STUB_DIR/origin.git" rev-parse feature)" \
-  '{state: $s, merged: false, base: {ref: "main"}, head: {sha: $h}}'
+if [ "$state" = "error" ]; then
+  exit 22
+fi
+merged=false
+api_state=$state
+if [ "$state" = "merged" ]; then
+  merged=true
+  api_state=closed
+fi
+jq -n --arg s "$api_state" --argjson m "$merged" \
+  '{state: $s, merged: $m, base: {ref: "main"}}'
 EOF
 chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 
@@ -78,7 +88,7 @@ setup() {
   git -C "$tmp/feature" commit -q -m feature
   git -C "$tmp/feature" push -q -u origin feature
   echo 0 >"$tmp/polls"
-  rm -f "$tmp/mergeable-calls"
+  rm -f "$tmp/mergeable-calls" "$tmp/rebase-push-calls"
 }
 
 advance_base() {
@@ -91,14 +101,13 @@ advance_base() {
 conflicting_base() { advance_base f; }
 
 run_wait() {
-  (cd "$tmp/feature" && "$skills/retro/scripts/wait-for-merge.sh" 7 "${1-true}" --interval 0) >"$tmp/out" 2>&1
+  (cd "$tmp/feature" && "$skills/retro/scripts/wait-for-merge.sh" 7 --interval 0 "$@") >"$tmp/out" 2>&1
   echo $? >"$tmp/rc"
 }
 rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
 polls_are() { [ "$(cat "$tmp/polls")" = "$1" ]; }
-out_has() { grep -q "$1" "$tmp/out"; }
 base_in_head() { git --git-dir="$tmp/origin.git" merge-base --is-ancestor main feature; }
-mergeable_called_with() { [ "$(cat "$tmp/mergeable-calls" 2>/dev/null)" = "$1" ]; }
+no_rebase_scripts_called() { [ ! -s "$tmp/mergeable-calls" ] && [ ! -s "$tmp/rebase-push-calls" ]; }
 
 for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   setup "$url"
@@ -108,85 +117,40 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url on top of base: polled three times" polls_are 3
 
   setup "$url"
-  printf 'open\n' >"$tmp/states"
-  run_wait ''
-  check "$url without a verify command: usage error (exit 2)" rc_is 2
-  check "$url without a verify command: never polls" polls_are 0
-done
+  printf 'open\nmerged\n' >"$tmp/states"
+  run_wait
+  check "$url merged: exits 0" rc_is 0
+  check "$url merged: polled twice" polls_are 2
 
-url=https://github.com/o/r
-setup "$url"
-advance_base
-printf 'open\nopen\nclosed\n' >"$tmp/states"
-run_wait
-check "github behind base: rebases, keeps waiting until closed (exit 1)" rc_is 1
-check "github behind base: pushed head contains the new base" base_in_head
-check "github behind base: polled three times" polls_are 3
-
-setup "$url"
-conflicting_base
-printf 'open\n' >"$tmp/states"
-run_wait
-check "github behind base with a conflict: exits 4" rc_is 4
-check "github behind base with a conflict: names the file" out_has "conflict in f"
-
-setup "$url"
-advance_base
-printf 'open\n' >"$tmp/states"
-run_wait false
-check "github behind base, verify fails: exits 4" rc_is 4
-check "github behind base, verify fails: head not pushed" eval '! base_in_head'
-
-real_git=$(command -v git)
-mkdir -p "$tmp/stub"
-cat >"$tmp/stub/git" <<'STUB'
-#!/usr/bin/env bash
-if [ "$1" = fetch ] && [ ! -e "$STUB_DIR/fetch-failed" ]; then
-  : >"$STUB_DIR/fetch-failed"
-  echo "error: cannot lock ref 'refs/remotes/origin/main'" >&2
-  exit 1
-fi
-exec "$REAL_GIT" "$@"
-STUB
-chmod +x "$tmp/stub/git"
-
-setup "$url"
-rm -f "$tmp/fetch-failed"
-printf 'open\nopen\nclosed\n' >"$tmp/states"
-PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" run_wait
-check "github fetch loses a ref-lock race once: keeps waiting until closed (exit 1)" rc_is 1
-check "github fetch loses a ref-lock race once: polled three times" polls_are 3
-
-url=https://forgejo.example.invalid/o/r
-for rc_expect in "0 1" "1 4" "3 5" "2 2" "4 1"; do
-  read -r rc expect <<<"$rc_expect"
   setup "$url"
   advance_base
-  echo "$rc" >"$tmp/mergeable-rc"
+  head_before=$(git --git-dir="$tmp/origin.git" rev-parse feature)
+  printf 'open\nopen\nclosed\n' >"$tmp/states"
+  run_wait
+  head_after=$(git --git-dir="$tmp/origin.git" rev-parse feature)
+  check "$url behind base: keeps waiting until closed (exit 1)" rc_is 1
+  check "$url behind base: polled three times" polls_are 3
+  check "$url behind base: does not rebase or force-push" eval '[ "$head_before" = "$head_after" ] && ! base_in_head'
+  check "$url behind base: never calls mergeable.sh or rebase-push.sh" no_rebase_scripts_called
+
+  setup "$url"
+  conflicting_base
   printf 'open\nclosed\n' >"$tmp/states"
+  run_wait
+  check "$url behind conflicting base: keeps waiting until closed (exit 1)" rc_is 1
+  check "$url behind conflicting base: never calls mergeable.sh or rebase-push.sh" no_rebase_scripts_called
+
+  setup "$url"
+  printf 'error\n' >"$tmp/states"
+  run_wait
+  check "$url failed status query: exits 2" rc_is 2
+
+  setup "$url"
+  printf 'open\n' >"$tmp/states"
   run_wait 'make check'
-  check "forgejo behind base, mergeable.sh exits $rc: wait exits $expect" rc_is "$expect"
-  check "forgejo behind base, mergeable.sh exits $rc: called with remote, PR, verify" mergeable_called_with "origin 7 make check"
+  check "$url unexpected extra argument: usage error (exit 2)" rc_is 2
+  check "$url unexpected extra argument: never polls" polls_are 0
 done
-
-setup "$url"
-advance_base
-echo 0 >"$tmp/mergeable-rc"
-: >"$tmp/mergeable-calls"
-echo 3 >"$tmp/signing-rc"
-printf 'open\nclosed\n' >"$tmp/states"
-run_wait 'make check'
-check "forgejo behind base, signing blocked: wait exits 5" rc_is 5
-check "forgejo behind base, signing blocked: mergeable.sh not run" eval '! [ -s "$tmp/mergeable-calls" ]'
-
-setup "$url"
-advance_base
-echo 0 >"$tmp/signing-rc"
-echo 4 >"$tmp/mergeable-rc"
-printf 'open\nopen\nopen\nclosed\n' >"$tmp/states"
-run_wait 'make check'
-check "forgejo base moved again on every rebase: keeps waiting until closed (exit 1)" rc_is 1
-check "forgejo base moved again on every rebase: rebased on each poll" eval '[ "$(wc -l <"$tmp/mergeable-calls")" -eq 3 ]'
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"
