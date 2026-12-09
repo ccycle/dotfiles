@@ -28,6 +28,7 @@ Profiles are discovered from the flake's `darwinConfigurations`. If no profile i
 6.  **herdr Config:** Runs `herdr config check` (herdr taken from the flake input, so it works on the CI runner) against a temp copy of [modules/herdr/config.toml](../../../modules/herdr/config.toml); the live config symlinks into the main checkout, so without this a worktree typo is only found after merge.
 7.  **Unreferenced Scripts:** Fails on a script under a skill's `scripts/` that nothing calls, naming the script; delete it or add the caller. See [check-unreferenced-scripts.sh](scripts/check-unreferenced-scripts.sh).
 8.  **Script Tests:** Runs all tracked `*.test.sh` tests in parallel (excluding [bws-agent.test.sh](../../../modules/agents/skills/bws/scripts/bws-agent.test.sh)) whenever local changes match the [script-tests.yaml](../../../.forgejo/workflows/script-tests.yaml) gate. Pass `--script-tests` to force-run or `--skip-script-tests` to skip; skipped automatically in CI because the workflow runs them in a dedicated job.
+9.  **Untracked Files:** Fails on any untracked, non-ignored file, naming each one; a flake build reads only git-tracked files, so such a file was not part of what the build checked. Fix with `git add -N <file>` (intent-to-add) or ignore the file. See [check-untracked-files.sh](scripts/check-untracked-files.sh).
 
 ## Affected Test Suites
 

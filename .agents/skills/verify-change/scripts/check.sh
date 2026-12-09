@@ -31,6 +31,12 @@ function check_md_links() {
   echo ""
 }
 
+function check_untracked_files() {
+  echo "=== 👻 Checking for untracked files the flake build would skip ==="
+  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-untracked-files.sh")
+  echo ""
+}
+
 function check_unreferenced_scripts() {
   echo "=== 🧹 Checking skill scripts for callers ==="
   (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh")
@@ -331,6 +337,8 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+
+check_untracked_files
 
 # 1. Syntax check
 check_syntax
