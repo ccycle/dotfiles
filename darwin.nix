@@ -26,7 +26,6 @@
 
     home-manager.useGlobalPkgs = true;
     home-manager.useUserPackages = true;
-    home-manager.backupFileExtension = "backup";
     home-manager.extraSpecialArgs = inputs.self.extraSpecialArgs.${pkgs.stdenv.hostPlatform.system} // {
       dotfilesDir = config.custom.dotfiles.dir;
       inherit username homeDirectory;

@@ -2,7 +2,7 @@
 
 ## settings.json is merged, not symlinked
 
-`agy` rewrites `~/.gemini/antigravity-cli/settings.json` through a temp file and rename on every startup (measured 2026-12-08 in a throwaway `HOME`: a symlinked file became a regular 0600 file with the same content, reformatted, and the link target was never written). Any symlink, store-backed or out-of-store, is therefore gone after the first `agy` run, and the next home-manager switch aborts in `checkLinkTargets` on the regular file it would have to back up.
+`agy` rewrites `~/.gemini/antigravity-cli/settings.json` through a temp file and rename on every startup (measured 2026-12-08 in a throwaway `HOME`: a symlinked file became a regular 0600 file with the same content, reformatted, and the link target was never written). Any symlink, store-backed or out-of-store, is therefore gone after the first `agy` run, and the next home-manager switch would rename the regular file away (see [home-manager-backup](../home-manager-backup/design.md)) and relink the baseline, discarding every key only `agy` wrote.
 
 The tracked [settings.json](settings.json) is a baseline merged into the live file at activation by [merge-settings.sh](merge-settings.sh): declared keys win, keys only `agy` wrote survive, and `trustedWorkspaces` is the union of both.
 

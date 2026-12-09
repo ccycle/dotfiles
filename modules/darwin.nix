@@ -12,6 +12,7 @@
     ./dnsmasq/darwin.nix
     ./docker/darwin.nix
     ./forgejo/darwin.nix
+    ./home-manager-backup/darwin.nix
     ./ghostty/darwin.nix
     ./git/darwin.nix
     ./gitlab/darwin.nix
