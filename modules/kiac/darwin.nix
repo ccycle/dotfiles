@@ -15,7 +15,7 @@ let
   dnsFlags = lib.concatMapStringsSep " " (ip: "--dns ${lib.escapeShellArg ip}") cfg.dnsServers;
   node = "kiac-homelab-control-plane";
   pinnedVersionFile = import ./apple-container/drv.nix { inherit pkgs inputs; };
-  installCommand = "modules/kiac/apple-container/scripts/install.sh ${inputs.apple-container-pkg}";
+  installCommand = "modules/kiac/apple-container/scripts/install.sh ${inputs.apple-container-pkg} ${pinnedVersionFile}";
   cliVersion = "container --version | awk '/CLI version/{print $4}'";
   textfileDir = "/var/lib/node-exporter-textfile";
   logs = [
