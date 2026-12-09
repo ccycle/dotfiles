@@ -1,0 +1,75 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1h
+
+tests:
+  - name: a failed backup alerts until the next run succeeds
+    interval: 1h
+    input_series:
+      - series: 'restic_task_exit_code{job="node-exporter",instance="host-gateway:9100",task="backup"}'
+        values: "0 0 1 1 0"
+      - series: 'restic_task_last_success_timestamp_seconds{job="node-exporter",instance="host-gateway:9100",task="backup"}'
+        values: "0 0 0 0 14400"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ResticTaskFailed
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: ResticTaskFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-exporter
+              instance: host-gateway:9100
+              task: backup
+            exp_annotations:
+              summary: "restic backup exited with code 1 (see /var/log/restic-backup.log)"
+      - eval_time: 4h
+        alertname: ResticTaskFailed
+        exp_alerts: []
+
+  - name: backup that stops running goes stale after 36h
+    interval: 1h
+    input_series:
+      - series: 'restic_task_last_success_timestamp_seconds{job="node-exporter",instance="host-gateway:9100",task="backup"}'
+        values: "0x48"
+    alert_rule_test:
+      - eval_time: 36h
+        alertname: ResticBackupStale
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: ResticBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-exporter
+              instance: host-gateway:9100
+              task: backup
+            exp_annotations:
+              summary: "No successful restic backup for over 36h; the daily job runs at 04:30"
+
+  - name: weekly prune is stale only after 9 days and does not trip the 2-day textfile alert
+    interval: 12h
+    input_series:
+      - series: 'restic_task_last_success_timestamp_seconds{job="node-exporter",instance="host-gateway:9100",task="prune"}'
+        values: "0x20"
+      - series: 'node_textfile_mtime_seconds{job="node-exporter",instance="host-gateway:9100",file="/var/lib/node-exporter-textfile/restic_prune.prom"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 168h
+        alertname: TextfileMetricStale
+        exp_alerts: []
+      - eval_time: 192h
+        alertname: ResticPruneStale
+        exp_alerts: []
+      - eval_time: 228h
+        alertname: ResticPruneStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              instance: host-gateway:9100
+              task: prune
+            exp_annotations:
+              summary: "No successful restic prune and check for over 9 days; the weekly job runs Sunday 06:00"

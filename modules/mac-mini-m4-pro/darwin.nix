@@ -19,6 +19,7 @@
     monitoring = "/Volumes/WD_BLACK_SN850X_TB5";
     navidrome = "/Volumes/WD_BLACK_SN850X_TB5";
     opencloud = "/Volumes/WD_BLACK_SN850X_TB5";
+    restic-backup = "/Volumes/WD_BLACK_SN850X_TB5";
   };
   services.comin.enable = true;
   custom.attic.useHomeCache = true;
@@ -116,6 +117,11 @@
   };
 
   services.scheduledJobs.web.enable = true;
+
+  services.resticBackup.sender = {
+    enable = true;
+    receiverHost = "mac-mini-m4";
+  };
 
   # Enable macOS Remote Login (SSH on port 22)
   system.activationScripts.postActivation.text = ''

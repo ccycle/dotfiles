@@ -1,0 +1,125 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+with lib;
+
+let
+  warnIfVolumeMissing = import ../../../utils/warnIfVolumeMissing.nix;
+  vol = warnIfVolumeMissing lib "restic-backup" (config.custom.storage.volumes.restic-backup or "");
+  root = config.services.resticBackup;
+  cfg = root.sender;
+  hostName = config.networking.hostName;
+  docker = "${pkgs.docker}/bin/docker";
+  stage = "${vol}/restic-backup/staging";
+  caFile = ../../monitoring/ca + "/${cfg.receiverHost}-root.pem";
+
+  forgejo = config.services.forgejo;
+  opencloud = config.services.opencloud;
+  immich = config.services.immich;
+  pocketId = config.services.pocket-id;
+
+  dumpSteps = concatStringsSep "\n" (
+    optional forgejo.enable ''
+      recent_dumps=$(find "${forgejo.dataDir}/dumps" -name 'forgejo-dump-*.zip' -mtime -2)
+      [ -n "$recent_dumps" ] || fail "no Forgejo dump newer than 2 days in ${forgejo.dataDir}/dumps"
+    ''
+    ++ optional pocketId.enable ''
+      ${docker} exec -i "$(compose_container pocket-id pocket-id)" /app/pocket-id export --path - > "$stage/pocket-id-export.zip"
+      ${pkgs.unzip}/bin/unzip -tq "$stage/pocket-id-export.zip" >/dev/null
+    ''
+    ++ optional immich.enable ''
+      ${docker} exec "$(compose_container immich database)" pg_dumpall --username immich --clean --if-exists \
+        | ${pkgs.gzip}/bin/gzip > "$stage/immich-pg_dumpall.sql.gz"
+      ${pkgs.gzip}/bin/gzip -t "$stage/immich-pg_dumpall.sql.gz"
+    ''
+  );
+
+  sources =
+    optional forgejo.enable "${forgejo.dataDir}/dumps"
+    ++ optional pocketId.enable "${pocketId.keyDir}/encryption_key"
+    ++ optionals immich.enable [
+      immich.uploadDir
+      immich.photoDir
+    ]
+    ++ optionals opencloud.enable [
+      opencloud.userFilesDir
+      opencloud.dataDir
+      opencloud.configDir
+    ];
+in
+{
+  config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = vol != "";
+        message = "custom.storage.volumes.restic-backup must be set in the host module (modules/<host>/darwin.nix)";
+      }
+      {
+        assertion = config.services.monitoring.enable;
+        message = "services.resticBackup.sender requires services.monitoring.enable = true: the backup job writes node_exporter textfile metrics.";
+      }
+      {
+        assertion = !forgejo.enable || forgejo.backupEnable;
+        message = "services.resticBackup.sender backs up Forgejo through dataDir/dumps; set services.forgejo.backupEnable = true.";
+      }
+      {
+        assertion = sources != [ ];
+        message = "services.resticBackup.sender has nothing to back up: none of forgejo, pocket-id, immich, opencloud is enabled.";
+      }
+    ];
+
+    environment.etc."newsyslog.d/restic-backup.conf".text = ''
+      # logfilename              [owner:group]  mode  count  size  when  flags
+      /var/log/restic-backup.log                644   7      10240 *     GZ
+    '';
+
+    launchd.daemons.restic-backup = {
+      serviceConfig = {
+        StartCalendarInterval = [
+          {
+            Hour = 4;
+            Minute = 30;
+          }
+        ];
+        StandardOutPath = "/var/log/restic-backup.log";
+        StandardErrorPath = "/var/log/restic-backup.log";
+      };
+      script = ''
+        set -euo pipefail
+        ${root.taskMetricsScript}
+        start=$(date +%s)
+        trap 'rc=$?; record_task_metrics backup ${root.textfileDir} "$start" "$rc"' EXIT
+
+        fail() {
+          echo "restic-backup: $1" >&2
+          exit 1
+        }
+        compose_container() {
+          ids=$(${docker} ps -q --filter "label=com.docker.compose.project=$1" --filter "label=com.docker.compose.service=$2")
+          set -- $ids
+          [ "$#" -eq 1 ] || fail "expected exactly one running compose container, found: '$ids'"
+          echo "$1"
+        }
+
+        stage="${stage}"
+        rm -rf "$stage"
+        mkdir -p "$stage"
+        ${dumpSteps}
+
+        export RESTIC_REPOSITORY="rest:https://${hostName}:$(cat ${config.sops.secrets.restic_rest_password.path})@backup.${cfg.receiverHost}.internal/${hostName}/"
+        export RESTIC_PASSWORD_FILE=${config.sops.secrets.restic_repository_password.path}
+        export RESTIC_CACERT=${caFile}
+        restic=${pkgs.restic}/bin/restic
+
+        $restic cat config >/dev/null 2>&1 || $restic init
+        $restic backup --host ${hostName} --tag restic-backup "$stage" ${
+          concatMapStringsSep " " (p: ''"${p}"'') sources
+        }
+      '';
+    };
+  };
+}

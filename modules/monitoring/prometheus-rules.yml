@@ -51,7 +51,7 @@ groups:
           summary: "node_exporter cannot parse a .prom file in its textfile dir; see /var/log/node-exporter.log"
 
       - alert: TextfileMetricStale
-        expr: time() - node_textfile_mtime_seconds{file!~".*/(kiac_resume|self_healing_heartbeat)\\.prom"} > 172800
+        expr: time() - node_textfile_mtime_seconds{file!~".*/(kiac_resume|self_healing_heartbeat|restic_prune)\\.prom"} > 172800
         labels:
           severity: warning
         annotations:
@@ -207,6 +207,29 @@ groups:
           severity: warning
         annotations:
           summary: "kiac-health has not written a probe in over 5 minutes"
+
+  - name: restic-backup
+    rules:
+      - alert: ResticTaskFailed
+        expr: restic_task_exit_code != 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "restic {{ $labels.task }} exited with code {{ $value }} (see /var/log/restic-{{ $labels.task }}.log)"
+
+      - alert: ResticBackupStale
+        expr: time() - restic_task_last_success_timestamp_seconds{task="backup"} > 36 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful restic backup for over 36h; the daily job runs at 04:30"
+
+      - alert: ResticPruneStale
+        expr: time() - restic_task_last_success_timestamp_seconds{task="prune"} > 9 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful restic prune and check for over 9 days; the weekly job runs Sunday 06:00"
 
   - name: comin
     rules:

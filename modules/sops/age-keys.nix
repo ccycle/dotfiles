@@ -54,11 +54,11 @@
     }
     {
       # Per-host secret files for services running on both servers.
-      path_regex = "modules/(immich|monitoring|opencloud|pocket-id)/secrets-mac-mini-m4.yaml$";
+      path_regex = "modules/(immich|monitoring|opencloud|pocket-id|restic-backup)/secrets-mac-mini-m4.yaml$";
       hosts = [ "mac-mini-m4" ];
     }
     {
-      path_regex = "modules/(immich|monitoring|opencloud|pocket-id|static-reports|opencode-web|pi-web|navidrome|herdr|scheduled-jobs)/secrets-mac-mini-m4-pro.yaml$";
+      path_regex = "modules/(immich|monitoring|opencloud|pocket-id|restic-backup|static-reports|opencode-web|pi-web|navidrome|herdr|scheduled-jobs)/secrets-mac-mini-m4-pro.yaml$";
       hosts = [ "mac-mini-m4-pro" ];
     }
     {
