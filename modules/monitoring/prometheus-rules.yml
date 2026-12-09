@@ -193,6 +193,14 @@ groups:
         annotations:
           summary: "kiac homelab is unhealthy ({{ $labels.__name__ }}); check the kiac_* gauges"
 
+      - alert: AppleContainerVersionDrift
+        expr: kiac_apple_container_version_match == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "apple/container CLI '{{ $labels.client }}' / apiserver '{{ $labels.server }}' differs from the flake pin '{{ $labels.pinned }}'; run modules/kiac/apple-container/scripts/install.sh"
+
       - alert: KiacHealthProbeStale
         expr: time() - kiac_health_probe_timestamp_seconds > 300
         labels:

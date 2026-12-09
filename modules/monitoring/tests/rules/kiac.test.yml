@@ -1,0 +1,29 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: installed apple/container older than the pin like mac-mini-m4's 0.3.0
+    interval: 1m
+    input_series:
+      - series: 'kiac_apple_container_version_match{job="node-exporter",instance="host-gateway:9100",pinned="1.4.1",client="0.3.0",server="0.3.0"}'
+        values: "0x10"
+      - series: 'kiac_apple_container_version_match{job="node-exporter",instance="other:9100",pinned="1.4.1",client="1.4.1",server="1.4.1"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AppleContainerVersionDrift
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AppleContainerVersionDrift
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-exporter
+              instance: host-gateway:9100
+              pinned: "1.4.1"
+              client: "0.3.0"
+              server: "0.3.0"
+            exp_annotations:
+              summary: "apple/container CLI '0.3.0' / apiserver '0.3.0' differs from the flake pin '1.4.1'; run modules/kiac/apple-container/scripts/install.sh"

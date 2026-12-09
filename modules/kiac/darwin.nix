@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   username,
@@ -13,6 +14,9 @@ let
   userBin = "/etc/profiles/per-user/${username}/bin";
   dnsFlags = lib.concatMapStringsSep " " (ip: "--dns ${lib.escapeShellArg ip}") cfg.dnsServers;
   node = "kiac-homelab-control-plane";
+  pinnedVersionFile = import ./apple-container/drv.nix { inherit pkgs inputs; };
+  installCommand = "modules/kiac/apple-container/scripts/install.sh ${inputs.apple-container-pkg}";
+  cliVersion = "container --version | awk '/CLI version/{print $4}'";
   textfileDir = "/var/lib/node-exporter-textfile";
   logs = [
     "/var/log/kiac-resume.log"
@@ -80,6 +84,12 @@ in
         trap record EXIT
         # The runtime is down after a reboot; without the flag `system start`
         # prompts for a kernel install, which no one can answer under launchd.
+        installed=$(${cliVersion})
+        pinned=$(cat ${pinnedVersionFile})
+        if [ "$installed" != "$pinned" ]; then
+          echo "kiac-resume: installed apple/container '$installed' differs from the flake pin '$pinned'; run: ${installCommand}" >&2
+          exit 1
+        fi
         container system start --disable-kernel-install
         # Fail hard here: treating an unreachable runtime as "no cluster"
         # would create a second cluster over the real one.
@@ -107,8 +117,12 @@ in
         t="${pkgs.coreutils}/bin/timeout 20"
         kc="kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml"
         runtime=0 ready=0 dns=0 total=0 bad=0
+        pinned=$(cat ${pinnedVersionFile})
+        client=$(${cliVersion})
+        server=""
         if $t container system status 2>/dev/null | grep -q '^status *running'; then
           runtime=1
+          server=$($t container system status 2>/dev/null | awk '$1=="server.version"{print $2}')
           r=$($t container exec ${node} $kc get node ${node} \
             -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
           [ "$r" = True ] && ready=1
@@ -118,6 +132,8 @@ in
           bad=$(printf '%s\n' "$phases" | grep . | grep -cvxE 'Running|Succeeded')
           $t container exec ${node} nslookup registry-1.docker.io >/dev/null 2>&1 && dns=1
         fi
+        version_match=0
+        [ "$client" = "$pinned" ] && { [ "$runtime" = 0 ] || [ "$server" = "$pinned" ]; } && version_match=1
         out="${textfileDir}/kiac_health.prom"
         cat > "$out.tmp" <<EOF
         # HELP kiac_health_probe_timestamp_seconds Time of the last kiac-health probe.
@@ -138,6 +154,9 @@ in
         # HELP kiac_kube_system_pods_not_running kube-system pods not Running or Succeeded.
         # TYPE kiac_kube_system_pods_not_running gauge
         kiac_kube_system_pods_not_running $bad
+        # HELP kiac_apple_container_version_match Whether the installed apple/container CLI and running apiserver equal the flake-pinned version.
+        # TYPE kiac_apple_container_version_match gauge
+        kiac_apple_container_version_match{pinned="$pinned",client="$client",server="$server"} $version_match
         EOF
         mv "$out.tmp" "$out"
       '';
