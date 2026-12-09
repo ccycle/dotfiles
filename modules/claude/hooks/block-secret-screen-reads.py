@@ -7,10 +7,11 @@ import sys
 from shell_text import without_data_heredocs
 
 SOPS_COMMANDS = {"sops", "sops-with-rbw"}
-SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT = {
-    "set", "unset", "updatekeys", "filestatus", "encrypt", "-e", "--encrypt",
-    "rotate", "-r", "--rotate", "--version", "-v", "--help", "-h", "help",
-}
+SOPS_SAFE_SUBCOMMANDS = {"set", "unset", "updatekeys", "filestatus", "encrypt", "rotate"}
+SOPS_SAFE_FLAGS = {"-e", "--encrypt", "-r", "--rotate"}
+SOPS_INFO_FLAGS = {"--version", "-v", "--help", "-h"}
+SOPS_PLAINTEXT_SUBCOMMANDS = {"decrypt", "edit", "exec-env", "exec-file"}
+SECRET_PATH_SUBSTRINGS = ("/run/secrets/", "/etc/nix/nix-access-tokens.conf")
 COMMAND_PREFIXES = {"env", "exec", "command", "sudo", "nice", "nohup", "time"}
 SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", ";;", "|&"}
 ROTATE = ".agents/skills/credentials-manager/scripts/secret-rotate.sh"
@@ -67,11 +68,37 @@ def command_word(segment):
     return None
 
 
+def has_decrypt_arg(args):
+    for arg in args:
+        if arg in SOPS_PLAINTEXT_SUBCOMMANDS or arg == "--decrypt" or arg.startswith("--decrypt="):
+            return True
+        if arg.startswith("-") and not arg.startswith("--") and "d" in arg[1:]:
+            return True
+    return False
+
+
 def shows_plaintext(segment):
     i = command_word(segment)
     if i is None or os.path.basename(segment[i]) not in SOPS_COMMANDS:
         return False
-    return not SOPS_ARGS_THAT_NEVER_SHOW_PLAINTEXT.intersection(segment[i + 1:])
+    args = segment[i + 1:]
+    if not args or has_decrypt_arg(args):
+        return True
+    if args[0] == "help" or (len(args) == 1 and args[0] in SOPS_INFO_FLAGS):
+        return False
+    if args[0] in SOPS_SAFE_SUBCOMMANDS:
+        return False
+    if any(arg in SOPS_SAFE_FLAGS for arg in args):
+        return False
+    return True
+
+
+def references_secret_path(segment):
+    for token in segment:
+        for path in SECRET_PATH_SUBSTRINGS:
+            if path in token:
+                return path
+    return None
 
 
 def calls_bare_bws_secret(segment):
@@ -107,6 +134,13 @@ def main():
                 f"Use `{BWS_AGENT}`: `project list` shows project IDs, `keys <project-id>` lists key names, "
                 "`run <project-id> -- '<command>'` runs a command with the secrets as $KEY. "
                 f"To copy one secret into a sops file, run `{ROTATE} --key <name> --from-bws <project-id> <bws-key> <file>`."
+            )
+
+        secret_path = references_secret_path(segment)
+        if secret_path:
+            block(
+                f"Blocked: `{shlex.join(segment)}` references secret path `{secret_path}`. "
+                "Do not read rendered sops secrets or Nix access tokens into command output."
             )
 
 

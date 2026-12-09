@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json
+import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -11,7 +13,32 @@ DISCARDS_WORKTREE = re.compile(
 )
 
 
+def target_dir_for_match(match_text, cwd):
+    try:
+        tokens = shlex.split(match_text)
+    except ValueError:
+        tokens = match_text.split()
+    target = cwd
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("reset", "checkout", "restore"):
+            break
+        if tok == "-C" and i + 1 < len(tokens):
+            target = os.path.join(target, tokens[i + 1])
+            i += 2
+            continue
+        if tok.startswith("-C") and len(tok) > 2:
+            target = os.path.join(target, tok[2:])
+            i += 1
+            continue
+        i += 1
+    return target
+
+
 def has_uncommitted_changes(cwd):
+    if not os.path.isdir(cwd):
+        return False
     status = subprocess.run(
         ["git", "status", "--porcelain"], cwd=cwd, capture_output=True, text=True
     )
@@ -23,7 +50,9 @@ def main():
     if payload["tool_name"] != "Bash":
         return
     command = payload["tool_input"]["command"]
-    if not DISCARDS_WORKTREE.search(command) or not has_uncommitted_changes(payload["cwd"]):
+    cwd = payload["cwd"]
+    matches = list(DISCARDS_WORKTREE.finditer(command))
+    if not any(has_uncommitted_changes(target_dir_for_match(m.group(0), cwd)) for m in matches):
         return
     json.dump(
         {

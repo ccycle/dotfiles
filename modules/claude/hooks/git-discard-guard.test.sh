@@ -40,6 +40,13 @@ for cmd in "git reset --soft HEAD~1" "git reset HEAD file" "git checkout main" "
   expect none dirty "$cmd"
 done
 expect none norepo "git reset --hard"
+expect deny clean "git -C $work/dirty reset --hard"
+expect deny clean "git -C ../dirty reset --hard"
+expect deny clean "git -C$work/dirty reset --hard"
+expect deny norepo "git -C $work/dirty checkout ."
+expect deny clean "git -C $work/dirty restore ."
+expect none dirty "git -C $work/clean reset --hard"
+expect none clean "git -C $work/does-not-exist reset --hard"
 
 [ "$failures" -eq 0 ] || {
   echo "$failures failure(s)"

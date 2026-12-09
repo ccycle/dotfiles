@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PAYLOAD=$(cat)
+exec python3 -c '
+import fnmatch
+import json
+import os
+import sys
 
-TOOL_NAME=$(echo "$PAYLOAD" | python3 -c "import json,sys; print(json.loads(sys.stdin.read()).get('tool_name',''))")
-FILE_PATH=$(echo "$PAYLOAD" | python3 -c "import json,sys; print(json.loads(sys.stdin.read()).get('tool_input',{}).get('file_path',''))")
+PROTECTED_PATTERNS = ("flake.lock", "secrets*.yaml", "secrets*.yml", "secrets*.json")
 
-if [ "$TOOL_NAME" != "Edit" ] && [ "$TOOL_NAME" != "Write" ]; then
-  exit 0
-fi
+payload = json.load(sys.stdin)
+if payload.get("tool_name") not in ("Edit", "Write"):
+    sys.exit(0)
 
-BASENAME=$(basename "$FILE_PATH")
+file_path = payload.get("tool_input", {}).get("file_path", "")
+basename = os.path.basename(file_path)
 
-PROTECTED_FILES="flake.lock secrets.yaml secrets.json"
-
-for f in $PROTECTED_FILES; do
-  if [ "$BASENAME" = "$f" ]; then
-    echo '{"decision": "block", "reason": "'"$BASENAME"' is a manually-managed file. Do not edit it directly. Use the appropriate tool (nix flake update, sops, etc.) instead."}' >&2
-    exit 2
-  fi
-done
+if any(fnmatch.fnmatchcase(basename, pat) for pat in PROTECTED_PATTERNS):
+    json.dump(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    f"{basename} is a manually-managed file. Do not edit it directly. "
+                    "Use the appropriate tool (nix flake update, sops, etc.) instead."
+                ),
+            }
+        },
+        sys.stdout,
+    )
+'
