@@ -13,7 +13,8 @@ the new head, up to max_rebases times. Never merges.
 Exit status:
   0  mergeable (fast-forward)
   1  not mergeable: merged/closed, CI failed, conflict, or verification failed
-  2  inconclusive: bad arguments, PR or API unreadable, wrong branch
+  2  inconclusive: bad arguments, PR or API unreadable, wrong branch,
+     remote unreachable when pushing the rebased branch
   3  blocked on the user: signing failed (rbw locked?), CI not running
   4  base moved again: still behind the base after max_rebases rebases that
      each passed verification; rerun to keep rebasing
@@ -64,6 +65,7 @@ for ((rebases = 0; ; rebases++)); do
   case $? in
   0) pushed="$out" ;;
   3) verdict 3 "blocked: $out" ;;
+  5) verdict 2 "inconclusive: $out" ;;
   *) verdict 1 "not mergeable: $out" ;;
   esac
 done

@@ -13,9 +13,10 @@ Prints the new head on success, otherwise one line saying why.
 
 Exit status:
   0  pushed (or already on top of the base)
-  1  not pushed: conflict, verification failed, or the branch is not pushable
+  1  not pushed: conflict, verification failed, or the push was rejected
   2  bad arguments
   3  rebase stopped without a conflict, e.g. commit signing failed
+  5  not pushed: the remote was unreachable on every push attempt
 EOF
   exit 2
 }
@@ -28,6 +29,10 @@ fail() {
 blocked() {
   echo "$*"
   exit 3
+}
+unreachable() {
+  echo "$*"
+  exit 5
 }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -67,5 +72,13 @@ if ! GIT_EDITOR=true g rebase "$remote/$base" >"$tmp/log" 2>&1; then
 fi
 
 (cd "$wt" && bash -c "$verify") >&2 || fail "verification failed after rebase; $branch is rebased locally but not pushed"
-g push -q --force-with-lease "$remote" "$branch" >&2 || fail "push of $branch was rejected"
+connection_error='Failed to connect|Could not resolve host|Could not connect|Connection (refused|timed out|reset)'
+push_attempts=3
+for ((try = 1; ; try++)); do
+  g push -q --force-with-lease "$remote" "$branch" 2>"$tmp/push" && break
+  cat "$tmp/push" >&2
+  grep -Eq "$connection_error" "$tmp/push" || fail "push of $branch was rejected"
+  [ "$try" -lt "$push_attempts" ] || unreachable "push of $branch failed: $remote was unreachable after $push_attempts attempts"
+  sleep 1
+done
 g rev-parse HEAD
