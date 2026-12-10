@@ -69,6 +69,7 @@ A wrong reversible decision costs less than a blocked agent.
 - Adjust the implementation approach as needed to meet the goal.
 - When you are unsure how to proceed (an ambiguous requirement, several approaches, a trade-off, which problem an instruction serves), choose the option you would recommend and proceed.
   When an experiment can settle the question, run it instead of guessing.
+  During debugging, run reversible hypothesis and verification experiments autonomously without asking which one to try next.
   Report each such choice afterwards: the options considered, the one chosen, why, and how to reverse it.
 - Edit files outside the initially named ones when the goal needs it, and list them in the report.
 - Take the next step that is clearly needed instead of asking whether to take it, and report it afterwards.
@@ -88,7 +89,7 @@ Uncertainty alone never belongs here: it falls under "Proceed, then explain".
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.
 - Sending anything to an external service or person, except the push and PR listed under "Proceed, then explain".
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
-- After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly.
+- After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly (a progress checkpoint, not a block on reversible experiments).
 
 ### Never
 

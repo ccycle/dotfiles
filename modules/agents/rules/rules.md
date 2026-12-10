@@ -14,6 +14,7 @@ Do not mix speculation into your claims or assertions. Every factual statement a
 - Before claiming a file contains something, read it first.
 - Before claiming a command will produce a result, run it first.
 - Before claiming a feature exists or does not exist, search for it first.
+- To check whether a branch or commit has merged, run `git fetch origin && git merge-base --is-ancestor <commit> origin/<base>` and check its exit status; never infer merge status from combined `git log` output.
 - Never present an assumption as a fact.
 - "I have not verified this" is not an acceptable final state. Verify it instead.
 
@@ -56,6 +57,7 @@ A secret printed there must be treated as leaked and rotated.
 
 - When verifying a secret, check only that it exists and is non-empty (`grep -c`, `test -n`, or mask it with `sed 's/=.*/=<hidden>/'`).
 - Never pass verbose or debug flags to commands that decrypt or authenticate (`sops -d --verbose`, `GIT_CURL_VERBOSE`, `curl -v` with credentials); they can print plaintext.
+- Under zsh `MULTIOS`, `cmd 2>&1 >/dev/null | ...` still sends stdout into the pipe; redirect both streams to files instead when suppressing secret-bearing output.
 - When a test can fail by printing a secret, hide the actual value in its failure output.
 - If a value does leak, tell the user immediately which secret it was.
 
@@ -100,6 +102,8 @@ Every instruction serves a problem the user wants solved; the work is judged aga
 - When an instruction states only a solution ("do X", "change A to B", "add option Y") and not the problem it is meant to solve, infer the most likely problem from the instruction and the code, and state it in the report.
   Do not ask the user which problem it is.
 - Check the requested solution against that problem; if a different solution fits better, implement the better one and report the difference and why.
+- Prefer the minimal, in-session mechanism first (such as a background wait in the owning session); propose a new daemon, poller, webhook receiver, or monitor agent only as an upgrade path if the user picks it over the minimal option.
+- When the user asks how to approach or plan a task, deliver the plan and decision points and wait for explicit go-ahead before running task-performing commands (read-only measurement to inform the plan is fine).
 
 ## Finish the Task
 
