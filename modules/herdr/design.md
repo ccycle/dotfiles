@@ -138,8 +138,7 @@ The prompt file in top.env only tells the agent why it is refused.
 Coverage per agent kind:
 
 - Claude Code runs the guards directly.
-- Antigravity CLI runs the same guard scripts through a payload adapter (see [antigravity-cli](../antigravity-cli/design.md#herdr-guards-run-through-an-adapter-not-a-port)).
-- pi and opencode are not guarded yet. Both can intercept tool calls (a pi `tool_call` extension can block; opencode plugins expose `tool.execute.before`), so the follow-up is a thin shim per agent that calls the same adapter pattern, not new guard logic.
+- Antigravity CLI, pi and opencode run the same guard scripts through one payload adapter (see [antigravity-cli](../antigravity-cli/design.md#herdr-guards-run-through-an-adapter-not-a-port)), each from its own tool-call hook: a `hooks.json` entry for Antigravity CLI, an extension for pi (see [pi](../pi/design.md#herdr-guards-extension)) and a plugin for opencode (see [opencode](../opencode/design.md#herdr-guards-plugin)).
 
 Trade-offs of the hook:
 

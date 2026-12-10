@@ -98,6 +98,9 @@ in
   home.file."${config.home.homeDirectory}/.config/opencode/opencode.json".text =
     builtins.toJSON opencodeConfig;
 
+  home.file."${config.home.homeDirectory}/.config/opencode/plugins/herdr-guards.js".source =
+    ./herdr-guards.js;
+
   home.file."${config.home.homeDirectory}/.config/opencode/memory/MEMORY.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/opencode/memory/MEMORY.md";
 

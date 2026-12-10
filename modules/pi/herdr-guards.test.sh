@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd -P)"
+shim="$here/herdr-guards.ts"
+node="$(nix build --inputs-from "$here" nixpkgs#nodejs --no-link --print-out-paths 2>/dev/null)/bin/node"
+[ -x "$node" ] || {
+  echo "FAIL could not build nixpkgs#nodejs to load the extension" >&2
+  exit 1
+}
+work=$(cd "$(mktemp -d /tmp/pi-herdr-guards-test.XXXXXX)" && pwd -P)
+trap 'rm -rf "$work"' EXIT
+
+mkdir -p "$work/bin" "$work/home/.claude" "$work/bare-home"
+ln -s "$here/../claude/hooks" "$work/home/.claude/hooks"
+cat >"$work/bin/herdr" <<'STUB'
+#!/bin/sh
+[ "$1 $2" = "workspace get" ] || exit 2
+case "$3" in
+wTOP) printf '{"result":{"workspace":{"workspace_id":"wTOP","label":"top"}}}' ;;
+wWORK) printf '{"result":{"workspace":{"workspace_id":"wWORK","label":"some-task"}}}' ;;
+*) exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/herdr"
+
+cat >"$work/drive.mjs" <<'DRIVER'
+const [shim, toolName, input, cwd] = process.argv.slice(2);
+const { default: register } = await import(shim);
+let handler;
+register({ on: (event, fn) => { if (event === "tool_call") handler = fn; } });
+const result = await handler({ toolName, toolCallId: "t1", input: JSON.parse(input) }, { cwd });
+console.log(result?.block === true && result.reason ? "deny" : result === undefined ? "none" : `invalid ${JSON.stringify(result)}`);
+DRIVER
+
+git init -q "$work/main"
+git -C "$work/main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C "$work/main" worktree add -q "$work/linked" -b linked
+m="$work/main"
+o="$work/linked"
+r=/Users/x/repo
+
+failures=0
+expect() {
+  local want=$1 workspace=$2 cwd=$3 tool=$4 input=$5 home=${6:-$work/home} got
+  got=$(env HOME="$home" PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" \
+    "$node" "$work/drive.mjs" "$shim" "$tool" "$input" "$cwd" 2>&1) || got="crashed: $got"
+  if [ "$got" = "$want" ]; then
+    printf 'ok   %-4s %-8s %s %s\n' "$got" "$workspace" "$tool" "$input"
+  else
+    printf 'FAIL want %s, got %s in %s: %s %s\n' "$want" "$got" "$workspace" "$tool" "$input"
+    failures=$((failures + 1))
+  fi
+}
+
+expect deny wTOP "$r" write '{"path":"/Users/x/repo/a.txt","content":"one"}'
+expect deny wTOP "$r" edit '{"path":"relative/a.txt","edits":[{"oldText":"a","newText":"b"}]}'
+expect deny wTOP "$r" bash '{"command":"echo hi > b.txt"}'
+expect deny wTOP "$r" bash '{"command":"git commit -m x"}'
+expect none wTOP "$r" write '{"path":"/tmp/prompt.md","content":"x"}'
+expect none wTOP "$r" bash '{"command":"git status && ls -la | head"}'
+expect none wTOP "$r" bash '{"command":"echo hi > /tmp/prompt.md"}'
+expect none wTOP "$r" read '{"path":"/Users/x/repo/a.txt"}'
+expect none wWORK "$r" write '{"path":"/Users/x/repo/a.txt","content":"one"}'
+expect none wWORK "$r" bash '{"command":"echo hi > b.txt"}'
+
+expect deny wWORK "$m" write '{"path":"new/a.txt","content":"x"}'
+expect deny wWORK "$m" edit '{"path":"a.txt","edits":[]}'
+expect none wWORK "$m" write "{\"path\":\"$o/a.txt\",\"content\":\"x\"}"
+expect none wWORK "$m" read '{"path":"a.txt"}'
+
+expect deny wUNKNOWN "$r" write '{"path":"/Users/x/repo/a.txt","content":"one"}'
+expect deny wTOP "$r" bash '{"timeout":5}'
+expect deny wTOP "$r" write '{"path":"/Users/x/repo/a.txt"}' "$work/bare-home"
+
+[ "$failures" -eq 0 ] || {
+  echo "$failures failure(s)"
+  exit 1
+}
+echo "all passed"

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/antigravity-pre-tool-use.py\"",
+            "command": "python3 \"$HOME/.claude/hooks/agent-pre-tool-use.py\" antigravity",
             "timeout": 10
           }
         ]

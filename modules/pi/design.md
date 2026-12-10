@@ -52,6 +52,16 @@ Consequences:
 - To make a preference or package change permanent across machines, edit [settings.json](settings.json) and commit it.
 - Removing a package from [settings.json](settings.json) requires `pi remove` on existing hosts because `packages` is unioned with live state.
 
+## Herdr Guards Extension
+
+[herdr-guards.ts](herdr-guards.ts) is a global extension that hands every `tool_call` to the shared herdr guard adapter (see [herdr](../herdr/design.md#top-workspace)) and blocks the call on a deny. It sits beside herdr's own extension as a separate file because `herdr integration install pi` overwrites only its own file and leaves siblings alone (measured against herdr 0.9.5). No other writer touches it, so it is linked, not merged.
+
+It fails closed: when the adapter is missing, exits non-zero, times out or prints something unparsable, the call is blocked. pi itself blocks a call whose `tool_call` handler throws.
+
+Only the built-in `bash`, `write` and `edit` tools are inspected; tools that pi packages or other extensions register pass unchecked.
+
+Rejected: filtering tool names in the extension before spawning the adapter. It would be a second copy of the adapter's tool table, and a tool missing from one copy would bypass the guard silently.
+
 ## Rejected Alternatives
 
 - **Out-of-store symlink for `~/.pi/agent/settings.json`** (the previous design): `pi` writes through the symlink at runtime (`lastChangelogVersion`, `/model`, `pi install`), which dirties the main dotfiles checkout and blocks fast-forwards and `comin` deploys — the same failure mode rejected in [modules/claude/design.md](../claude/design.md).

@@ -6,20 +6,27 @@ import sys
 
 HOOKS_DIR = os.path.dirname(os.path.abspath(__file__))
 GUARDS = ("top-workspace-guard.py", "main-checkout-edit-guard.py")
-COMMAND_TOOLS = {"run_command"}
-FILE_TOOLS = {
-    "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
-    "create_file", "delete_file", "rename_file", "apply_patch", "edit_notebook", "notebook_edit",
+AGENT_TOOLS = {
+    "antigravity": {
+        "command": {"run_command": ("CommandLine", "Cwd")},
+        "file": {
+            "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
+            "create_file", "delete_file", "rename_file", "apply_patch", "edit_notebook", "notebook_edit",
+        },
+    },
+    "pi": {"command": {"bash": ("command", None)}, "file": {"write", "edit"}},
+    "opencode": {"command": {"bash": ("command", "workdir")}, "file": {"write", "edit", "apply_patch"}},
 }
 PATH_KEY_SUFFIXES = ("path", "file")
 UNRECOGNIZED_TARGET = "<file named by unrecognized arguments>"
 
 
-def claude_payloads(payload):
+def claude_payloads(tools, payload):
     tool, args, cwd = payload["toolCall"]["name"], payload["toolCall"].get("args") or {}, payload["cwd"]
-    if tool in COMMAND_TOOLS:
-        return [{"tool_name": "Bash", "tool_input": {"command": args["CommandLine"]}, "cwd": args.get("Cwd") or cwd}]
-    if tool not in FILE_TOOLS:
+    if tool in tools["command"]:
+        command_key, cwd_key = tools["command"][tool]
+        return [{"tool_name": "Bash", "tool_input": {"command": args[command_key]}, "cwd": args.get(cwd_key) or cwd}]
+    if tool not in tools["file"]:
         return []
     paths = [
         value for key, value in args.items()
@@ -47,9 +54,10 @@ def deny_reason(claude_payload):
 
 def main():
     try:
-        reasons = filter(None, map(deny_reason, claude_payloads(json.load(sys.stdin))))
+        tools = AGENT_TOOLS[sys.argv[1]]
+        reasons = filter(None, map(deny_reason, claude_payloads(tools, json.load(sys.stdin))))
         reason = next(reasons, None)
-    except (KeyError, ValueError, TypeError, OSError) as error:
+    except (IndexError, KeyError, ValueError, TypeError, OSError) as error:
         reason = f"Could not check this tool call against the herdr guards ({type(error).__name__}: {error})."
     if reason:
         json.dump({"decision": "deny", "reason": reason}, sys.stdout)

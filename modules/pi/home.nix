@@ -70,6 +70,9 @@ in
   # models.json is the one declarative pi config file that's safe to own.
   home.file."${config.home.homeDirectory}/.pi/agent/models.json".text = builtins.toJSON modelsJson;
 
+  home.file."${config.home.homeDirectory}/.pi/agent/extensions/herdr-guards.ts".source =
+    ./herdr-guards.ts;
+
   home.activation.piSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./merge-settings.sh} \
       ${./settings.json} "$HOME/.pi/agent/settings.json"

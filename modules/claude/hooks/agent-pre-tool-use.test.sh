@@ -2,8 +2,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-hook="$here/antigravity-pre-tool-use.py"
-work=$(cd "$(mktemp -d /tmp/antigravity-pre-tool-use-test.XXXXXX)" && pwd -P)
+hook="$here/agent-pre-tool-use.py"
+work=$(cd "$(mktemp -d /tmp/agent-pre-tool-use-test.XXXXXX)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/bin"
@@ -27,7 +27,7 @@ run_hook() {
   local workspace=$1 cwd=$2 tool=$3 args=$4
   jq -nc --arg t "$tool" --argjson a "$args" --arg c "$cwd" \
     '{toolCall:{id:"toolu_01",name:$t,args:$a},stepIdx:3,hookEventName:"PreToolUse",cwd:$c,workspacePaths:[$c],conversationId:"c",lastUserInput:"echo x > file"}' |
-    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" python3 "$hook"
+    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" python3 "$hook" antigravity
 }
 
 failures=0
@@ -79,11 +79,19 @@ expect none wWORK "$m" read_file '{"Path":"a.txt"}'
 expect deny wUNKNOWN "$r" write_file '{"Path":"/Users/x/repo/a.txt","Content":"one"}'
 expect deny wTOP "$r" run_command '{"toolSummary":"no command line"}'
 
-out=$(printf 'not json' | python3 "$hook")
-if jq -e '.decision == "deny"' <<<"$out" >/dev/null; then echo "ok   deny malformed payload"; else
-  echo "FAIL malformed payload: $out"
-  failures=$((failures + 1))
-fi
+expect_deny_input() {
+  local name=$1 input=$2 out
+  shift 2
+  out=$(printf '%s' "$input" | python3 "$hook" "$@")
+  if jq -e '.decision == "deny"' <<<"$out" >/dev/null; then echo "ok   deny $name"; else
+    echo "FAIL $name: $out"
+    failures=$((failures + 1))
+  fi
+}
+write_payload='{"toolCall":{"name":"write_file","args":{"Path":"/Users/x/a"}},"cwd":"/Users/x"}'
+expect_deny_input "malformed payload" 'not json' antigravity
+expect_deny_input "missing agent argument" "$write_payload"
+expect_deny_input "unknown agent" "$write_payload" no-such-agent
 
 [ "$failures" -eq 0 ] || {
   echo "$failures failure(s)"
