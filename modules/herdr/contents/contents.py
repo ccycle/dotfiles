@@ -298,7 +298,7 @@ def normalize_url(raw_url, base_dir=None):
     elif scheme == "https" and netloc.endswith(".internal") and netloc.count(".") >= 3:
         inferred_kind = "preview"
     elif scheme == "file":
-        inferred_kind = "doc"
+        inferred_kind = "note" if path.lower().endswith(".md") else "doc"
 
     if scheme in ("http", "https"):
         norm_url = f"{netloc}{path}" + (f"?{query}" if query else "")
@@ -762,6 +762,23 @@ def cmd_note(args):
 
 
 def cmd_sync(args):
+    if args.all:
+        workspaces = list_live_workspaces()
+        updated = 0
+        checked = 0
+        for ws in workspaces:
+            if not (ws.get("worktree") or {}).get("checkout_path"):
+                continue
+            ctx = context_from_workspace(ws)
+            checked += 1
+            _, changed = sync_entry(ctx, force=args.force)
+            if changed:
+                updated += 1
+        if args.json:
+            print(json.dumps({"checked": checked, "updated": updated}))
+        else:
+            print(f"synced {checked} workspace(s), updated {updated}")
+        return
     if args.state_file:
         state = json.loads(Path(args.state_file).read_text(encoding="utf-8"))
         ws_id = state.get("current_ws")
@@ -880,7 +897,12 @@ def render_picker_lines(state):
                 else:
                     display = f"{col}[{tag}]{ANSI_RESET} {url}"
                 lines.append("\t".join([key, "link", url, ws_id, checkout, live_status, display]))
-            if not links:
+            note_body = note_text_for(entry).strip()
+            if note_body:
+                first_line = next((ln.lstrip("# ").strip() for ln in note_body.splitlines() if ln.strip()), "Workspace note")
+                display = f"{ANSI_YELLOW}[note]{ANSI_RESET} {first_line}"
+                lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
+            elif not links:
                 summary = entry.get("summary") or "(no links yet — ctrl-e: add note, ctrl-r: sync PR)"
                 display = f"{ANSI_DIM}{summary}{ANSI_RESET}"
                 lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
@@ -1223,6 +1245,7 @@ def build_parser():
 
     p_sync = sub.add_parser("sync", help="Sync PR link from git origin branch")
     add_target_flags(p_sync)
+    p_sync.add_argument("--all", action="store_true", help="Sync all open worktree workspaces")
     p_sync.add_argument("--force", action="store_true")
     p_sync.add_argument("--json", action="store_true")
     p_sync.add_argument("--state-file")

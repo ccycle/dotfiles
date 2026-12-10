@@ -90,6 +90,9 @@ esac
         obs = contents.normalize_url("obsidian://open?vault=zettelkasten&file=test")
         self.assertEqual(obs["kind"], "note")
 
+        md = contents.normalize_url("file:///tmp/design.md")
+        self.assertEqual(md["kind"], "note")
+
         with self.assertRaises(ValueError):
             contents.normalize_url("javascript:alert(1)")
         with self.assertRaises(ValueError):
