@@ -32,6 +32,9 @@ These dotfiles-specific rules extend `~/.claude/rules/loop-engineering.md`:
 - **Reversible launchd operations:** Restarting, kickstarting, printing, bootstrapping, or booting out launchd services defined by this repo (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the [service-ops skill](.agents/skills/service-ops/SKILL.md)) is reversible — run them without asking or a Herdr handoff, and report them afterwards.
 - **Token efficiency (Nix):** Because the directory structure mirrors the dependency graph, read only the target module and its parent aggregation file; read sibling modules only if the change depends on them.
 - **Incremental verification (Nix):** After editing a `.nix` file, run `nix-instantiate --parse <file>` on just the changed file before running full [verify-change](.agents/skills/verify-change/SKILL.md). When checking a single profile, pass the profile name to avoid checking all profiles.
+- **Forgejo is the primary forge:** `origin` is Forgejo (`forgejo.mac-mini-m4-pro.internal`) and `github` is a secondary remote. Run `git remote -v` before any PR operation and open PRs with the [forgejo-create-pr skill](modules/agents/skills/forgejo-create-pr/SKILL.md) (never `gh pr create`, even if a prompt names it).
+- **Extend existing dashboards first:** When a visualization request names an existing Grafana dashboard as a candidate, extend that dashboard with data the stack already collects; use a separate linked page only for data Prometheus or Loki cannot hold, and confirm before adding a new exporter or plugin.
+- **Host shell environment quirks:** `sed` is BSD (use `perl -pi -e` for in-place edits), `stat` is GNU coreutils (use `/usr/bin/stat -f ...` for BSD format flags), `$TMPDIR` can be empty in agent shells (write temp files to the session scratchpad or `/tmp`), and paths under `~/.claude/projects/` start with `-` (pass `--` or `./` before them).
 
 ## Module Structure Policy
 
@@ -75,6 +78,14 @@ Modules must access external flake inputs through the `inputs` attribute, not as
 
 - **No Default Fallbacks:** Do not use default values for critical configurations. Explicitly require the user or the environment to provide necessary values (e.g., using `mkOption` without a default, or `lib.mkIf` checks). Avoid "magic" defaults that might be incorrect in a different context.
 - **This applies to scripts too:** In shell scripts and generated config, do not silently substitute an empty or placeholder value for a required input (no `${VAR:-fallback}`, no `trusted_key=""`). Fail hard with a clear error naming the missing value.
+- **Per-Machine Values via Symlink:** For settings that differ per machine or consuming flake, propose a plain file in the consumer's repository linked with `mkOutOfStoreSymlink` (one option, no default) before Nix-generated text, per-value options, or override layers.
+- **No Downstream Names:** Never name external consuming flakes anywhere in this repository (docs, `design.md`, comments, or option descriptions); write "a consuming flake" when needed. `verify-change` enforces this.
+
+## Infrastructure Preferences
+
+- **Tailnet-Only Exposure:** Never expose services beyond the Tailscale VPN (no Tailscale Funnel or public internet exposure).
+- **Official & Declarative First:** Prefer official tools over community forks or external shared services. Manage configuration declaratively in dotfiles; allow manual GUI steps only when declarative setup is impossible, and document them in the module's `design.md`.
+- **Narrow Permission Allowlists:** Keep agent command allowlists narrow (never add broad wildcards such as `Bash(curl*)` or `Bash(docker*)`).
 
 ## Nix Development Rules
 
@@ -138,7 +149,7 @@ Age private keys are managed via rbw (Rust Bitwarden CLI) to eliminate plaintext
 ### Usage
 
 Use `sops-with-rbw` wrapper script instead of plain `sops`.
-Agents change one key at a time with [secret-rotate.sh](.agents/skills/credentials-manager/scripts/secret-rotate.sh) (see the [credentials-manager skill](.agents/skills/credentials-manager/SKILL.md)) and list key names with `yq 'keys' <file>`; decrypting or editing a whole file is for the user's own terminal and is refused by the [block-secret-screen-reads hook](modules/claude/hooks/block-secret-screen-reads.py):
+Agents change one key at a time with [secret-rotate.sh](.agents/skills/credentials-manager/scripts/secret-rotate.sh) (see the [credentials-manager skill](.agents/skills/credentials-manager/SKILL.md)) and list key names with `yq 'keys' <file>`; decrypting or editing a whole file is for the user's own terminal and is refused by the [block-secret-screen-reads hook](modules/claude/hooks/block-secret-screen-reads.py). Because that hook blocks every Bash command naming `/run/secrets/` (including `test -e` or `ls`), verify secret installation via `sudo -n launchctl print system/org.nixos.sops-install-secrets` and consumer daemon logs instead of probing those paths directly:
 
 ```bash
 # Agent: replace one key from a bws project
