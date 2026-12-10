@@ -62,4 +62,11 @@
       fi
     fi
   '';
+
+  home.activation.herdr-antigravity-integration-install =
+    lib.hm.dag.entryAfter [ "linkGeneration" ]
+      ''
+        PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./install-antigravity-integration.sh} \
+          "${herdrPackage}/bin/herdr" "$HOME/.gemini/config"
+      '';
 }

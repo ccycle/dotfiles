@@ -21,8 +21,17 @@ Plugin configuration files stay declarative.
 They are plain symlinks into the repository and cannot fail a build.
 They are also harmless when the plugin is not installed yet.
 
-The pi agent-state integration stays in activation.
-`herdr integration install` only writes a local file from the herdr binary already in the closure, so it has no network or upstream-build failure mode.
+The pi and antigravity-cli agent-state integrations stay in activation.
+`herdr integration install` only writes local files from the herdr binary already in the closure, so it has no network or upstream-build failure mode.
+
+## antigravity-cli Integration Guard
+
+`agy` panes resume after a herdr restart only if `hooks.json` in the antigravity-cli config directory runs herdr's hook script on `PreInvocation`, because that hook is what reports the conversation ID.
+`herdr integration status` cannot tell whether it does: it reads only the version marker inside the hook script, so it prints `current` even when `hooks.json` points at a path that no longer exists, as after the home-directory rename.
+`agy` hooks fail open, so a dead path breaks session restore silently.
+[install-antigravity-integration.sh](install-antigravity-integration.sh) therefore skips the install only when the status is current and `hooks.json` also names the live hook script.
+Reinstalling is safe because herdr rewrites only the `herdr` group of `hooks.json`.
+The integration lives in this module rather than in [antigravity-cli](../antigravity-cli/design.md) because it is herdr's integration, installed by the herdr binary like the pi one.
 
 ## Rejected Alternatives
 
