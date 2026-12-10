@@ -14,8 +14,9 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
 
 ## Steps
 
-1. Run `triage.sh --all` in the background and wait for its exit notification.
-   It snapshots the open PRs with [prs.sh](scripts/prs.sh); that list is the scope of the run.
+1. Run `triage.sh` in the background and wait for its exit notification.
+   When PR numbers are given (as skill arguments or in the request), run `triage.sh <n>...` for exactly those PRs; run `triage.sh --all` only when no PR is named.
+   With `--all`, it snapshots the open PRs with [prs.sh](scripts/prs.sh); that list is the scope of the run.
    A PR that opens later is reported at the end, not processed, unless the user asks.
    [order.sh](scripts/order.sh) puts PRs that share no files with the others first and overlapping ones last, so that only one side has to resolve the conflict; `triage.sh` prints that order.
    It prints one line per PR.
