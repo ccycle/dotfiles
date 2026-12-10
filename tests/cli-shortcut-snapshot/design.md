@@ -113,5 +113,10 @@ older than 14 days, `trap cleanup EXIT`.
 
 ## CI
 
-Manual-only, invoked via the `cli-shortcut-snapshot` skill — not wired
-into CI.
+Not wired into CI: the runner has neither a herdr session nor VHS.
+Instead, [verify-change](../../.agents/skills/verify-change/scripts/check.sh)
+runs every herdr tape in `--check` mode whenever the change touches
+[modules/herdr/config.toml](../../modules/herdr/config.toml) or this suite.
+Before that gate existed the tapes were manual-only, and a config change that
+stopped drawing the sidebar broke `herdr-reviewr-toggle.assertions` without
+anyone noticing until the tape was next run by hand six days later.

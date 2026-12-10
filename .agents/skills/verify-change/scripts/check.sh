@@ -67,6 +67,32 @@ function check_herdr_config() {
   echo ""
 }
 
+function check_herdr_tapes() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (no herdr session or VHS) ==="
+    echo ""
+    return 0
+  fi
+  if ! has_changes_matching "${HERDR_TAPES_GATE_REGEX}"; then
+    echo "=== ⌨️ Skipping herdr shortcut tapes (no change matches ${HERDR_TAPES_GATE_REGEX}) ==="
+    echo ""
+    return 0
+  fi
+  echo "=== ⌨️ Running herdr shortcut tapes ==="
+  local tape failed_tapes=()
+  for tape in "${REPO_ROOT}"/tests/cli-shortcut-snapshot/tapes/herdr-*.tape; do
+    if ! "${REPO_ROOT}/.agents/skills/cli-shortcut-snapshot/scripts/run.sh" --check "${tape}"; then
+      failed_tapes+=("${tape#"${REPO_ROOT}/"}")
+    fi
+  done
+  if [ "${#failed_tapes[@]}" -ne 0 ]; then
+    printf '❌ herdr tape failed: %s\n' "${failed_tapes[@]}" >&2
+    return 1
+  fi
+  echo "✅ All herdr shortcut tapes passed."
+  echo ""
+}
+
 function check_formatting() {
   echo "=== 🎨 Checking formatting (same treefmt as the CI Formatter job) ==="
   local formatter scratch
@@ -102,7 +128,10 @@ function check_recipients() {
 
 SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^\.forgejo/workflows/script-tests\.yaml$'
 
-function has_script_changes() {
+HERDR_TAPES_GATE_REGEX='^modules/herdr/config\.toml$|^tests/cli-shortcut-snapshot/'
+
+function has_changes_matching() {
+  local gate_regex="$1"
   local changed=""
   if git -C "${REPO_ROOT}" rev-parse --verify origin/main >/dev/null 2>&1; then
     changed+="$(git -C "${REPO_ROOT}" diff --name-only origin/main...HEAD)"$'\n'
@@ -110,7 +139,7 @@ function has_script_changes() {
   changed+="$(git -C "${REPO_ROOT}" diff --name-only)"$'\n'
   changed+="$(git -C "${REPO_ROOT}" diff --cached --name-only)"$'\n'
   changed+="$(git -C "${REPO_ROOT}" ls-files --others --exclude-standard)"
-  printf '%s\n' "$changed" | grep -qE "${SCRIPT_TESTS_GATE_REGEX}"
+  printf '%s\n' "$changed" | grep -qE "${gate_regex}"
 }
 
 function check_script_tests() {
@@ -126,7 +155,7 @@ function check_script_tests() {
       echo ""
       return 0
     fi
-    if ! has_script_changes; then
+    if ! has_changes_matching "${SCRIPT_TESTS_GATE_REGEX}"; then
       echo "=== 🧪 Skipping tracked *.test.sh (no script changes; pass --script-tests to force) ==="
       echo ""
       return 0
@@ -358,6 +387,8 @@ check_unreferenced_scripts
 check_no_override_input
 
 check_herdr_config
+
+check_herdr_tapes
 
 check_formatting
 
