@@ -24,31 +24,37 @@ remove_worktree = "prefix+d"
 [[keys.command]]
 key = "ctrl+shift+left"
 type = "shell"
+description = "focus history back"
 command = "herdr-focus-history back"
 
 [[keys.command]]
 key = "ctrl+shift+right"
 type = "shell"
+description = "focus history forward"
 command = "herdr-focus-history forward"
 
 [[keys.command]]
 key = "prefix+ctrl+r"
 type = "plugin_action"
+description = "toggle reviewr"
 command = "persiyanov.reviewr.toggle"
 
 [[keys.command]]
 key = "prefix+f"
 type = "shell"
+description = "open file viewer"
 command = "herdr plugin action invoke open-file-viewer --plugin herdr-file-viewer"
 
 [[keys.command]]
 key = "prefix+shift+f"
 type = "shell"
+description = "open file viewer tab"
 command = "herdr plugin action invoke open-file-viewer-tab --plugin herdr-file-viewer"
 
 [[keys.command]]
 key = "prefix+/"
 type = "shell"
+description = "open herdr-omni picker"
 command = "herdr plugin pane open --plugin herdr-omni --entrypoint picker"
 
 # Server-wide scratch memo for topics to hand to agents later.
@@ -57,6 +63,7 @@ command = "herdr plugin pane open --plugin herdr-omni --entrypoint picker"
 [[keys.command]]
 key = "prefix+m"
 type = "popup"
+description = "scratch memo"
 command = 'vi "$HOME/Obsidian/zettelkasten/herdr-memo.md"'
 width = "70%"
 height = "70%"
@@ -65,11 +72,13 @@ height = "70%"
 [[keys.command]]
 key = "prefix+a"
 type = "shell"
+description = "group workspaces by prefix"
 command = "$HOME/.config/herdr/scripts/group-workspaces.sh"
 
 [[keys.command]]
 key = "prefix+i"
 type = "popup"
+description = "pick blocked/done agent"
 width = "90%"
 height = "80%"
 command = '''
@@ -86,11 +95,13 @@ pane=$(herdr agent list | jq -r '.result.agents
 [[keys.command]]
 key = "prefix+t"
 type = "shell"
+description = "open top workspace"
 command = "$HOME/.config/herdr/scripts/open-top.sh"
 
 [[keys.command]]
 key = "prefix+u"
 type = "popup"
+description = "workspace links and notes"
 width = "90%"
 height = "80%"
 command = "herdr-contents picker --mode current"
@@ -98,6 +109,15 @@ command = "herdr-contents picker --mode current"
 [[keys.command]]
 key = "prefix+shift+u"
 type = "popup"
+description = "search all workspace links"
 width = "90%"
 height = "80%"
 command = "herdr-contents picker --mode all"
+
+[[keys.command]]
+key = "prefix+space"
+type = "popup"
+description = "command palette"
+width = "85%"
+height = "75%"
+command = "$HOME/.config/herdr/scripts/command-palette.py"

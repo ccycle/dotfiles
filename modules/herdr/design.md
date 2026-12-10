@@ -46,6 +46,15 @@ The reference for the installed version (`herdr --version`) is `docs/next/websit
 A custom prefix+o fzf picker was built and debugged before anyone noticed it duplicated the built-in Go to navigator (`keys.goto`), and was removed in PR #181.
 A custom key stays only when no built-in does the job, as with prefix+i.
 
+## Custom Command Palette
+
+Every `[[keys.command]]` entry in [config.toml](config.toml) carries a `description` so `prefix+?` shows its purpose instead of `custom command`.
+herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [command-palette.py](command-palette.py) inside a popup to pick and run any custom command via `fzf`.
+
+- [command-palette.py](command-palette.py) reads `config.toml` directly via `tomllib` so adding or editing a custom command updates the palette without maintaining a second command list.
+- `shell` entries start detached in a new session, `plugin_action` entries invoke `herdr plugin action invoke`, and `popup` or `pane` entries `exec` in place because herdr allows only one open popup at a time.
+- Built-in `keys.*` actions stay out of the palette: herdr has no CLI or socket method to trigger arbitrary built-in keybindings.
+
 ## Pane Focus History
 
 ctrl+shift+left and ctrl+shift+right step back and forward through pane focus like a browser.
