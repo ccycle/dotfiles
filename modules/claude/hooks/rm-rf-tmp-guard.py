@@ -5,7 +5,7 @@ import re
 import shlex
 import sys
 
-from shell_text import without_data_heredocs
+from shell_text import EXECUTING_WORDS, without_data_heredocs
 
 OPTION = r"(?:-[rRfvd]+|--recursive|--force|--verbose)"
 LITERAL = r"[A-Za-z0-9_./,:@%+=*?-]"
@@ -21,6 +21,10 @@ SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", "|&"}
 LEADING_KEYWORDS = {"do", "then", "else", "!"}
 DIRECTORY_CHANGERS = {"cd", "pushd", "popd"}
 GLOB = re.compile(r"[*?]")
+DATA_COMMANDS = {"grep", "egrep", "fgrep", "rg", "echo", "printf"}
+STRING_RUNNERS = EXECUTING_WORDS | {"ssh"}
+QUOTED_WORD = re.compile(r"\s")
+SUBSTITUTION = re.compile(r"\$\(|`")
 INSIDE_TMP = re.compile(
     rf"(?:{re.escape(os.path.realpath('/tmp'))}|/private/var/folders/[^/]+/[^/]+/T)/.+"
 )
@@ -115,6 +119,26 @@ def removes_only_disposable_args(args, variables, cwd, directory_changed):
     )
 
 
+def reads_args_as_data(words):
+    return bool(words) and (words[0] in DATA_COMMANDS or words[:2] == ["git", "commit"])
+
+
+def is_quoted_data(word, words):
+    return reads_args_as_data(words) and bool(QUOTED_WORD.search(word)) and not SUBSTITUTION.search(word)
+
+
+def text_that_may_run(text):
+    if "\n" in text or "\r" in text:
+        return text
+    try:
+        segments = list(command_segments(text))
+    except ValueError:
+        return text
+    if any(os.path.basename(w) in STRING_RUNNERS for s in segments if not reads_args_as_data(s) for w in s):
+        return text
+    return " ; ".join(" ".join(w for w in s if not is_quoted_data(w, s)) for s in segments)
+
+
 def every_rm_removes_only_disposable(text, cwd):
     if "\n" in text or "\r" in text:
         return False
@@ -144,7 +168,7 @@ def decide(command, cwd):
     if removes_only_disposable(command, cwd):
         return "allow", "every rm target is a literal path strictly inside a temporary directory or the current herdr worktree (outside .git)"
     text = without_data_heredocs(command)
-    if RECURSIVE_RM_ANYWHERE.search(text):
+    if RECURSIVE_RM_ANYWHERE.search(text_that_may_run(text)):
         if every_rm_removes_only_disposable(text, cwd):
             return None, None
         return "ask", "rm -r target outside a temporary directory or the current herdr worktree, or one the guard cannot resolve to a literal path, needs confirmation"

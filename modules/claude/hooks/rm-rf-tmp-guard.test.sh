@@ -162,8 +162,26 @@ expect ask "rm -rf /tmp/a >/etc/hosts; ls"
 expect ask "ls /tmp/x | xargs rm -rf"
 expect ask "find /tmp/x -exec rm -rf {} +; ls"
 expect ask "git rm -r --cached x; ls"
-expect ask 'echo "rm -rf ~"; ls'
+expect none 'echo "rm -rf ~"; ls'
+expect none "grep -nE 'rm -rf|x' file"
+expect none "grep -rn 'rm -rf' . | head -5"
+expect none "rg 'rm -r' modules; ls"
+expect none "printf '%s\n' 'rm -rf ~'"
+expect none "git commit -m 'stop rm -rf prompts'"
+expect ask "rm -rf /some/dir"
+expect ask "sh -c 'rm -rf /some/dir'"
 expect ask "bash -c 'rm -rf ~'; ls"
+expect ask "echo 'rm -rf ~' | sh"
+expect ask "echo 'rm -rf ~' | sudo bash"
+expect ask "echo 'rm -rf ~' | ssh host"
+expect ask 'echo "$(rm -rf ~)"'
+expect ask 'echo "`rm -rf ~`"'
+expect ask "grep x <(rm -rf ~)"
+expect ask "grep 'rm -rf' f; rm -rf ~"
+expect ask "grep -l 'rm -rf' f | xargs rm -rf"
+expect ask "git -c core.pager='rm -rf ~' log"
+expect ask "sed -n '/x/e rm -rf ~' f"
+expect ask $'git commit -m \'a\nrm -rf ~\''
 expect ask "rm -rf /tmp/a; sudo rm -rf /tmp/b"
 expect none "docker run --rm --entrypoint sh image -c true"
 expect none "docker run --rm -v /tmp:/h image; ls"
