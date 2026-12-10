@@ -181,7 +181,26 @@ expect ask "grep 'rm -rf' f; rm -rf ~"
 expect ask "grep -l 'rm -rf' f | xargs rm -rf"
 expect ask "git -c core.pager='rm -rf ~' log"
 expect ask "sed -n '/x/e rm -rf ~' f"
-expect ask $'git commit -m \'a\nrm -rf ~\''
+expect none $'git commit -m \'a\nrm -rf ~\''
+expect none $'git commit -q -m "fix: ignore rm -r quoted\n\nbody"'
+expect none 'fj -H h pr create --repo r "title" --body "skip rm -r text"'
+expect none 'herdr-contents add "u" --kind pr --title "Stop the rm-rf guard prompting on rm -r quoted as data" --added-by forgejo-create-pr'
+expect none 'fj pr create --title=t --body="skip rm -r text"; ls'
+expect none $'fj pr create --body "a\nrm -rf ~\nb"\nls'
+expect ask $'echo \'a\nb\'\nrm -rf ~'
+expect ask $'fj pr create --body "x"\nrm -rf ~'
+expect ask $'echo x # note\nsh -c \'rm -rf ~\''
+expect ask $'echo x # note\nrm -rf ~'
+expect none 'rm -rf /tmp/x # cleanup'
+expect none 'ls # rm -rf ~'
+# shellcheck disable=SC2016
+expect ask 'git commit -m "$(rm -rf ~)"'
+# shellcheck disable=SC2016
+expect ask 'fj pr create --body "`rm -rf ~`"'
+expect ask "fj pr create --body 'rm -rf ~' | sh"
+expect ask "sh -c 'rm -rf ~' --title 'rm -rf ~'"
+expect ask "parallel -m 'rm -rf {}' ::: a"
+expect ask "fj pr create --body 'x' 'rm -rf ~'"
 expect ask "rm -rf /tmp/a; sudo rm -rf /tmp/b"
 expect none "docker run --rm --entrypoint sh image -c true"
 expect none "docker run --rm -v /tmp:/h image; ls"

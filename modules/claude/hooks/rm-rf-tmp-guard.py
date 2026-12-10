@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import io
 import json
 import os
 import re
@@ -22,7 +23,9 @@ LEADING_KEYWORDS = {"do", "then", "else", "!"}
 DIRECTORY_CHANGERS = {"cd", "pushd", "popd"}
 GLOB = re.compile(r"[*?]")
 DATA_COMMANDS = {"grep", "egrep", "fgrep", "rg", "echo", "printf"}
-STRING_RUNNERS = EXECUTING_WORDS | {"ssh"}
+STRING_RUNNERS = EXECUTING_WORDS | {"ssh", "parallel"}
+MESSAGE_FLAGS = {"-m", "--message", "--body", "--title"}
+SHELL_PUNCTUATION = "();<>|&\n"
 QUOTED_WORD = re.compile(r"\s")
 SUBSTITUTION = re.compile(r"\$\(|`")
 INSIDE_TMP = re.compile(
@@ -71,13 +74,22 @@ def removes_only_disposable(command, cwd):
     )
 
 
+class CommentKeepsNewline(io.StringIO):
+    def readline(self):
+        line = super().readline()
+        if line.endswith("\n"):
+            self.seek(self.tell() - 1)
+        return line
+
+
 def command_segments(text):
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(CommentKeepsNewline(text), posix=True, punctuation_chars=SHELL_PUNCTUATION)
+    lexer.whitespace = " \t"
     lexer.whitespace_split = True
     lexer.commenters = ""
     segment = []
     for token in list(lexer) + [";"]:
-        if token in SEPARATORS:
+        if token in SEPARATORS or ("\n" in token and not token.strip(SHELL_PUNCTUATION)):
             yield segment
             segment = []
         else:
@@ -124,20 +136,24 @@ def reads_args_as_data(words):
     return bool(words) and (words[0] in DATA_COMMANDS or words[:2] == ["git", "commit"])
 
 
-def is_quoted_data(word, words):
-    return reads_args_as_data(words) and bool(QUOTED_WORD.search(word)) and not SUBSTITUTION.search(word)
+def is_message_value(i, words):
+    return words[i].partition("=")[0] in MESSAGE_FLAGS or (i > 0 and words[i - 1] in MESSAGE_FLAGS)
+
+
+def is_quoted_data(i, words):
+    word = words[i]
+    in_data_position = reads_args_as_data(words) or is_message_value(i, words)
+    return in_data_position and bool(QUOTED_WORD.search(word)) and not SUBSTITUTION.search(word)
 
 
 def text_that_may_run(text):
-    if "\n" in text or "\r" in text:
-        return text
     try:
         segments = list(command_segments(text))
     except ValueError:
         return text
     if any(os.path.basename(w) in STRING_RUNNERS for s in segments if not reads_args_as_data(s) for w in s):
         return text
-    return " ; ".join(" ".join(w for w in s if not is_quoted_data(w, s)) for s in segments)
+    return " ; ".join(" ".join(w for i, w in enumerate(s) if not is_quoted_data(i, s)) for s in segments)
 
 
 def every_rm_removes_only_disposable(text, cwd):
