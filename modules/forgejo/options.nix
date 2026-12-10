@@ -13,7 +13,6 @@ let
   composeExecEnv = ''
     export FORGEJO_DATA_DIR="${cfg.dataDir}"
     export FORGEJO_EXTERNAL_URL="https://forgejo.${config.networking.hostName}.internal"
-    export FORGEJO_CADDY_CA_CERT="${cfg.dataDir}/caddy-ca.crt"
   '';
   waitForMount = import ../../utils/waitForMount.nix;
   waitForSecrets = import ../../utils/waitForSecrets.nix;
@@ -237,14 +236,8 @@ in
           export FORGEJO_DATA_DIR="${cfg.dataDir}"
           export FORGEJO_EXTERNAL_URL="https://forgejo.${config.networking.hostName}.internal"
 
-          # Caddy issues *.internal certs from its own local CA, which the
-          # container's system CA bundle doesn't trust. Copy the (public)
-          # root cert into the container via a bind mount (see compose.yaml)
-          # so Forgejo's OIDC client can verify Pocket ID's TLS certificate.
           FORGEJO_CADDY_CA_SRC="/var/lib/caddy/caddy/pki/authorities/${config.networking.hostName}/root.crt"
-          FORGEJO_CADDY_CA_DST="''${FORGEJO_DATA_DIR}/caddy-ca.crt"
 
-          # Wait for Caddy to generate its CA certificate (up to 60 seconds)
           attempts=0
           until [ -f "$FORGEJO_CADDY_CA_SRC" ]; do
             attempts=$((attempts + 1))
@@ -257,13 +250,10 @@ in
           done
 
           if [ -f "$FORGEJO_CADDY_CA_SRC" ]; then
-            ${pkgs.coreutils}/bin/cp "$FORGEJO_CADDY_CA_SRC" "$FORGEJO_CADDY_CA_DST"
-            echo "Copied Caddy CA cert to $FORGEJO_CADDY_CA_DST"
+            export FORGEJO_CADDY_CA="$(cat "$FORGEJO_CADDY_CA_SRC")"
           else
-            echo "ERROR: Caddy CA cert not found; creating empty file."
-            touch "$FORGEJO_CADDY_CA_DST"
+            export FORGEJO_CADDY_CA=""
           fi
-          export FORGEJO_CADDY_CA_CERT="$FORGEJO_CADDY_CA_DST"
 
           # --abort-on-container-exit: compose.yaml intentionally has no
           # `restart:` on this container (see its comment) so Docker itself
@@ -272,7 +262,7 @@ in
           # self-healing after a genuine crash has to come from here
           # instead: when any container in the stack exits, this exits too,
           # and launchd's KeepAlive restarts the whole script -- redoing
-          # waitForMount and the CA-cert copy above before compose comes
+          # waitForMount and the CA-cert read above before compose comes
           # back up.
           exec ${pkgs.docker-compose}/bin/docker-compose \
             -f ${composeFile} \
@@ -381,6 +371,11 @@ in
             config.sops.secrets.github_push_mirror_token.path
           ]}
 
+          ${composeExecEnv}
+          forgejoExec() {
+            ${pkgs.docker-compose}/bin/docker-compose -f ${composeFile} exec -T -u git forgejo "$@"
+          }
+
           FORGEJO_API="http://127.0.0.1:3000/api/v1"
           FORGEJO_TOKEN=$(cat ${config.sops.secrets.forgejo_api_token.path})
 
@@ -430,10 +425,10 @@ in
                   || echo "Failed to create push mirror for ${m.owner}/${m.repo}."
               fi
 
-              repo_config="${cfg.dataDir}/git/repositories/${toLower m.owner}/${toLower m.repo}.git/config"
-              [ -f "$repo_config" ] || { echo "Missing $repo_config for ${m.owner}/${m.repo}." >&2; exit 1; }
-              for mirror_fetch_key in $(${pkgs.git}/bin/git config --file "$repo_config" --name-only --get-regexp '^remote\.remote_mirror_.*\.fetch$' || true); do
-                ${pkgs.git}/bin/git config --file "$repo_config" --unset-all "$mirror_fetch_key"
+              repo_config="/data/git/repositories/${toLower m.owner}/${toLower m.repo}.git/config"
+              forgejoExec test -f "$repo_config" || { echo "Missing $repo_config for ${m.owner}/${m.repo}." >&2; exit 1; }
+              for mirror_fetch_key in $(forgejoExec git config --file "$repo_config" --name-only --get-regexp '^remote\.remote_mirror_.*\.fetch$' || true); do
+                forgejoExec git config --file "$repo_config" --unset-all "$mirror_fetch_key"
                 echo "Removed $mirror_fetch_key from ${m.owner}/${m.repo} so mirror pushes stop writing branches back."
               done
             fi

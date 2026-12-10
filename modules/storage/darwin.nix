@@ -4,8 +4,6 @@ let
   hostVolumeCommands = import ../../utils/hostVolumeCommands.nix lib;
   knownHostVolumeAccess = {
     data-dir-size = "du of each dataDir fails with `Operation not permitted` (/var/log/data-dir-size.log), so those services have no data_dir_size_bytes series.";
-    forgejo-compose = "cp of the Caddy CA cert into FORGEJO_DATA_DIR fails with `Operation not permitted` (/var/log/forgejo.log), so the container keeps a stale caddy-ca.crt.";
-    forgejo-mirror-bootstrap = "git config on the mirror repo's config fails with `Operation not permitted` (/var/log/forgejo-mirror-bootstrap.log), so remote_mirror fetch refspecs are never removed.";
   };
   jobAssertions =
     kind: jobs:
