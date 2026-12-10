@@ -162,7 +162,7 @@ esac
         self.assertEqual(len(shown["links"]), 2)
         self.assertEqual(shown["summary"], "Repair CI check")
         self.assertEqual(contents.compute_badge(shown), "PR#200 +1")
-        self.assertIn("workspace report-metadata --source herdr-contents w1 --token links_ref=PR#200 +1", self.herdr_log.read_text(encoding="utf-8"))
+        self.assertIn("workspace report-metadata w1 --source herdr-contents --token links_ref=PR#200 +1", self.herdr_log.read_text(encoding="utf-8"))
 
         find_buf = io.StringIO()
         with redirect_stdout(find_buf):

@@ -413,7 +413,7 @@ def push_metadata(entry, workspace_id=None):
     if not ws_id:
         return
     badge = compute_badge(entry)
-    cmd = [herdr_bin(), "workspace", "report-metadata", "--source", "herdr-contents", ws_id]
+    cmd = [herdr_bin(), "workspace", "report-metadata", ws_id, "--source", "herdr-contents"]
     if badge:
         cmd.extend(["--token", f"links_ref={badge}"])
     else:
