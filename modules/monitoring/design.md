@@ -170,7 +170,7 @@ for agent-driven investigation.
 - **Each host is watched from the other host, by federating the peer's Prometheus.**
   A host whose own deploy is broken also runs a broken monitoring config, so it cannot report itself: from 2026-11-21 `mac-mini-m4` ran a generation whose Prometheus still scraped GitLab and had no comin job and no endpoint probe, while immich, opencloud, and auth answered 502 or nothing, and nothing fired.
   `services.monitoring.federate.hosts` lists the peers, and each peer's public Caddy root certificate is committed as `ca/<host>-root.pem` (the hierarchy check keeps host modules from referencing monitoring files).
-  Federated series keep the peer's `job` and `instance` and gain a `peer` label, so `CominDeploymentFailed`, `CominBehindMain`, `EndpointDown`, and `ScrapeTargetDown` (on the federate job itself) each fire once per host, told apart by `peer`, with no second copy of the rules.
+  Federated series keep the peer's `job` and `instance` and gain a `peer` label, so `CominDeploymentFailed`, `CominBehindMain`, `EndpointDown`, `ResticTaskFailed`, `ResticPruneStale`, and `ScrapeTargetDown` (on the federate job itself) each fire once per host, told apart by `peer`, with no second copy of the rules.
   Only absence needs its own rule: `PeerCominMissing` fires while the federate scrape succeeds but returns no comin series, which is what the 2026-11-21 generation looked like from outside.
   The peer's `up` is not federated: its `job` names (`immich-api`, ...) would reach the self-healing daemon, which maps jobs to local compose projects and could restart a healthy local stack for a remote failure.
 - **TLS failures get their own alert, inferred from the probes, because the blackbox exporter exports no failure reason.**

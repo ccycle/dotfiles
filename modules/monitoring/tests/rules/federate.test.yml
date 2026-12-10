@@ -124,3 +124,23 @@ tests:
               peer: mac-mini-m4
             exp_annotations:
               summary: "https://immich.mac-mini-m4.internal has failed its reachability probe for 5 minutes"
+
+  - name: a failed prune on the peer restic receiver fires under the peer label
+    interval: 1h
+    input_series:
+      - series: 'restic_task_exit_code{job="node-exporter",instance="host-gateway:9100",task="prune",peer="mac-mini-m4"}'
+        values: "1x3"
+      - series: 'restic_task_exit_code{job="node-exporter",instance="host-gateway:9100",task="backup"}'
+        values: "0x3"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ResticTaskFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: node-exporter
+              instance: host-gateway:9100
+              task: prune
+              peer: mac-mini-m4
+            exp_annotations:
+              summary: "restic prune exited with code 1 (see /var/log/restic-prune.log)"

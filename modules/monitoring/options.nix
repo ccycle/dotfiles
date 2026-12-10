@@ -71,6 +71,7 @@ let
         scheme = "https";
         params."match[]" = [
           ''{__name__=~"comin_.+"}''
+          ''{__name__=~"restic_task_.+"}''
           ''probe_success{job="endpoint-probe"}''
         ];
         tls_config.ca_file = "/etc/prometheus/scrape.d/${host}-root.pem";
