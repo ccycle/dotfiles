@@ -36,6 +36,11 @@ in
       ${declaredSettingsFile} "$HOME/.gemini/antigravity-cli/settings.json"
   '';
 
+  home.activation.antigravityCliHooks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./merge-hooks.sh} \
+      ${./hooks.json} "$HOME/.gemini/config/hooks.json"
+  '';
+
   home.activation.antigravityCliCheck = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     if [ ! -x "$HOME/.local/bin/agy" ]; then
       echo "Warning: agy not found at ~/.local/bin/agy -- install it with: agy-install" >&2

@@ -24,3 +24,22 @@ Rejected:
 
 - Appending each worktree path to `~/.gemini/antigravity-cli/settings.json` from `herdr-worktree/scripts/dispatch.sh`: only covers dispatched sessions (manual `agy` in a worktree still prompts) and leaks deleted worktree paths into `settings.json`.
 - Adding `~/.herdr/worktrees` to `trustedWorkspaces`: does not trust child directories.
+
+## Herdr guards run through an adapter, not a port
+
+The Claude Code PreToolUse guards that keep the herdr `top` workspace and the main checkout read-only (see [herdr](../herdr/design.md#top-workspace)) also guard `agy`. [antigravity-pre-tool-use.py](../claude/hooks/antigravity-pre-tool-use.py) translates an `agy` `PreToolUse` payload into the Claude payload shape, runs the unchanged Claude guard scripts, and translates a deny back. The lexical command and path inspection therefore exists once, and a fix to a guard reaches both agents.
+
+The hook's group in `~/.gemini/config/hooks.json` matches every tool, so the adapter, not a matcher regex, decides which tools are file-changing. File tool names and argument shapes vary with the model behind `agy` (measured 2026-12-10 against 1.5.28: `write_file`, `edit_file` and `run_command` with the default model, while the binary also names `write_to_file`, `replace_file_content`, `apply_patch` and others). A file tool whose arguments carry no recognizable path is treated as writing into the session directory, so an unknown shape is refused in the guarded places instead of slipping through.
+
+`hooks.json` is merged, not linked: the activation script replaces only the guard's own top-level key and keeps the rest. `herdr integration install antigravity-cli` rewrites the file but keeps keys other than `"herdr"` (measured against herdr 0.9.5), so the two writers coexist in either order without owning the file.
+
+Limitations compared with Claude Code:
+
+- User `hooks.json` hooks fail open: when the adapter cannot start or exceeds its timeout, `agy` runs the call. Errors the adapter itself catches (malformed payload, a failing guard) become a deny.
+- `send_command_input` text sent to an already-running process is not inspected, the same class of gap as code run through an interpreter.
+
+Rejected:
+
+- A second implementation of the guards for `agy`'s payload: two copies of the shell-lexing rules would drift.
+- A matcher regex listing the file tools: it would be a second copy of the tool list, and a missed tool would bypass the guard silently.
+- Symlinking `hooks.json`: herdr rewrites the file on install, and the user's own hook groups would be lost.

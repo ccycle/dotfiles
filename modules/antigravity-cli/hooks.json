@@ -1,0 +1,16 @@
+{
+  "dotfiles-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/hooks/antigravity-pre-tool-use.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
