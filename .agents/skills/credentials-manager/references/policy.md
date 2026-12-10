@@ -37,3 +37,9 @@ When configuring Nix access tokens (e.g., for fetching private flakes), use a de
 
 - **secrets.nix**: Represents the import of credentials.
 - **secrets.yaml**: Contains credentials encrypted by sops-nix.
+
+## Secret Storage Boundary (sops-nix vs BWS)
+
+- **Host runtime secrets stay in sops-nix:** `sops-nix` reads `ageKeyFile` with `os.ReadFile` (no `CMD` support) during LaunchDaemon activation.
+- **CI stays Bitwarden-independent:** CI workflows must not require `rbw` or `bws`.
+- **Human and agent operational tokens live in BWS:** Interactive or agent-side CLI tokens are retrieved via `bws` instead of adding runtime host secrets to Bitwarden.

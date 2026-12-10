@@ -61,5 +61,6 @@ Omit sections that would be empty. Keep the whole file short — a `design.md` t
 
 - Keep it code-agnostic: no line numbers, no `file:line` references.
 - Do not restate function signatures, option names or values, or file inventories — the code already says these.
+- Before adding rationale or a rejected alternative, grep the same `design.md` for that fact; never close a section with a sentence that only cross-references or restates what another section already records.
 - Every statement must survive a mechanical refactor (rename, reorder, restructure) unchanged. If it would not, encode it in the code at the relevant location.
 - Write in English (LLM-facing document).

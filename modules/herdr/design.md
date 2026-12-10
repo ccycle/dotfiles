@@ -148,3 +148,11 @@ Trade-offs of the hook:
 Rejected: `--disallowedTools` in top.env (lost on restore, and a second copy of the rule); a `permissions.deny` entry (settings apply to every session and cannot depend on the workspace).
 
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
+
+## Isolated Testing
+
+Testing keybindings or link handlers without touching the live session requires an isolated server:
+
+- Set `HOME` and `XDG_CONFIG_HOME` under a short path (such as `/private/tmp/hk`); longer scratchpad paths exceed the `sun_path` socket-length limit.
+- Unset `HERDR_*` and `SSH_AUTH_SOCK` and pass `--session <name>`. Never stop a test server using `HERDR_SESSION=<name>` alone from inside a live pane, because the inherited `HERDR_SOCKET_PATH` wins and stops the user's `default` session; confirm the test socket via `status server` before stopping it.
+- Drive keybindings from Python `pty.fork()` (`TIOCSWINSZ`, ~4 s drain, raw key bytes, plus a plain control key such as `\x07` to distinguish harness failure from binding failure). Simulate Ctrl+click via the socket method `pane.link.activate {pane_id, viewport_row, col}`, because pty-injected mouse bytes do not reach the client.

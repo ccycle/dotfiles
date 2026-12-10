@@ -72,3 +72,4 @@ Run from anywhere inside the repository (any worktree):
 - Target _health_ depends on what's actually running on this host at
   test time - every job except `job="prometheus"` may legitimately
   report down, and that's not treated as a failure (see design.md).
+- For ad-hoc Grafana render checks, `chrome --headless --screenshot` returns a page with no panels (virtual time ends before panels load); use the Playwright install in `modules/monitoring/tests/e2e/node_modules` (populated by the first run of this suite).

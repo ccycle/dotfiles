@@ -29,6 +29,8 @@ Pass a profile only when the user names one.
 On a host with comin enabled, the generation this script switches to stays until the next commit on `main` is deployed.
 To go back to comin's last deployment without pushing, run `comin deployment submit-latest` (no sudo; why comin does not revert on its own is in the [comin design](../../../modules/comin/design.md)).
 
+Already-running shells keep stale home-manager session variables because `__HM_SESS_VARS_SOURCED` is exported once per process tree. When a deployed env var change appears unapplied in an existing shell, compare it against `/etc/profiles/per-user/$USER/etc/profile.d/hm-session-vars.sh` and reload with `unset __HM_SESS_VARS_SOURCED; exec zsh -l`.
+
 ## Prerequisites
 
 - Run `verify-change` first to ensure no build errors

@@ -22,4 +22,6 @@ When in doubt, the deciding question is: would this skill still make sense with 
 
 Every skill directory must contain a `SKILL.md` with `name` and `description` front matter. A skill name must never exist in both trees — that is how the stale `smart-commit` duplicate was introduced.
 
+Before moving a skill between trees or making it global, grep the repository for callers of every script in it and delete unreferenced scripts instead of porting or extending them.
+
 `modules/agents/skills/` is also deployed to a work machine whose repositories live on GitHub. A skill there that talks to a forge picks the host from the origin URL, supports both `gh` (GitHub) and the Forgejo API, and fails hard on an unknown host.

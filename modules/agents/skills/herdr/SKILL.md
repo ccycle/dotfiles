@@ -41,6 +41,8 @@ herdr session
 
 Do not run bare `herdr` for discovery; it launches or attaches the TUI. Do not probe a mutating nested command by omitting arguments. Commands such as `herdr workspace create` are valid with defaults and will execute.
 
+Some subcommands that take both a positional argument and options require the positional argument first despite `--help` usage order (for example `herdr plugin action invoke <ACTION_ID> --plugin <ID>` and `herdr workspace report-metadata <WORKSPACE_ID> --source <ID>`).
+
 Most control commands return JSON. Read identifiers and state from those responses instead of predicting them.
 
 ## Understand layout, panes, and agents
