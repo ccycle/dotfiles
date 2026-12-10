@@ -80,6 +80,7 @@ check)
 esac
 
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
+  HERDR_CONFIG_PATH="$REPO_ROOT/modules/herdr/config.toml" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
   vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 

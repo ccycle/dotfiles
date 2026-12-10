@@ -38,6 +38,11 @@ Verified empirically:
 - [modules/herdr/config.toml](../../modules/herdr/config.toml)'s actual `prefix+ctrl+r` ->
   `persiyanov.reviewr.toggle` binding opened the reviewr panel.
 
+[scripts/run.sh](scripts/run.sh) sets `HERDR_CONFIG_PATH` to the checkout's own
+[modules/herdr/config.toml](../../modules/herdr/config.toml). The live `~/.config/herdr/config.toml` is a
+symlink into the main checkout, so without it a tape run from a worktree
+would test main's bindings and a broken binding would surface only after merge.
+
 ### The Nested-herdr Guard
 
 Running `herdr --session <name>` from inside another herdr-managed pane
