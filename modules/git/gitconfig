@@ -41,7 +41,7 @@
 # Same reason as Forgejo above: the login keychain cannot be written from SSH
 # sessions, so `oauth -device` re-runs the device flow on every push. Read a
 # push-capable PAT from rbw instead. Overridden per org by profile-specific
-# config (e.g. the work PAT for herp-inc-hq in dotfiles-work).
+# config in a consuming flake.
 [credential "https://github.com"]
     helper =
     username = ccycle
