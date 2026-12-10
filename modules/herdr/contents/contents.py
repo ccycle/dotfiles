@@ -1204,6 +1204,7 @@ def cmd_picker(args):
         fzf_cmd = [
             "fzf",
             "--ansi",
+            "--no-hscroll",
             "--height=100%",
             "--layout=reverse",
             "--border",
