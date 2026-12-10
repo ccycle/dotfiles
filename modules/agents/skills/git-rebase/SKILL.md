@@ -17,7 +17,10 @@ Arguments: `$ARGUMENTS`
    - Run `git branch --show-current` to identify the current branch.
    - If on `main` or `master`, warn the user and abort — rebasing these branches is unsafe.
    - Run `git status` to check for uncommitted changes.
-   - If unstaged or staged changes exist, run `git stash` to save them before proceeding.
+   - If `git status --porcelain` lists intent-to-add entries (` A <file>`, left by `git add -N`), run `git add <file>` on each first.
+     `git stash` and `git rebase --autostash` refuse such entries with `Entry '<file>' not uptodate. Cannot merge.`
+   - If unstaged or staged changes exist, run `git stash push -u -m "<unique-tag>"` and record the entry's SHA from `git stash list --format='%H %gs'`.
+     Every worktree of the repository shares one stash stack, so another session may push or pop entries while this rebase runs.
 
 2. **Resolve Target & Fetch**
    - Determine the rebase target from `$ARGUMENTS`:
@@ -46,7 +49,9 @@ Arguments: `$ARGUMENTS`
    - Repeat until `git status` shows no more conflicts and the rebase completes.
 
 5. **Restore Stash**
-   - If changes were stashed in step 1, run `git stash pop` to restore them.
+   - If changes were stashed in step 1, run `git stash apply <sha>` with the recorded SHA.
+     Files staged from intent-to-add come back as staged new files.
+   - Find the entry's current `stash@{n}` with `git stash list --format='%gd %gs'` by its tag, then run `git stash drop stash@{n}`.
 
 6. **Result Report**
    - Run `git log --oneline <target>..HEAD` to show the rebased commits.
