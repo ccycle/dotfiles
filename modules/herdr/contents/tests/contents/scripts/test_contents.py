@@ -208,10 +208,19 @@ esac
         self.assertIn(f"worktree open --path {os.path.realpath(str(wt_closed))} --focus", self.herdr_log.read_text(encoding="utf-8"))
 
         contents.main(["note", "--cwd", str(wt_open), "Investigation note body"])
-        contents.main(["note", "--cwd", str(wt_open), "--append", "Second line"])
+        contents.main(["note", "--cwd", str(wt_open), "--append", "Second line needle_token"])
         note_content = contents.note_text_for(shown)
         self.assertIn("Investigation note body", note_content)
-        self.assertIn("Second line", note_content)
+        self.assertIn("Second line needle_token", note_content)
+
+        current_lines = contents.render_picker_lines(
+            {"mode": "current", "archived": False, "current_key": shown["entry_key"], "current_ws": "w1"}
+        )
+        all_lines = contents.render_picker_lines(
+            {"mode": "all", "archived": False, "current_key": shown["entry_key"], "current_ws": "w1"}
+        )
+        self.assertTrue(any("needle_token" in l for l in current_lines))
+        self.assertTrue(any("needle_token" in l for l in all_lines))
 
         contents.main(["remove", "--cwd", str(wt_open), "https://reports.mac-mini-m4-pro.internal/agent-reports/dotfiles/r.html"])
         buf2 = io.StringIO()

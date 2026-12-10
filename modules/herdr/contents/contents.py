@@ -659,13 +659,15 @@ def entry_matches_query(entry, query):
         note_text_for(entry),
     ]
     for link in entry.get("links") or []:
+        url = link.get("url") or ""
         haystacks.extend(
             [
-                link.get("url") or "",
+                url,
                 link.get("norm_url") or "",
                 link.get("ref") or "",
                 link.get("title") or "",
                 link.get("kind") or "",
+                linked_md_body(url),
             ]
         )
         if norm_q and (link.get("norm_url") or "").lower() == norm_q:
@@ -862,6 +864,35 @@ def kind_color(kind):
     return ANSI_YELLOW
 
 
+def flatten_text(text, max_len=4000):
+    collapsed = " ".join(text.split())
+    return collapsed[:max_len]
+
+
+def format_note_display(note_body):
+    lines = [ln.strip() for ln in note_body.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    first_line = lines[0].lstrip("# ").strip() or lines[0]
+    rest = flatten_text(" ".join(lines[1:]))
+    if rest:
+        return f"{ANSI_YELLOW}[note]{ANSI_RESET} {first_line}  {ANSI_DIM}{rest}{ANSI_RESET}"
+    return f"{ANSI_YELLOW}[note]{ANSI_RESET} {first_line}"
+
+
+def linked_md_body(url, max_bytes=4096):
+    if not url.startswith("file://"):
+        return ""
+    path = url[len("file://"):]
+    if not path.lower().endswith(".md") or not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+            return flatten_text(fh.read(max_bytes))
+    except OSError:
+        return ""
+
+
 def render_picker_lines(state):
     mode = state.get("mode", "current")
     archived = bool(state.get("archived", False))
@@ -885,6 +916,7 @@ def render_picker_lines(state):
         agent_status = entry.get("agent_status") or live_status
         ws_label = entry.get("workspace_label") or entry.get("branch") or key
         links = entry.get("links") or []
+        note_body = note_text_for(entry).strip()
 
         if mode == "current":
             for link in links:
@@ -892,15 +924,15 @@ def render_picker_lines(state):
                 col = kind_color(link.get("kind"))
                 title = link.get("title") or ""
                 url = link.get("url") or ""
+                md_snippet = linked_md_body(url)
+                extra = f"  {ANSI_DIM}{md_snippet}{ANSI_RESET}" if md_snippet else ""
                 if title:
-                    display = f"{col}[{tag}]{ANSI_RESET} {title}  {ANSI_DIM}{url}{ANSI_RESET}"
+                    display = f"{col}[{tag}]{ANSI_RESET} {title}  {ANSI_DIM}{url}{ANSI_RESET}{extra}"
                 else:
-                    display = f"{col}[{tag}]{ANSI_RESET} {url}"
+                    display = f"{col}[{tag}]{ANSI_RESET} {url}{extra}"
                 lines.append("\t".join([key, "link", url, ws_id, checkout, live_status, display]))
-            note_body = note_text_for(entry).strip()
             if note_body:
-                first_line = next((ln.lstrip("# ").strip() for ln in note_body.splitlines() if ln.strip()), "Workspace note")
-                display = f"{ANSI_YELLOW}[note]{ANSI_RESET} {first_line}"
+                display = format_note_display(note_body)
                 lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
             elif not links:
                 summary = entry.get("summary") or "(no links yet — ctrl-e: add note, ctrl-r: sync PR)"
@@ -909,16 +941,21 @@ def render_picker_lines(state):
         else:
             sc = status_color(agent_status)
             ws_badge = f"{ANSI_BOLD}{ws_label}{ANSI_RESET} {sc}[{agent_status}]{ANSI_RESET}"
-            if links:
-                for link in links:
-                    tag = link.get("ref") or link.get("kind") or "ref"
-                    kc = kind_color(link.get("kind"))
-                    title = link.get("title") or entry.get("summary") or ""
-                    url = link.get("url") or ""
-                    detail = f"{title} {ANSI_DIM}{url}{ANSI_RESET}" if title else url
-                    display = f"{ws_badge}  {kc}[{tag}]{ANSI_RESET} {detail}"
-                    lines.append("\t".join([key, "link", url, ws_id, checkout, live_status, display]))
-            else:
+            for link in links:
+                tag = link.get("ref") or link.get("kind") or "ref"
+                kc = kind_color(link.get("kind"))
+                title = link.get("title") or entry.get("summary") or ""
+                url = link.get("url") or ""
+                md_snippet = linked_md_body(url)
+                extra = f"  {ANSI_DIM}{md_snippet}{ANSI_RESET}" if md_snippet else ""
+                detail = f"{title} {ANSI_DIM}{url}{ANSI_RESET}{extra}" if title else f"{url}{extra}"
+                display = f"{ws_badge}  {kc}[{tag}]{ANSI_RESET} {detail}"
+                lines.append("\t".join([key, "link", url, ws_id, checkout, live_status, display]))
+            if note_body:
+                note_display = format_note_display(note_body)
+                display = f"{ws_badge}  {note_display}"
+                lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
+            elif not links:
                 summary = entry.get("summary") or "(note)"
                 display = f"{ws_badge}  {ANSI_DIM}{summary}{ANSI_RESET}"
                 lines.append("\t".join([key, "workspace", "", ws_id, checkout, live_status, display]))
