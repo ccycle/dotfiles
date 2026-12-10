@@ -60,6 +60,19 @@ function check_no_override_input() {
   echo ""
 }
 
+function check_no_downstream_names() {
+  echo "=== 🏷️ Checking for downstream consuming-flake names ==="
+  local hits
+  hits="$(git -C "${REPO_ROOT}" grep --untracked -nE -- 'dotfiles-work([^A-Za-z0-9_-]|$)' -- ':!.agents/skills/verify-change/scripts/check.sh' || true)"
+  if [ -n "${hits}" ]; then
+    echo "${hits}"
+    echo '❌ Downstream flake names are forbidden in dotfiles; write "a consuming flake" instead.' >&2
+    return 1
+  fi
+  echo "✅ No downstream flake names found."
+  echo ""
+}
+
 function check_herdr_config() {
   echo "=== 🖥️ Checking herdr config ==="
   "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-herdr-config.sh" "${REPO_ROOT}/modules/herdr/config.toml"
@@ -385,6 +398,9 @@ check_unreferenced_scripts
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
+
+# 2.56. downstream consuming-flake names
+check_no_downstream_names
 
 check_herdr_config
 
