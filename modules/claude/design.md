@@ -28,3 +28,12 @@ Anything the guard cannot resolve statically (command substitution, undefined va
 
 Heredoc bodies are treated as data by both the rm guard and the secret hook, except when the line also names a shell or `eval`, `source` or `.`.
 A heredoc fed to another interpreter (`python3 - <<EOF`) is not inspected, which matches how neither hook ever covered that interpreter.
+
+## Trade-offs of the Data Argument Rule
+
+The rm guard also treats a whole quoted, expansion-free argument as data when the command that receives it is on a short allowlist of programs that cannot run it as shell. It uses an allowlist, not a list of shell wrappers, because the set of programs that can run their arguments has no end. A missing data program costs one click, but a missing wrapper would hide a real deletion.
+
+- Search patterns (`grep`, `rg`) are data even when piped, because these programs print lines from their input files, not the pattern.
+- Filters and substitutions (`jq`, `perl`, `sed`) print their argument's text, so they count as data only when nothing in the command is piped and there is no command or process substitution. Their output then cannot reach a shell in that same command.
+- A `perl` or `sed` argument counts as data only if it is a chain of `s`, `y` or `tr` edits with no `e` flag and no `{`. Without that check, `/e`, `@{[ ]}` and `(?{ })` would run code.
+- The guard still misses a data program that writes `rm -r` into a file which a later command runs, for example `sed ... > x.sh; ./x.sh`. Writing the file with the Edit tool and then running it has the same gap, and the guard has never covered it.

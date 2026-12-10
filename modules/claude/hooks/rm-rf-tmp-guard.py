@@ -5,7 +5,7 @@ import re
 import shlex
 import sys
 
-from shell_text import EXECUTING_WORDS, without_data_heredocs
+from shell_text import EXECUTING_WORDS, without_data_arguments, without_data_heredocs
 
 OPTION = r"(?:-[rRfvd]+|--recursive|--force|--verbose)"
 LITERAL = r"[A-Za-z0-9_./,:@%+=*?-]"
@@ -167,7 +167,7 @@ def every_rm_removes_only_disposable(text, cwd):
 def decide(command, cwd):
     if removes_only_disposable(command, cwd):
         return "allow", "every rm target is a literal path strictly inside a temporary directory or the current herdr worktree (outside .git)"
-    text = without_data_heredocs(command)
+    text = without_data_arguments(without_data_heredocs(command))
     if RECURSIVE_RM_ANYWHERE.search(text_that_may_run(text)):
         if every_rm_removes_only_disposable(text, cwd):
             return None, None
