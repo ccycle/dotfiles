@@ -61,3 +61,4 @@ Guidelines:
    ```bash
    gh pr create --web --title "<title>" --body "<body>"
    ```
+4. Once the PR is created and `herdr-contents` is in `PATH`, sync or record it on the current workspace (`herdr-contents sync --force` or `herdr-contents add <pr-url> --kind pr --title "<title>" --added-by open-pr`).

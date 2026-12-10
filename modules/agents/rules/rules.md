@@ -110,3 +110,11 @@ Every instruction serves a problem the user wants solved; the work is judged aga
 ## Japanese Output
 
 Before writing any Japanese text — a chat reply, a file, a commit message, or an artifact — load the `japanese-writing` skill and follow it.
+
+## Workspace Contents Tracking
+
+When running in a Herdr workspace or worktree and `herdr-contents` is in `PATH`, keep the workspace's link collection current so the user can jump from any workspace to its PR, issue, report, or note (`prefix+u`) and reverse-lookup URLs (`prefix+shift+u`):
+
+- Set a one-line goal when starting from an issue, PR, alert, or prompt: `herdr-contents set-summary "<goal>"`.
+- Record key links as they arise: `herdr-contents add <url> --kind <pr|issue|report|preview|note|doc|ref> --title "<short title>"`.
+- Before creating a new worktree for a URL or PR/issue number, check `herdr-contents find <url-or-ref>` for an existing workspace.

@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>]
+Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--summary <text>]
        dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
@@ -14,8 +14,9 @@ prompt in <path>. Does not wait for the agent.
                    worktree of <branch> instead of creating a worktree. Fails if
                    the branch has no worktree, no agent, or an agent that is
                    working or blocked.
-  --model <id>  Forwarded to the agent CLI as `--model <id>`.
-                Omit it to use the agent CLI's own default.
+  --model <id>     Forwarded to the agent CLI as `--model <id>`.
+                   Omit it to use the agent CLI's own default.
+  --summary <text> Optional one-line summary recorded in herdr-contents.
 EOF
 }
 
@@ -24,7 +25,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model='' into=''
+name='' prompt_file='' base='' kind='' model='' into='' summary=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
   --kind) kind=${2:?--kind needs a value} ;;
   --model) model=${2:?--model needs a value} ;;
   --into) into=${2:?--into needs a value} ;;
+  --summary) summary=${2:?--summary needs a value} ;;
   -h | --help)
     usage
     exit 0
@@ -50,7 +52,7 @@ done
 [ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
 
 if [ -n "$into" ]; then
-  for v in name base kind model; do
+  for v in name base kind model summary; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
   path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
@@ -74,8 +76,22 @@ done
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-pane_id=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
-  --branch "$name" --no-focus --json | jq -er '.result.root_pane.pane_id')
+created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
+  --branch "$name" --no-focus --json)
+pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
+ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
+
+if command -v herdr-contents >/dev/null 2>&1 && [ -n "$ws_id" ]; then
+  if [ -z "$summary" ]; then
+    summary=$(grep -Ev '^[[:space:]]*($|#|Read ~/.claude/|Bar:|Use the skill:)' "$prompt_file" | head -n 1 | cut -c1-140 || true)
+  fi
+  if [ -n "$summary" ]; then
+    herdr-contents set-summary --workspace "$ws_id" "$summary" >/dev/null 2>&1 || true
+  fi
+  while IFS= read -r ref_url; do
+    [ -n "$ref_url" ] && herdr-contents add --workspace "$ws_id" --added-by dispatch "$ref_url" >/dev/null 2>&1 || true
+  done < <(grep -oE 'https?://[^[:space:]>)\]"'\'']+/(pulls?|issues)/[0-9]+[^[:space:]>)\]"'\'']*' "$prompt_file" | head -n 5 || true)
+fi
 
 agent_args=()
 [ "$kind" != opencode ] || agent_args+=(--auto)

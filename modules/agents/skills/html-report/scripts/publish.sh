@@ -43,4 +43,8 @@ slug="${2:-$([[ -n $common_dir ]] && basename "$(dirname "$common_dir")")}"
 rel="$slug/$(date +%Y%m%d-%H%M%S)-$(basename "$src")"
 mkdir -p "$dir/$slug"
 cp "$src" "$dir/$rel"
-echo "${url:-$dir}/$rel"
+out="${url:-$dir}/$rel"
+if command -v herdr-contents >/dev/null 2>&1 && { [ -n "${HERDR_WORKSPACE_ID:-}" ] || [ -n "$common_dir" ]; }; then
+  herdr-contents add "$out" --kind report --title "$(basename "$src" .html)" --added-by html-report >/dev/null 2>&1 || true
+fi
+echo "$out"

@@ -68,5 +68,6 @@ printf '%s\n' "${template//@PROMETHEUS@/$prometheus_lines}" >"$prompt"
 
 cd "$REPO_DIR"
 base=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')
-"$DISPATCH" --name "$branch" --prompt-file "$prompt" --base "$base" --kind claude
+summary_items=$(printf '%s, ' "${new[@]}")
+"$DISPATCH" --name "$branch" --prompt-file "$prompt" --base "$base" --kind claude --summary "Alert: ${summary_items%, }"
 dispatched=1

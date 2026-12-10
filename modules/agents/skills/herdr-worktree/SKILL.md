@@ -123,6 +123,7 @@ main repo or any other directory.
 ### Reusing an existing worktree
 
 Before creating a worktree for a task, run `herdr worktree list` and compare its branch names with the task and the branches or PRs named in this conversation.
+When the task names a URL, PR, or issue number and `herdr-contents` is in `PATH`, also run `herdr-contents find <url-or-ref>` to locate any existing workspace linked to that target.
 Do not read the codebase for this.
 When a worktree already holds related work, do not create a new one.
 Send the prompt to its agent instead (see "herdr backend"); if the match is uncertain, ask with AskUserQuestion and offer the existing worktree first.
