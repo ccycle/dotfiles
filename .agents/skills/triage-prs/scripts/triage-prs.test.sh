@@ -127,4 +127,17 @@ code=$?
 check "merge.sh fails when the post-merge fetch fails twice" "$code" 1
 check "merge.sh gives up after two post-merge fetches" "$(fetch_calls)" 2
 
+self="$tmp/main/self"
+mkdir -p "$self"
+cp "$here/triage.sh" "$self/triage.sh"
+printf '#!/usr/bin/env bash\nprintf "5\\tb\\tHEAD\\tyes\\tsuccess\\twX:p1\\tworking\\n"\n' >"$self/prs.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$self/ci-state.sh"
+printf '#!/usr/bin/env bash\necho merged >>"%s/merge.log"\n' "$tmp" >"$self/merge.sh"
+chmod +x "$self"/*.sh
+check "triage.sh merges a busy agent's PR when that agent itself runs it" \
+  "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 merged')" 1
+check "triage.sh skips a busy agent's PR when another pane runs it" \
+  "$(HERDR_PANE_ID=wY:p1 "$self/triage.sh" 5 | grep -v '^log:')" "#5 skip: agent wX:p1 is working"
+check "triage.sh called merge.sh only for the PR's own agent" "$(wc -l <"$tmp/merge.log" | tr -d ' ')" 1
+
 exit "$failures"

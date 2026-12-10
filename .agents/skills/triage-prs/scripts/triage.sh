@@ -30,8 +30,10 @@ for n in "$@"; do
   IFS=$'\t' read -r _ branch head on_main _ pane status <<<"$row"
   case "$status" in
   working | blocked)
-    echo "#$n skip: agent $pane is $status"
-    continue
+    [ "$pane" = "${HERDR_PANE_ID-}" ] || {
+      echo "#$n skip: agent $pane is $status"
+      continue
+    }
     ;;
   esac
   sha="$(git -C "$here" rev-parse "$head")"

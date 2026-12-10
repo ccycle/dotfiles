@@ -31,7 +31,7 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
 ## Delegating a failure
 
 Use the pane from the `triage.sh` line as the target of `herdr agent` (see the [herdr skill](../../../modules/agents/skills/herdr/SKILL.md)); agents are not always named after their branch.
-`triage.sh` skips a PR whose agent is `working` or `blocked`; come back to it later, or report it if it stays blocked.
+`triage.sh` skips a PR whose agent is `working` or `blocked`, unless that agent is the one running it; come back to it later, or report it if it stays blocked.
 If the worktree has no agent (`none` in `prs.sh`), run `herdr tab create --cwd <worktree> --label <branch>`, then `herdr agent start <branch> --kind claude --pane <root_pane>`.
 
 Send the prompt with `herdr agent prompt <pane> "<prompt>" --wait --timeout 3600000 >/dev/null`.
