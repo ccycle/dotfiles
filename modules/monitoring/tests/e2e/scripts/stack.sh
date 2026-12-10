@@ -118,12 +118,8 @@ derive_env() {
   export NOTIFY_URL_FILE NOTIFY_CA_FILE
   export GRAFANA_PROVISIONING_DIR GRAFANA_DASHBOARDS_DIR
   export GRAFANA_ADMIN_PASSWORD GRAFANA_ROOT_URL
+  mkdir -p "$STATE_DIR"
   write_env_file
-  # Matches options.nix's own launchd pre-start (mkdir + world-writable):
-  # prometheus/loki both run as non-root in-container users writing to
-  # these bind mounts.
-  mkdir -p "$MONITORING_DATA_DIR/prometheus" "$MONITORING_DATA_DIR/loki" "$MONITORING_DATA_DIR/tempo"
-  chmod -R 777 "$MONITORING_DATA_DIR"
   echo "http://127.0.0.1:9/e2e-never-notifies" >"$NOTIFY_URL_FILE"
   printf '[{"targets":["%s"]}]\n' "$GRAFANA_ROOT_URL" >"$PROBE_TARGETS"
 }
