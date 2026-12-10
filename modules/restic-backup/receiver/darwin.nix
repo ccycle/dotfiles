@@ -15,6 +15,7 @@ let
   cfg = root.receiver;
   domain = "${config.networking.hostName}.internal";
   repoDir = "${vol}/restic-backup/repos";
+  docker = "${pkgs.docker}/bin/docker";
 in
 {
   config = mkIf cfg.enable {
@@ -52,14 +53,22 @@ in
         StandardErrorPath = "/var/log/restic-rest-server.log";
       };
       script = ''
+        set -euo pipefail
         ${optionalString (hasPrefix "/Volumes/" vol) (waitForMount vol)}
-        mkdir -p "${repoDir}"
-        exec ${pkgs.restic-rest-server}/bin/rest-server \
-          --listen 127.0.0.1:${toString cfg.port} \
-          --path "${repoDir}" \
-          --append-only \
-          --private-repos \
-          --htpasswd-file ${config.sops.secrets.restic_rest_htpasswd.path}
+        until [ -S /var/run/docker.sock ]; do
+          echo "Waiting for OrbStack socket..."
+          sleep 5
+        done
+
+        HTPASSWD=$(cat ${config.sops.secrets.restic_rest_htpasswd.path})
+        export HTPASSWD
+        ${docker} rm -f restic-rest-server >/dev/null 2>&1 || true
+        exec ${docker} run --rm --name restic-rest-server \
+          -p 127.0.0.1:${toString cfg.port}:8000 \
+          -v "${repoDir}:/data" \
+          -e HTPASSWD \
+          --entrypoint sh ${root.images.restServer} -c \
+          'printf "%s\n" "$HTPASSWD" >/tmp/htpasswd && exec rest-server --listen :8000 --path /data --append-only --private-repos --htpasswd-file /tmp/htpasswd'
       '';
     };
 
@@ -82,15 +91,18 @@ in
         trap 'rc=$?; record_task_metrics prune ${root.textfileDir} "$start" "$rc"' EXIT
 
         ${optionalString (hasPrefix "/Volumes/" vol) (waitForMount vol)}
-        export RESTIC_REPOSITORY="${repoDir}/${cfg.writerUser}"
-        export RESTIC_PASSWORD_FILE=${config.sops.secrets.restic_repository_password.path}
-        restic=${pkgs.restic}/bin/restic
+        RESTIC_PASSWORD=$(cat ${config.sops.secrets.restic_repository_password.path})
+        export RESTIC_PASSWORD
+        restic() {
+          ${docker} run --rm -e RESTIC_PASSWORD -v "${repoDir}/${cfg.writerUser}:/repo" \
+            ${root.images.restic} --repo /repo "$@"
+        }
 
-        $restic forget --prune --retry-lock 2h \
+        restic forget --prune --retry-lock 2h \
           --keep-daily ${toString cfg.keepDaily} \
           --keep-weekly ${toString cfg.keepWeekly} \
           --keep-monthly ${toString cfg.keepMonthly}
-        $restic check --retry-lock 2h
+        restic check --retry-lock 2h
       '';
     };
   };

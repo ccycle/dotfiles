@@ -9,6 +9,16 @@ if [ -z "${RESTIC_APPEND_ONLY_TEST_INNER:-}" ]; then
     nixpkgs#restic nixpkgs#restic-rest-server nixpkgs#apacheHttpd nixpkgs#curl nixpkgs#jq -c "${BASH_SOURCE[0]}"
 fi
 
+images="$SUITE_DIR/../../images.json"
+for pair in "restic:$(restic version | cut -d' ' -f2)" "restServer:$(rest-server --version | cut -d' ' -f4)"; do
+  key=${pair%%:*} version=${pair#*:}
+  tag=$(jq -r ".$key" "$images")
+  [ "${tag##*:}" = "$version" ] || {
+    echo "FAIL $images $key is $tag, but this test exercises nixpkgs $version; bump one to match the other"
+    exit 1
+  }
+done
+
 work="$(mktemp -d)"
 server_pid=""
 cleanup() {

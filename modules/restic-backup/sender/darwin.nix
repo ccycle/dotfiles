@@ -14,8 +14,11 @@ let
   cfg = root.sender;
   hostName = config.networking.hostName;
   docker = "${pkgs.docker}/bin/docker";
-  stage = "${vol}/restic-backup/staging";
+  stateDir = "/private/var/lib/restic-backup";
+  stage = "${stateDir}/staging";
   caFile = ../../monitoring/ca + "/${cfg.receiverHost}-root.pem";
+  mountReadOnly = p: ''-v "${p}:${p}:ro"'';
+  forgejoDumps = "${forgejo.dataDir}/dumps";
 
   forgejo = config.services.forgejo;
   opencloud = config.services.opencloud;
@@ -24,8 +27,9 @@ let
 
   dumpSteps = concatStringsSep "\n" (
     optional forgejo.enable ''
-      recent_dumps=$(find "${forgejo.dataDir}/dumps" -name 'forgejo-dump-*.zip' -mtime -2)
-      [ -n "$recent_dumps" ] || fail "no Forgejo dump newer than 2 days in ${forgejo.dataDir}/dumps"
+      recent_dumps=$(${docker} run --rm --entrypoint find ${mountReadOnly forgejoDumps} ${root.images.restic} \
+        "${forgejoDumps}" -name 'forgejo-dump-*.zip' -mtime -2)
+      [ -n "$recent_dumps" ] || fail "no Forgejo dump newer than 2 days in ${forgejoDumps}"
     ''
     ++ optional pocketId.enable ''
       ${docker} exec -i "$(compose_container pocket-id pocket-id)" /app/pocket-id export --path - > "$stage/pocket-id-export.zip"
@@ -39,7 +43,7 @@ let
   );
 
   sources =
-    optional forgejo.enable "${forgejo.dataDir}/dumps"
+    optional forgejo.enable forgejoDumps
     ++ optional pocketId.enable "${pocketId.keyDir}/encryption_key"
     ++ optionals immich.enable [
       immich.uploadDir
@@ -107,16 +111,23 @@ in
 
         stage="${stage}"
         rm -rf "$stage"
-        mkdir -p "$stage"
+        mkdir -p "$stage" "${stateDir}/cache"
+        chown ${config.system.primaryUser} "${stateDir}" "$stage" "${stateDir}/cache"
+        chmod 700 "${stateDir}"
         ${dumpSteps}
 
         export RESTIC_REPOSITORY="rest:https://${hostName}:$(cat ${config.sops.secrets.restic_rest_password.path})@backup.${cfg.receiverHost}.internal/${hostName}/"
-        export RESTIC_PASSWORD_FILE=${config.sops.secrets.restic_repository_password.path}
-        export RESTIC_CACERT=${caFile}
-        restic=${pkgs.restic}/bin/restic
+        RESTIC_PASSWORD=$(cat ${config.sops.secrets.restic_repository_password.path})
+        export RESTIC_PASSWORD
+        restic() {
+          ${docker} run --rm -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e RESTIC_CACERT=/ca.pem \
+            -v "${caFile}:/ca.pem:ro" -v "${stateDir}/cache:/root/.cache/restic" \
+            ${mountReadOnly stage} ${concatMapStringsSep " " mountReadOnly sources} \
+            ${root.images.restic} "$@"
+        }
 
-        $restic cat config >/dev/null 2>&1 || $restic init
-        $restic backup --host ${hostName} --tag restic-backup "$stage" ${
+        restic cat config >/dev/null 2>&1 || restic init
+        restic backup --host ${hostName} --tag restic-backup "$stage" ${
           concatMapStringsSep " " (p: ''"${p}"'') sources
         }
       '';

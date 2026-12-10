@@ -9,6 +9,13 @@
       description = "Shell function record_task_metrics, sourced by the sender and prune jobs.";
     };
 
+    images = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      readOnly = true;
+      default = lib.importJSON ./images.json;
+      description = "Container images that run restic and rest-server in OrbStack, where macOS TCC does not block access to external volumes.";
+    };
+
     textfileDir = lib.mkOption {
       type = lib.types.str;
       readOnly = true;

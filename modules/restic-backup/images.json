@@ -1,0 +1,4 @@
+{
+  "restic": "restic/restic:0.18.1",
+  "restServer": "restic/rest-server:0.14.0"
+}
