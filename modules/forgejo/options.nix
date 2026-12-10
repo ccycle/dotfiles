@@ -265,8 +265,6 @@ in
           fi
           export FORGEJO_CADDY_CA_CERT="$FORGEJO_CADDY_CA_DST"
 
-          mkdir -p "$FORGEJO_DATA_DIR"
-
           # --abort-on-container-exit: compose.yaml intentionally has no
           # `restart:` on this container (see its comment) so Docker itself
           # never restarts it at daemon-startup, racing macOS's external-

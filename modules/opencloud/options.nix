@@ -223,8 +223,6 @@ in
         export OPENCLOUD_OIDC_CLIENT_ID="opencloud-web"
         export OPENCLOUD_OIDC_PROXY_CLIENT_ID="opencloud-web"
 
-        mkdir -p "$OPENCLOUD_DATA_DIR" "$OPENCLOUD_CONFIG_DIR" "$OPENCLOUD_USER_FILES_DIR"
-
         # --abort-on-container-exit: see modules/forgejo/options.nix for why
         # self-healing on crash must go through this launchd restart path
         # rather than compose.yaml's `restart:` (removed there on purpose).

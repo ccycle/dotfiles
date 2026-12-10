@@ -448,11 +448,6 @@ in
         export GITLAB_LOGS_DIR="${cfg.gitlabLogsDir}"
         export HOSTNAME="${config.networking.hostName}"
 
-        mkdir -p "$MONITORING_DATA_DIR/prometheus" \
-                 "$MONITORING_DATA_DIR/loki" \
-                 "$MONITORING_DATA_DIR/tempo"
-        chmod -R 777 "$MONITORING_DATA_DIR"
-
         # --abort-on-container-exit: see modules/forgejo/options.nix for why
         # self-healing on crash must go through this launchd restart path
         # rather than compose.yaml's `restart:` (removed there for

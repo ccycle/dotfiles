@@ -167,8 +167,6 @@ in
         export NAVIDROME_MUSIC_DIR="${cfg.musicDir}"
         export NAVIDROME_PORT="${toString cfg.port}"
 
-        mkdir -p "$NAVIDROME_DATA_DIR"
-
         # --abort-on-container-exit: see modules/forgejo/options.nix for why
         # self-healing on crash must go through this launchd restart path
         # rather than compose.yaml's `restart:` (removed there on purpose).

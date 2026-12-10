@@ -115,8 +115,6 @@ in
         export IMMICH_SERVER_URL="https://immich.${config.networking.hostName}.internal"
         export IMMICH_HOST_DOMAIN="immich.${config.networking.hostName}.internal"
 
-        mkdir -p "$IMMICH_UPLOAD_DIR" "$IMMICH_DB_DIR" "$IMMICH_PHOTO_DIR"
-
         # Immich has no env-var interface for OAuth (only IMMICH_CONFIG_FILE,
         # which loads a full system-config YAML/JSON). Regenerate that file
         # on every start, next to the other sops-nix runtime secrets rather
