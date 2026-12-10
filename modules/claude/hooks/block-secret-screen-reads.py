@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import shlex
 import sys
 
@@ -17,6 +18,8 @@ SEPARATORS = {"|", "||", "&&", ";", "&", "(", ")", ";;", "|&"}
 ROTATE = ".agents/skills/credentials-manager/scripts/secret-rotate.sh"
 BWS_AGENT = "~/.claude/skills/bws/scripts/bws-agent"
 SHELLS = {"bash", "sh", "zsh"}
+EXISTENCE_TEST_OPERATORS = {"-e", "-s", "-f", "-L"}
+LITERAL_PATH = re.compile(r"[\w./@+-]+")
 
 
 def split(text):
@@ -101,6 +104,20 @@ def references_secret_path(segment):
     return None
 
 
+def only_tests_existence(segment):
+    if segment[:1] == ["["] and segment[-1:] == ["]"]:
+        operands = segment[1:-1]
+    elif segment[:1] == ["test"]:
+        operands = segment[1:]
+    else:
+        return False
+    return (
+        len(operands) == 2
+        and operands[0] in EXISTENCE_TEST_OPERATORS
+        and LITERAL_PATH.fullmatch(operands[1]) is not None
+    )
+
+
 def calls_bare_bws_secret(segment):
     i = command_word(segment)
     return i is not None and os.path.basename(segment[i]) == "bws" and "secret" in segment[i + 1:]
@@ -137,10 +154,11 @@ def main():
             )
 
         secret_path = references_secret_path(segment)
-        if secret_path:
+        if secret_path and not only_tests_existence(segment):
             block(
                 f"Blocked: `{shlex.join(segment)}` references secret path `{secret_path}`. "
-                "Do not read rendered sops secrets or Nix access tokens into command output."
+                "Do not read rendered sops secrets or Nix access tokens into command output. "
+                "To check that one exists, run `test -e <path>` with a literal path and nothing else in that command."
             )
 
 

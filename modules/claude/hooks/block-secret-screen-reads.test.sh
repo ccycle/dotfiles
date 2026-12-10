@@ -60,6 +60,15 @@ expect 2 "head /etc/nix/nix-access-tokens.conf blocked" "head /etc/nix/nix-acces
 expect 2 "redirect from /run/secrets/foo blocked" "cat </run/secrets/foo"
 expect 2 "bash -c reading /run/secrets/foo blocked" "bash -c 'cat /run/secrets/foo'"
 expect 2 "private /etc/nix/nix-access-tokens.conf blocked" "cat /private/etc/nix/nix-access-tokens.conf"
+expect 0 "test -e on a secret path allowed" "test -e /run/secrets/foo"
+expect 0 "[ -s ] on a secret path allowed" "[ -s /run/secrets/foo ]"
+expect 0 "existence tests chained with echo allowed" "test -f /run/secrets/foo && echo present || echo MISSING"
+expect 2 "test comparing secret contents blocked" 'test "$(cat /run/secrets/foo)" = x'
+expect 2 "existence test then cat blocked" "[ -e /run/secrets/foo ] && cat /run/secrets/foo"
+expect 2 "quoted substitution in test operand blocked" 'test -e "$(cat /run/secrets/foo >/tmp/x)"'
+expect 2 "assignment prefix reading a secret blocked" 'x="$(cat /run/secrets/foo)" test -e /run/secrets/foo'
+expect 2 "test with a redirect blocked" "test -e /run/secrets/foo </run/secrets/foo"
+expect 2 "ls of the secrets directory blocked" "ls /run/secrets/"
 reason="$(jq -n --arg c "bws secret list p" '{tool_name: "Bash", tool_input: {command: $c}}' | "$hook" 2>&1 >/dev/null)"
 case "$reason" in
 *bws-agent*) echo "ok   refusal message names bws-agent" ;;
