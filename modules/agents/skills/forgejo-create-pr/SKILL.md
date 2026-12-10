@@ -105,9 +105,9 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 - Answer a claim the code disproves with the concrete disproof (the command and its output, or the `file:line`).
 - Escalate anything touching secrets, auth, billing, or data loss to the user instead of deciding it.
 
-11. **Start the Retro**
+11. **Reflect After Merge**
 
-- When `HERDR_ENV=1`, start the retro skill for this PR right after steps 8 and 10, without asking; it waits for the merge in the background.
+- When `HERDR_ENV=1`, start the reflect skill for this PR right after steps 8 and 10, without asking; it waits for the merge in the background.
 - Review comments that arrive while it waits go through step 10; the wait keeps running.
 
 ## Sources

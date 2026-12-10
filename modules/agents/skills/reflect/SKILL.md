@@ -1,10 +1,10 @@
 ---
-name: retro
-description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and offer cleanup. Use for /retro, "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
+name: reflect
+description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and offer cleanup. Use for /reflect, "reflect", "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 
-# Retro
+# Reflect
 
 Run inside the herdr worktree whose task just finished, before it is removed: this conversation is the main evidence, and it dies with the worktree.
 
@@ -14,7 +14,7 @@ Take the PR number from this conversation (the PR this session opened); if there
 Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session:
 
 ```bash
-~/.claude/skills/retro/scripts/wait-for-merge.sh <N>
+~/.claude/skills/reflect/scripts/wait-for-merge.sh <N>
 ```
 
 The script only polls the PR state; it does not rebase, force-push, or merge when the base branch moves (final fast-forward rebasing happens serially at merge time via `triage-prs` or an explicit rebase).
@@ -62,7 +62,7 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
 
 - Memory entries: write them now.
 - Everything else: one herdr worktree per picked task.
-  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to open a PR when done and then use the retro skill).
+  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only; tell it to open a PR when done and then use the reflect skill).
   Before writing a claim about what a file or command does, read the file at the cited lines or run the command in this session, and quote what you saw (`path:line` plus the line, or the command plus its output); the conversation's memory of the code is not evidence.
   Then run:
   ```bash

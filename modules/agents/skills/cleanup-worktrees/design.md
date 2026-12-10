@@ -98,8 +98,8 @@ origin has exactly the branch tip as its head. GitHub's default merge styles
 report every such branch as unmerged. Requiring the head to equal the tip
 keeps commits pushed after the merge from being discarded.
 
-The host comes from origin, as in the retro skill's
-[wait-for-merge.sh](../retro/scripts/wait-for-merge.sh): `gh` for GitHub, the
+The host comes from origin, as in the reflect skill's
+[wait-for-merge.sh](../reflect/scripts/wait-for-merge.sh): `gh` for GitHub, the
 `/api/v1` pull request list for other https hosts. The Forgejo query reads the
 50 most recent closed pull requests, so a squash-merged branch older than that
 reads as unmerged; the failure direction is a refusal, never a removal.
@@ -108,7 +108,7 @@ reads as unmerged; the failure direction is a refusal, never a removal.
 
 [cleanup-worktree.sh](scripts/cleanup-worktree.sh) fast-forwards local main because it classifies against it, but it runs only when the user removes the worktree, which can be long after the merge.
 Home-manager links skills and configs into the main checkout, and comin deploys a merge on its own schedule, so a stale main checkout leaves those links dangling until something pulls it.
-The fast-forward that closes this gap therefore lives in the retro skill's [wait-for-merge.sh](../retro/scripts/wait-for-merge.sh), which runs the moment the merge is detected.
+The fast-forward that closes this gap therefore lives in the reflect skill's [wait-for-merge.sh](../reflect/scripts/wait-for-merge.sh), which runs the moment the merge is detected.
 
 ## Scope
 
@@ -153,7 +153,7 @@ hooks are in `.agents/cleanup-worktree/`; the directory is not named
   another way. The script's exit code is the decision.
 - **Merge skill removing the worktree implicitly after merge.** Rejected:
   merging and deleting are different decisions.
-  Deletion stays an explicit user decision, even after the retro skill has
+  Deletion stays an explicit user decision, even after the reflect skill has
   seen the merge: the typed `/cleanup-worktrees`, or the user's answer to the
   "Worktree Removal" question in `~/.claude/rules/loop-engineering.md`.
 - **Detecting merged branch via ORIG_HEAD in post-merge.** Rejected in

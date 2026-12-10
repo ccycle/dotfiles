@@ -73,11 +73,11 @@ handles that.
 ## Flags
 
 **`--pr`**: When passed, add an instruction to open a PR at the end and then
-start the retro skill, which waits for the merge before looking back.
+start the reflect skill, which waits for the merge before looking back.
 
 ```
 ...
-Then open a PR for the forge that `git remote get-url origin` points at: the forgejo-create-pr skill for Forgejo (it starts the retro skill itself), or `gh pr create` for GitHub followed by the retro skill (/retro).
+Then open a PR for the forge that `git remote get-url origin` points at: the forgejo-create-pr skill for Forgejo (it starts the reflect skill itself), or `gh pr create` for GitHub followed by the reflect skill (/reflect).
 ```
 
 Only add this instruction if the user explicitly requested it in the task.

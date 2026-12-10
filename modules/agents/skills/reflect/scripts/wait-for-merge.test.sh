@@ -6,8 +6,8 @@ tmp="$(mktemp -d)"
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
-mkdir -p "$skills/retro/scripts" "$skills/forgejo-create-pr/scripts"
-cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/retro/scripts/"
+mkdir -p "$skills/reflect/scripts" "$skills/forgejo-create-pr/scripts"
+cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/reflect/scripts/"
 cp "$here/../../forgejo-create-pr/scripts/git-fetch-retry.sh" "$skills/forgejo-create-pr/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/rebase-push.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -101,7 +101,7 @@ advance_base() {
 conflicting_base() { advance_base f; }
 
 run_wait() {
-  (cd "$tmp/feature" && "$skills/retro/scripts/wait-for-merge.sh" 7 --interval 0 "$@") >"$tmp/out" 2>&1
+  (cd "$tmp/feature" && "$skills/reflect/scripts/wait-for-merge.sh" 7 --interval 0 "$@") >"$tmp/out" 2>&1
   echo $? >"$tmp/rc"
 }
 rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
