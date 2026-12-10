@@ -51,8 +51,7 @@ Applies only when the user explicitly starts a long-running loop (`/loop`, "keep
 - Each iteration makes the smallest change the evidence justifies, checks it against the predicate, commits if the predicate moved, and reverts if it did not.
 - A plateau is not a stop: pivot to a different approach and keep going.
   The "report after 3 failed attempts" rule below does not apply; surface only a genuine dead end, with what was tried.
-- Fix discoveries that block or support the goal (broken skills, related bugs, flaky checks) yourself, each in its own branch and PR; opening those PRs needs no confirmation.
-  Merging, deploying, and the other irreversible actions below still do.
+- Fix discoveries that block or support the goal (broken skills, related bugs, flaky checks) yourself, each in its own branch and PR.
 - Record each iteration with the `show-me-your-work` skill.
 
 ## Autonomy Boundaries
@@ -76,7 +75,7 @@ A wrong reversible decision costs less than a blocked agent.
   This covers:
   - investigating a problem you found or were alerted to (read-only measurement, logs, APIs, reproductions in isolated environments);
   - finishing the obvious follow-ups of work the user already approved, such as checking that a deploy or alert cleared;
-  - opening a PR for a fix the findings plainly imply.
+  - pushing the branch and opening a PR on the user's own origin forge, for finished work or a fix the findings plainly imply.
     End a report with what you will do next (and do it), never with "should I do X next?".
 
 ### Confirm first (irreversible or security-sensitive only)
@@ -87,7 +86,7 @@ Uncertainty alone never belongs here: it falls under "Proceed, then explain".
   First list exactly what will be affected, then wait for confirmation.
   Exempt: files strictly below `/tmp`, `/private/tmp`, or the macOS per-user temporary directory that you or your session created.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.
-- Sending anything to an external service or person, except PRs opened during a Long Autonomous Run.
+- Sending anything to an external service or person, except the push and PR listed under "Proceed, then explain".
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly.
 
