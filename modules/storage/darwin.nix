@@ -3,7 +3,6 @@
 let
   hostVolumeCommands = import ../../utils/hostVolumeCommands.nix lib;
   knownHostVolumeAccess = {
-    data-dir-size = "du of each dataDir fails with `Operation not permitted` (/var/log/data-dir-size.log), so those services have no data_dir_size_bytes series.";
   };
   jobAssertions =
     kind: jobs:

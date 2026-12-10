@@ -53,6 +53,12 @@ let
       name = "immich-db";
       dir = config.services.immich.dbDir;
     };
+  measureDirSize =
+    dir:
+    if lib.hasPrefix "/Volumes/" dir then
+      "${pkgs.docker}/bin/docker run --rm --mount type=bind,src=${dir},dst=/data,readonly busybox:1.37.0 du -sb /data"
+    else
+      ''[ -d "${dir}" ] && ${pkgs.coreutils}/bin/du -sb "${dir}"'';
   prometheusConfig = ./prometheus.yml;
   scrapeFiles =
     lib.optional config.services.immich.enable ./scrape/immich.yml
@@ -325,10 +331,8 @@ in
           echo "# HELP data_dir_size_bytes Size of a service's dataDir in bytes."
           echo "# TYPE data_dir_size_bytes gauge"
           ${lib.concatMapStringsSep "\n" (t: ''
-            if [ -d "${t.dir}" ]; then
-              if DU=$(${pkgs.coreutils}/bin/du -sb "${t.dir}"); then
-                echo "data_dir_size_bytes{service=\"${t.name}\"} $(echo "$DU" | ${pkgs.coreutils}/bin/cut -f1)"
-              fi
+            if DU=$(${measureDirSize t.dir}); then
+              echo "data_dir_size_bytes{service=\"${t.name}\"} $(echo "$DU" | ${pkgs.coreutils}/bin/cut -f1)"
             fi
           '') dataDirTargets}
         } > "$OUT/data_dir_size_bytes.prom".tmp
