@@ -59,3 +59,16 @@ turning "the SSD happens to be unplugged right now" into "the whole
 `darwin-rebuild switch` fails, including unrelated changes to other
 modules." A warning surfaces the same signal (visible immediately,
 without needing to check launchd logs) without that collateral damage.
+
+## Why Host Volume Access Is an Assertion Over Every launchd Script
+
+macOS TCC denies launchd jobs (root daemons and gui-domain agents) read and write access to external volumes, while `docker run -v` from the same job works.
+A script that touches a volume path on the host evaluates and builds cleanly and only fails on deploy, so [darwin.nix](darwin.nix) scans the evaluated script of every `launchd.daemons` and `launchd.user.agents` job with [utils/hostVolumeCommands.nix](../../utils/hostVolumeCommands.nix) and fails evaluation of every profile that has such a job.
+Scanning the evaluated script, not the module source, sees paths after interpolation, whichever module or helper produced them.
+
+The scanner is a line heuristic, not a shell parser.
+It accepts docker and docker-compose calls, the `waitForMount` mount-table poll, `echo`, assignments without command substitution, and calls to functions defined in the same script.
+It does not follow positional arguments into a function body, and it accepts an exported volume path in any script that also runs docker, even when a host program reads it.
+
+`knownHostVolumeAccess` lists the jobs that already failed this way when the check was added, each with the measured failure.
+An entry is a bug to fix by moving the access into a container; it is not an exemption for new jobs.
