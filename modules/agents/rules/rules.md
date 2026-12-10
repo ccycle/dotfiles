@@ -122,3 +122,4 @@ When running in a Herdr workspace or worktree and `herdr-contents` is in `PATH`,
 - Set a one-line goal when starting from an issue, PR, alert, or prompt: `herdr-contents set-summary "<goal>"`.
 - Record key links as they arise: `herdr-contents add <url> --kind <pr|issue|report|preview|note|doc|ref> --title "<short title>"`.
 - Before creating a new worktree for a URL or PR/issue number, check `herdr-contents find <url-or-ref>` for an existing workspace.
+- At each milestone (PR opened, handoff, task finished or abandoned), append a few lines on what was done, what was decided, and what remains: `herdr-contents note --append "<YYYY-MM-DD: summary>"`. Always pass `--append`; without it the note is overwritten.
