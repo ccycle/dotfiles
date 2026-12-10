@@ -82,7 +82,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```bash
      ~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh origin "$(git rev-parse HEAD)" 480 60
      ```
-   - It exits as soon as the newest run of every workflow for that commit is terminal, printing them: exit 0 means every run passed, exit 1 means a run failed or was cancelled. Exit 3 (no run appeared) and exit 4 (timed out) mean CI did not run as expected; report them instead of re-waiting.
+   - It exits as soon as the newest run of every workflow for that commit is terminal, printing them: exit 0 means every run passed, exit 1 means a run failed. Exit 6 means no run failed but one was cancelled (stopped by the server or runner): not a code failure, so do not look for one in the code; push a new commit to rerun it, or wait (see "When a run is cancelled, not red" in the repository's CI-investigation skill if present). Exit 3 (no run appeared) and exit 4 (timed out) mean CI did not run as expected; report them instead of re-waiting.
    - It reads the Actions runs API, not `fj actions tasks`. Forgejo creates every workflow run when the push arrives, but it creates a run's task only when a runner starts it (up to 88s later). Path-filtered workflows such as `lint.yaml` may not run at all. So the task list cannot tell when a commit's CI is complete.
    - Where the timeouts come from: empirically, push-to-finish times (queueing included) stay under 240s, so 480s gives 2x headroom; Forgejo creates workflow runs within a few seconds of `git push` returning, so 60s with no run means CI was not triggered.
    - If a job fails, inspect the workflow logs (or use the repository's CI-investigation skill if present) to classify the cause.

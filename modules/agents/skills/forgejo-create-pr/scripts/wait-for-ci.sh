@@ -11,11 +11,13 @@ print those runs. <remote> must have an https URL.
 
 Exit status:
   0  every run succeeded or was skipped
-  1  at least one run failed or was cancelled
+  1  at least one run failed
   2  bad arguments
   3  no run for <commit> appeared within <no-runs-timeout-seconds>
   4  a run was still not terminal after <timeout-seconds>
   5  the Forgejo API stayed unreachable until <timeout-seconds>
+  6  no run failed, but at least one was cancelled (stopped by the server or
+     runner): not a code failure; push a new commit to rerun it, or wait
 EOF
   exit 2
 }
@@ -52,8 +54,9 @@ report_evidence() {
 verdict() {
   awk -F'\t' '
     $1 !~ /^(success|failure|cancelled|skipped)$/ { pending = 1 }
-    $1 ~ /^(failure|cancelled)$/ { failed = 1 }
-    END { print pending ? "pending" : failed ? "failed" : "passed" }'
+    $1 == "failure" { failed = 1 }
+    $1 == "cancelled" { cancelled = 1 }
+    END { print pending ? "pending" : failed ? "failed" : cancelled ? "cancelled" : "passed" }'
 }
 
 trap report_evidence EXIT
@@ -78,11 +81,20 @@ while :; do
   else
     state="$(verdict <<<"$runs")"
     case "$state" in
-    passed | failed)
+    passed)
       echo "$runs"
-      echo "CI $state for $sha after ${elapsed}s"
-      [ "$state" = passed ]
-      exit
+      echo "CI passed for $sha after ${elapsed}s"
+      exit 0
+      ;;
+    failed)
+      echo "$runs"
+      echo "CI failed for $sha after ${elapsed}s"
+      exit 1
+      ;;
+    cancelled)
+      echo "$runs"
+      echo "CI cancelled (no run failed) for $sha after ${elapsed}s: push a new commit to rerun it, or wait; not a code failure"
+      exit 6
       ;;
     esac
     if [ "$elapsed" -ge "$timeout_seconds" ]; then

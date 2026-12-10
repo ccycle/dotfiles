@@ -73,6 +73,10 @@ echo failure >"$tmp/ci"
 out="$(run)"
 check "CI failure is not mergeable" "$?:${out%% on*}" "1:not mergeable: CI failed"
 
+echo cancelled >"$tmp/ci"
+out="$(run)"
+check "CI cancelled with no failed run: exit 5, not a CI failure" "$?:${out%% on *}" "5:not mergeable: CI cancelled (no run failed)"
+
 setup "" "" own feature
 mkdir "$tmp/stub"
 real_git="$(command -v git)"

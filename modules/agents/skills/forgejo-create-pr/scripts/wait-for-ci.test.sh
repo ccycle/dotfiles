@@ -40,8 +40,11 @@ check "passes when every run succeeded or was skipped" 0 "CI passed" 0
 fixture "success verify.yaml" "failure lint.yaml"
 check "fails when a run failed and prints the failed run" 1 "failure	lint.yaml" 0
 
-fixture "cancelled verify.yaml"
-check "fails when a run was cancelled" 1 "CI failed" 0
+fixture "success md-links.yaml" "cancelled verify.yaml"
+check "a cancelled run with no failed run is its own verdict, not a failure" 6 "CI cancelled (no run failed)" 0
+
+fixture "cancelled verify.yaml" "failure lint.yaml"
+check "a failed run still fails when another run was cancelled" 1 "CI failed" 0
 
 fixture "success verify.yaml" "running verify.yaml"
 check "judges the newest run of a workflow, not an older finished one" 4 "still not finished" 0
