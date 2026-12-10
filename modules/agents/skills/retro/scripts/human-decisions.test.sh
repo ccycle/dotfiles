@@ -37,7 +37,31 @@ check "skips auto-approved calls and AskUserQuestion" test "$(wc -l <"$tmp/out")
 mkdir -p "$tmp/home/.claude/projects/-p"
 cp "$tmp/t.jsonl" "$tmp/home/.claude/projects/-p/sid.jsonl"
 check "finds the transcript by session id" test "$(HOME="$tmp/home" CLAUDE_CODE_SESSION_ID=sid "$here/human-decisions.sh" | wc -l)" -eq 2
-check "fails without a session id" sh -c '! env -u CLAUDE_CODE_SESSION_ID "$0" 2>/dev/null' "$here/human-decisions.sh"
+env -u CLAUDE_CODE_SESSION_ID -u ANTIGRAVITY_CONVERSATION_ID "$here/human-decisions.sh" >"$tmp/none.out" 2>"$tmp/none.err"
+check "exits 0 without a session id" test $? -eq 0
+check "prints nothing without a session id" test ! -s "$tmp/none.out"
+check "explains why without a session id" grep -q ANTIGRAVITY_CONVERSATION_ID "$tmp/none.err"
+
+step() { jq -cn --arg status "$1" --arg content "$2" '{step_index: 1, type: "GENERIC", source: "MODEL", status: $status, content: $content}'; }
+{
+  jq -cn '{step_index: 0, type: "USER_INPUT", source: "USER_EXPLICIT", status: "DONE", content: "hi"}'
+  step DONE 'Created At: x
+permission check failed for read_file "/ok": mentioned in output, not an error'
+  step ERROR 'Created At: x
+Encountered error in step execution: permission check failed for read_file "/a/README.md": Permission prompt for action '"'read_file'"' on target '"'/a/README.md'"' timed out waiting for user '
+  step ERROR 'Created At: x
+Encountered error in step execution: permission check failed for run_command "rm  -rf x": Permission denied for run_command(rm -rf x)'
+  step ERROR 'Created At: x
+Encountered error in step execution: file does not exist'
+} >"$tmp/ag.jsonl"
+"$here/human-decisions.sh" "$tmp/ag.jsonl" >"$tmp/ag.out"
+check "antigravity: lists the timed-out prompt" grep -qxF "$(printf 'reject\ttimeout\tread_file\t/a/README.md')" "$tmp/ag.out"
+check "antigravity: lists the denied prompt" grep -qxF "$(printf 'reject\tdenied\trun_command\trm -rf x')" "$tmp/ag.out"
+check "antigravity: skips other errors and successful steps" test "$(wc -l <"$tmp/ag.out")" -eq 2
+
+mkdir -p "$tmp/home/.gemini/antigravity-cli/brain/cid/.system_generated/logs"
+cp "$tmp/ag.jsonl" "$tmp/home/.gemini/antigravity-cli/brain/cid/.system_generated/logs/transcript.jsonl"
+check "antigravity: finds the transcript by conversation id" test "$(HOME="$tmp/home" ANTIGRAVITY_CONVERSATION_ID=cid env -u CLAUDE_CODE_SESSION_ID "$here/human-decisions.sh" | wc -l)" -eq 2
 check "fails on a missing transcript" sh -c '! "$0" /nonexistent.jsonl 2>/dev/null' "$here/human-decisions.sh"
 
 exit "$failures"
