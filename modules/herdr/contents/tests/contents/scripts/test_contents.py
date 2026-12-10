@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -221,6 +222,25 @@ esac
         )
         self.assertTrue(any("needle_token" in l for l in current_lines))
         self.assertTrue(any("needle_token" in l for l in all_lines))
+
+        fzf = shutil.which("fzf")
+        if fzf:
+            for lines_ in (current_lines, all_lines):
+                proc = subprocess.run(
+                    [fzf, "--ansi", "--no-hscroll", "--filter=needle_token", "--delimiter=\t", "--with-nth=7.."],
+                    input="\n".join(lines_) + "\n",
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0)
+                self.assertIn("needle_token", proc.stdout)
+
+        with mock.patch.object(contents.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="")) as run:
+            contents.main(["picker", "--cwd", str(wt_open)])
+        fzf_cmd = next(c.args[0] for c in run.call_args_list if c.args and c.args[0][:1] == ["fzf"])
+        self.assertIn("--no-hscroll", fzf_cmd)
+        self.assertIn("--with-nth=7..", fzf_cmd)
 
         contents.main(["remove", "--cwd", str(wt_open), "https://reports.mac-mini-m4-pro.internal/agent-reports/dotfiles/r.html"])
         buf2 = io.StringIO()
