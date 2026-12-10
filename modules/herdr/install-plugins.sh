@@ -4,6 +4,7 @@ set -euo pipefail
 plugins=(
   "persiyanov.reviewr persiyanov/herdr-reviewr"
   "herdr-file-viewer smarzban/herdr-file-viewer"
+  "herdr-omni mmjang/herdr-omni"
 )
 
 missing=()
