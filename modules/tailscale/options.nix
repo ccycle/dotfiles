@@ -10,6 +10,7 @@ with lib;
 
 let
   cfg = config.services.tailscale;
+  waitForSecrets = import ../../utils/waitForSecrets.nix;
 in
 {
   options.services.tailscale.splitDns = {
@@ -46,6 +47,12 @@ in
           echo "Waiting for Tailscale..."
           sleep 2
         done
+
+        ${waitForSecrets [
+          config.sops.secrets.tailscale_split_dns_oauth_client_id.path
+          config.sops.secrets.tailscale_split_dns_oauth_client_secret.path
+          config.sops.secrets.tailscale_tailnet.path
+        ]}
 
         DOMAIN="${config.networking.hostName}.internal"
         CLIENT_ID=$(cat ${config.sops.secrets.tailscale_split_dns_oauth_client_id.path})

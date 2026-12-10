@@ -16,6 +16,7 @@ let
     export FORGEJO_CADDY_CA_CERT="${cfg.dataDir}/caddy-ca.crt"
   '';
   waitForMount = import ../../utils/waitForMount.nix;
+  waitForSecrets = import ../../utils/waitForSecrets.nix;
 in
 {
   options.services.forgejo = {
@@ -298,6 +299,8 @@ in
 
           ${composeExecEnv}
 
+          ${waitForSecrets [ config.sops.secrets.forgejo_oidc_client_secret.path ]}
+
           FORGEJO_OIDC_CLIENT_ID="forgejo"
           FORGEJO_OIDC_CLIENT_SECRET=$(cat ${config.sops.secrets.forgejo_oidc_client_secret.path})
           FORGEJO_OIDC_DISCOVERY_URL="https://auth.${config.networking.hostName}.internal/.well-known/openid-configuration"
@@ -375,6 +378,11 @@ in
         script = ''
           set -euo pipefail
 
+          ${waitForSecrets [
+            config.sops.secrets.forgejo_api_token.path
+            config.sops.secrets.github_push_mirror_token.path
+          ]}
+
           FORGEJO_API="http://127.0.0.1:3000/api/v1"
           FORGEJO_TOKEN=$(cat ${config.sops.secrets.forgejo_api_token.path})
 
@@ -444,6 +452,8 @@ in
         };
         script = ''
           set -euo pipefail
+
+          ${waitForSecrets [ config.sops.secrets.forgejo_api_token.path ]}
 
           FORGEJO_API="http://127.0.0.1:3000/api/v1"
           FORGEJO_TOKEN=$(cat ${config.sops.secrets.forgejo_api_token.path})
