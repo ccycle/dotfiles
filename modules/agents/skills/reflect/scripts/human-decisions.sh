@@ -30,11 +30,21 @@ jq -rs '
     | select(. != null and .name != "AskUserQuestion")
     | [$d.decision, ($d.reasonCode // $d.reasonType // ""), .name, (.what | oneline)];
   def antigravity:
-    .[]
-    | select(.type == "GENERIC" and .status == "ERROR")
-    | (.content // "")
-    | capture("permission check failed for (?<name>\\S+) \"(?<what>.*)\": (?<why>.*)")
-    | ["reject", (if (.why | test("timed out")) then "timeout" else "denied" end), .name, (.what | oneline)];
+    (reduce (to_entries[] | select(.value.type == "PLANNER_RESPONSE")) as $p ({};
+       reduce ($p.value.tool_calls // [] | to_entries[]) as $c (.;
+         .["\($p.key + 1 + $c.key)"] = $c.value))) as $call_at
+    | to_entries[]
+    | select(.value.type == "GENERIC" and .value.status == "ERROR")
+    | $call_at["\(.key)"] as $call
+    | (.value.content // "")
+    | if test("tool call denied by pre-tool hook") then
+        $call | select(. != null)
+        | ["reject", "hook", .name,
+           (.args | (.CommandLine // .Path // .AbsolutePath // .TargetFile // "\"\"") | (fromjson? // .) | oneline)]
+      else
+        capture("permission check failed for (?<name>\\S+) \"(?<what>.*)\": (?<why>.*)")
+        | ["reject", (if (.why | test("timed out")) then "timeout" else "denied" end), .name, (.what | oneline)]
+      end;
   if (.[0] // {} | has("step_index")) then antigravity else claude_code end
   | @tsv
 ' "$transcript"
