@@ -27,9 +27,9 @@ jobs:
             echo "relevant=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Put sops and age on PATH
+      - name: Put sops, age, and python3 on PATH
         if: steps.gate.outputs.relevant == 'true'
-        run: nix build --inputs-from . nixpkgs#sops nixpkgs#age --no-link --print-out-paths | sed 's|$|/bin|' >>"$GITHUB_PATH"
+        run: nix build --inputs-from . nixpkgs#sops nixpkgs#age nixpkgs#python3 --no-link --print-out-paths | sed 's|$|/bin|' >>"$GITHUB_PATH"
 
       # bws-agent.test.sh needs an unlocked rbw and a real Bitwarden Secrets
       # Manager project (see modules/agents/skills/bws/scripts/bws-agent.test.sh).
