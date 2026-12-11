@@ -38,7 +38,6 @@ REPORTS_RETENTION_DAYS=14
 
 WORK_DIR="$(mktemp -d)"
 OUT_WEBM="$WORK_DIR/${TAPE_NAME}.webm"
-VHS_TXT_BASENAME="${TAPE_NAME}-snapshot-$$.txt"
 OUT_TXT="$WORK_DIR/${TAPE_NAME}.txt"
 export SESSION_NAME="cli-shortcut-snapshot-$$"
 
@@ -55,8 +54,6 @@ cleanup() {
     find "$REPORTS_BASE_DIR" -mindepth 3 -maxdepth 3 -type d -mtime "+${REPORTS_RETENTION_DAYS}" -exec rm -rf {} + 2>/dev/null || true
     find "$REPORTS_BASE_DIR" -mindepth 1 -type d -empty -exec rmdir {} + 2>/dev/null || true
   fi
-  # Clean up VHS's .txt from repo root if it landed there
-  rm -f "$REPO_ROOT/$VHS_TXT_BASENAME" 2>/dev/null || true
   rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
@@ -70,10 +67,9 @@ record)
   VHS_ARGS+=(-o "$OUT_WEBM")
   ;;
 check)
-  # Inject Output directive for .txt capture
   EFFECTIVE_TAPE="$WORK_DIR/${TAPE_NAME}-with-txt.tape"
   {
-    echo "Output ${VHS_TXT_BASENAME}"
+    echo "Output \"$OUT_TXT\""
     cat "$TAPE"
   } >"$EFFECTIVE_TAPE"
   ;;
@@ -87,9 +83,6 @@ env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
 if [ "$MODE" = "record" ]; then
   exit 0
 fi
-
-# --check: extract last frame, run assertions
-mv "$REPO_ROOT/$VHS_TXT_BASENAME" "$OUT_TXT"
 
 FRAME="$WORK_DIR/last-frame.txt"
 "$SCRIPT_DIR/extract-last-frame.sh" "$OUT_TXT" >"$FRAME"
