@@ -53,7 +53,7 @@ Encountered error in step execution: permission check failed for read_file "/a/R
 Encountered error in step execution: permission check failed for run_command "rm  -rf x": Permission denied for run_command(rm -rf x)'
   step ERROR 'Created At: x
 Encountered error in step execution: file does not exist'
-  jq -cn '{step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{name: "read_file", args: {Path: "\"/b\""}}, {name: "run_command", args: {CommandLine: "\"echo DENYME\""}}]}'
+  jq -cn '{step_index: 1, type: "PLANNER_RESPONSE", status: "DONE", tool_calls: [{name: "read_file", args: {Path: "/b"}}, {name: "run_command", args: {CommandLine: "echo DENYME"}}]}'
   step DONE 'Created At: x
 ok'
   step ERROR 'Created At: x
@@ -66,7 +66,7 @@ check "antigravity: lists the call a pre-tool hook denied" grep -qxF "$(printf '
 check "antigravity: skips other errors and successful steps" test "$(wc -l <"$tmp/ag.out")" -eq 3
 
 mkdir -p "$tmp/home/.gemini/antigravity-cli/brain/cid/.system_generated/logs"
-cp "$tmp/ag.jsonl" "$tmp/home/.gemini/antigravity-cli/brain/cid/.system_generated/logs/transcript.jsonl"
+cp "$tmp/ag.jsonl" "$tmp/home/.gemini/antigravity-cli/brain/cid/.system_generated/logs/transcript_full.jsonl"
 check "antigravity: finds the transcript by conversation id" test "$(HOME="$tmp/home" ANTIGRAVITY_CONVERSATION_ID=cid env -u CLAUDE_CODE_SESSION_ID "$here/human-decisions.sh" | wc -l)" -eq 3
 check "fails on a missing transcript" sh -c '! "$0" /nonexistent.jsonl 2>/dev/null' "$here/human-decisions.sh"
 

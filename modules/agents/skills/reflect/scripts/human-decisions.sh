@@ -7,7 +7,7 @@ elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
   matches=("$HOME"/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl)
   transcript="${matches[0]}"
 elif [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
-  transcript="$HOME/.gemini/antigravity-cli/brain/$ANTIGRAVITY_CONVERSATION_ID/.system_generated/logs/transcript.jsonl"
+  transcript="$HOME/.gemini/antigravity-cli/brain/$ANTIGRAVITY_CONVERSATION_ID/.system_generated/logs/transcript_full.jsonl"
 else
   echo "human-decisions: neither CLAUDE_CODE_SESSION_ID nor ANTIGRAVITY_CONVERSATION_ID is set; pass the transcript .jsonl path to list permission decisions" >&2
   exit 0
@@ -40,7 +40,7 @@ jq -rs '
     | if test("tool call denied by pre-tool hook") then
         $call | select(. != null)
         | ["reject", "hook", .name,
-           (.args | (.CommandLine // .Path // .AbsolutePath // .TargetFile // "\"\"") | (fromjson? // .) | oneline)]
+           (.args | .CommandLine // .Path // .AbsolutePath // .TargetFile // "" | oneline)]
       else
         capture("permission check failed for (?<name>\\S+) \"(?<what>.*)\": (?<why>.*)")
         | ["reject", (if (.why | test("timed out")) then "timeout" else "denied" end), .name, (.what | oneline)]
