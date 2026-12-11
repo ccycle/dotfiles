@@ -193,6 +193,29 @@ test("Grafana dashboard renders in the browser without console errors", async ({
   ).toEqual([]);
 });
 
+test("cAdvisor exposes per-container series labeled with the compose project", async ({
+  request,
+}) => {
+  let projects = 0;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const res = await request.get(`${PROMETHEUS_URL}/api/v1/query`, {
+      params: {
+        query:
+          'count by (container_label_com_docker_compose_project) (container_memory_working_set_bytes{job="cadvisor", container_label_com_docker_compose_project!=""})',
+      },
+    });
+    expect(res.ok(), `query API: ${res.status()} ${await res.text()}`).toBeTruthy();
+    const body = (await res.json()) as { data: { result: unknown[] } };
+    projects = body.data.result.length;
+    if (projects > 0) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  expect(
+    projects,
+    "cadvisor sees only the root cgroup: it needs `cgroup: host`, the containerd socket, and /var/lib/docker in modules/monitoring/compose.yaml",
+  ).toBeGreaterThan(0);
+});
+
 test("Loki receives real container logs via Alloy", async ({ request }) => {
   // Alloy discovers and tails every container on the host (see
   // alloy-config.alloy's discovery.docker) - this isolated stack's own

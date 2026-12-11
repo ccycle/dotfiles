@@ -133,10 +133,13 @@ services:
 
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:latest
+    cgroup: host
     ports:
       - "127.0.0.1:8090:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/docker/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      - /var/lib/docker:/var/lib/docker:ro
     restart: always
 
 volumes:

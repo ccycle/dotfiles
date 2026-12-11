@@ -82,15 +82,16 @@ file logs, not container stdout — filter with
 
 ## Metrics job map (Prometheus)
 
-| Job                                   | What it tells you                                                                                                                  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `gitlab-rails`                        | web request rate/latency/errors (`/-/metrics`)                                                                                     |
-| `gitlab-sidekiq`                      | background job execution: completed/failed                                                                                         |
-| `gitlab-exporter-sidekiq`             | queue backlog: `sidekiq_queue_size`, `sidekiq_queue_latency_seconds`                                                               |
-| `gitlab-postgres` / `gitlab-redis`    | datastore health: `pg_up`, `redis_up`, connections, memory                                                                         |
-| `immich-api` / `immich-microservices` | Immich internals                                                                                                                   |
-| `forgejo`                             | Forgejo instance stats + Go/process runtime (no HTTP metrics; `gitea_issues_by_label`/`by_repository` emit only once issues exist) |
-| `cadvisor`                            | per-container CPU/memory/restarts (labels `container_label_com_docker_compose_project`, `name`)                                    |
+| Job                                   | What it tells you                                                                                                                                                                                                                                         |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gitlab-rails`                        | web request rate/latency/errors (`/-/metrics`)                                                                                                                                                                                                            |
+| `gitlab-sidekiq`                      | background job execution: completed/failed                                                                                                                                                                                                                |
+| `gitlab-exporter-sidekiq`             | queue backlog: `sidekiq_queue_size`, `sidekiq_queue_latency_seconds`                                                                                                                                                                                      |
+| `gitlab-postgres` / `gitlab-redis`    | datastore health: `pg_up`, `redis_up`, connections, memory                                                                                                                                                                                                |
+| `immich-api` / `immich-microservices` | Immich internals                                                                                                                                                                                                                                          |
+| `forgejo`                             | Forgejo instance stats + Go/process runtime (no HTTP metrics; `gitea_issues_by_label`/`by_repository` emit only once issues exist)                                                                                                                        |
+| `cadvisor`                            | per-container CPU/memory/restarts/`container_fs_usage_bytes` (labels `container_label_com_docker_compose_project`, `name`); a lone `{id="/"}` series means cadvisor lost the host cgroup view                                                             |
+| `node-exporter`                       | host disk: `node_filesystem_avail_bytes` per mountpoint, `node_disk_written_bytes_total`, swap; `data_dir_size_bytes{service}` exists only on hosts running a service listed in `dataDirTargets` ([options.nix](../../../modules/monitoring/options.nix)) |
 
 ## Reporting
 
