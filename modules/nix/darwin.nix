@@ -49,6 +49,16 @@
     '';
     nix.settings.nix-path = lib.mkForce [ "nixpkgs=${inputs.nixpkgs}" ];
     nix.settings.auto-optimise-store = true;
+    nix.gc = {
+      automatic = true;
+      interval = [
+        {
+          Hour = 3;
+          Minute = 15;
+        }
+      ];
+      options = "--delete-older-than 3d";
+    };
     nix.settings.extra-substituters = [
       "https://cache.nixos.org"
       "https://nix-community.cachix.org"
