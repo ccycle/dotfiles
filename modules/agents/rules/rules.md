@@ -14,7 +14,7 @@ Do not mix speculation into your claims or assertions. Every factual statement a
 - Before claiming a file contains something, read it first.
 - Before claiming a command will produce a result, run it first.
 - Before claiming a feature exists or does not exist, search for it first.
-- To check whether a branch or commit has merged, run `git fetch origin && git merge-base --is-ancestor <commit> origin/<base>` and check its exit status; never infer merge status from combined `git log` output.
+- To check whether a branch or commit has merged, run `git fetch origin && git merge-base --is-ancestor <commit> origin/<base>`; exit 0 means merged. A non-zero exit does not mean "not merged", because a PR rebased at merge time lands as new commits: then run `git cherry origin/<base> <commit>` (merged when every line starts with `-`, meaning each patch is already on the base) or read the forge's PR state (`fj -H <host> pr view <N>`). Never infer merge status from combined `git log` output.
 - Never present an assumption as a fact.
 - "I have not verified this" is not an acceptable final state. Verify it instead.
 
