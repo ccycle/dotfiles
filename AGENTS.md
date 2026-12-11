@@ -184,7 +184,9 @@ Run the verification script to ensure rbw integration works:
 
 ## Agent Skills
 
-We use [Agent Skills](https://agentskills.io) for task automation and guideline enforcement. Repo-scoped skills live in `.agents/skills/`; repo-agnostic skills live in `modules/agents/skills/` and are deployed globally to `~/.claude/skills` and `~/.agents/skills`. Placement criteria are documented in [.agents/skills/README.md](.agents/skills/README.md).
+We use [Agent Skills](https://agentskills.io) for task automation and guideline enforcement. Repo-scoped skills live in `.agents/skills/`; repo-agnostic skills live in `modules/agents/skills/` and are deployed globally by [modules/agents/skills/home.nix](modules/agents/skills/home.nix) to each agent's user-level skills directory. Placement criteria are documented in [.agents/skills/README.md](.agents/skills/README.md).
+
+**Worktree skill paths:** Agents running inside a git worktree of this repository must read a skill that lives in this repository from `modules/agents/skills/<name>/SKILL.md` (relative to the worktree), not from the deployed copies (`~/.gemini/config/skills/<name>/SKILL.md`, `~/.claude/skills/`, `~/.agents/skills/`). Those symlinks resolve into the main checkout, outside the worktree's workspace boundary, and reads through them are denied.
 
 - **[nix-module](./.agents/skills/nix-module/SKILL.md):** Use this skill when creating new features or modules. It handles the directory structure and boilerplate generation.
 - **[credentials-manager](./.agents/skills/credentials-manager/SKILL.md):** Use this skill for managing secrets and Nix access tokens.
