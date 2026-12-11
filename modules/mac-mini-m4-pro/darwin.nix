@@ -117,6 +117,18 @@
     model = "sonnet";
   };
 
+  services.herdrGeminiMcp = {
+    enable = true;
+    port = 8765;
+    publicBaseUrl = "https://mac-mini-m4-pro.tail769068.ts.net";
+    allowedWorkspaces = {
+      dotfiles = {
+        path = "/Users/ccycle/repositories/github.com/ccycle/dotfiles";
+        verifyProfile = "nix";
+      };
+    };
+  };
+
   services.scheduledJobs.web.enable = true;
 
   services.resticBackup.sender = {
