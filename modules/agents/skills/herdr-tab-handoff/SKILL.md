@@ -81,41 +81,47 @@ Fall back to the `!`-prefix suggestion from
 
 4. **Tell the user which tab to open**, with the tab label and the exact
    command, and that they must review it and press Enter.
-   Then branch on whether completion is observable:
-   - **`rbw unlock`: do not ask a completion question.**
-     Poll the state instead, in the background so the wait is not silent:
+   Do not ask them to report back: you watch the pane yourself.
 
-     ```bash
-     deadline=$((SECONDS + 300)); until rbw unlocked; do [ $SECONDS -lt $deadline ] || exit 1; sleep 2; done
-     ```
+5. **Watch the pane in the background** with
+   [scripts/wait-handoff.sh](scripts/wait-handoff.sh) (deployed as
+   `~/.claude/skills/herdr-tab-handoff/scripts/wait-handoff.sh`), passing the
+   last line of the typed command as `--line`.
+   It only reads the pane, so the time the user takes to start the command or
+   type a password is just waiting, not a reason to ask.
 
-     When it exits 0, continue the original task.
-     When it exits 1, report that the unlock was not observed, show
-     `herdr pane read "$pane" --source recent-unwrapped --lines 50`, and ask
-     the user with AskUserQuestion how to proceed (wait longer, retype the
-     command, or abandon).
+   ```bash
+   ~/.claude/skills/herdr-tab-handoff/scripts/wait-handoff.sh "$pane" --line '<exact command>' --timeout 600
+   ```
 
-   - **Every other command** (sudo, other interactive auth, long runs): ask
-     with AskUserQuestion, offering the options `Finished` and `Not running it`.
-     Mark no option as recommended: recommending "finished" asks the user to
-     report an outcome that may not exist yet.
+   Act on its exit status:
+   - `0` (ran, shell back at its prompt): go to step 6.
+   - `3` (still running at the timeout): tell the user in one line that it is
+     still running, and start the same wait again. Never ask whether it has
+     finished.
+   - `2` (never started): read the pane, then ask with AskUserQuestion,
+     stating what the pane shows, whether to wait longer, retype the command,
+     or abandon it.
+   - `4` (the user closed the tab): treat it as declined and report that.
 
-5. **Read the result.** For the questioned cases, do this after they answer.
+6. **Read the result** once the wait exits 0:
 
    ```bash
    herdr pane read "$pane" --source recent-unwrapped --lines 50
    ```
 
    Then verify the outcome independently with your own read-only commands
-   (e.g. `ls`, `df`, `git status`), interpret it yourself, and report.
-   Never ask the user to summarize the output.
+   (e.g. `rbw unlocked`, `ls`, `df`, `git status`): a command interrupted with
+   Ctrl-C also returns the shell to its prompt.
+   Interpret it yourself and report; never ask the user to summarize the
+   output.
+   After `rbw unlock`, continue the original task once `rbw unlocked` exits 0.
 
-6. **Close only the tab you created**, once you have what you need:
+7. **Close only the tab you created**, once you have what you need:
 
    ```bash
    herdr tab close "$tab"
    ```
 
    If the user chose not to run it, still close the tab.
-   If the command is still running, or the user wants to keep the tab, leave
-   it open and say so.
+   If the user wants to keep the tab, leave it open and say so.
