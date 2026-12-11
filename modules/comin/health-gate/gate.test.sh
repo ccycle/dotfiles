@@ -20,7 +20,9 @@ cat >"$tmp/bin/darwin-rebuild" <<EOF
 echo "\$*" >>"$tmp/rebuild.log"
 EOF
 chmod +x "$tmp/bin/curl" "$tmp/bin/darwin-rebuild"
-export PATH="$tmp/bin:$PATH"
+runtime_inputs=$(nix build --inputs-from "$(git -C "$(dirname "$gate")" rev-parse --show-toplevel)" \
+  nixpkgs#coreutils nixpkgs#jq --no-link --print-out-paths | grep -v -- '-man$' | sed 's|$|/bin|' | paste -sd: -)
+export PATH="$tmp/bin:$runtime_inputs:$PATH"
 
 export SOAK_SECONDS=600 PROFILE="$tmp/profiles/system" STATE_DIR="$tmp/state" TEXTFILE_DIR="$tmp/textfile"
 export PROM_URL=http://prom.invalid DARWIN_REBUILD="$tmp/bin/darwin-rebuild"
