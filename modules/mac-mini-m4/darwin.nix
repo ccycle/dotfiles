@@ -17,6 +17,7 @@
     restic-backup = "/Volumes/KIOXIA";
   };
   services.comin.enable = true;
+  custom.power.startUpOnPowerConnect.enable = true;
   custom.attic.useHomeCache = true;
 
   services.tailscale.splitDns.enable = true;

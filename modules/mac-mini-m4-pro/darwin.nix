@@ -22,6 +22,7 @@
     restic-backup = "/Volumes/WD_BLACK_SN850X_TB5";
   };
   services.comin.enable = true;
+  custom.power.startUpOnPowerConnect.enable = true;
   custom.attic.useHomeCache = true;
   home-manager.users.${username} = {
     obsidian = {

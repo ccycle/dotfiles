@@ -35,6 +35,7 @@
     ./opencloud/darwin.nix
     ./pinentry/darwin.nix
     ./pocket-id/darwin.nix
+    ./power/darwin.nix
     ./restic-backup/darwin.nix
     ./scheduled-jobs/darwin.nix
     ./sops/darwin.nix
