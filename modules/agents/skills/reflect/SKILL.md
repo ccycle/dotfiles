@@ -19,8 +19,11 @@ Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bas
 
 The script only polls the PR state; it does not rebase, force-push, or merge when the base branch moves (final fast-forward rebasing happens serially at merge time via `triage-prs` or an explicit rebase).
 
-- Exit 0, merged: the script also fast-forwarded the base branch's checkout (skills link into it); continue below.
-- Exit 3, merged but that fast-forward was refused: relay its error to the user, then continue below.
+- Exit 0, merged into the base branch its output names: fast-forward that branch's checkout (skills link into it), then continue below.
+  If the fast-forward exits non-zero, relay its error to the user and continue anyway.
+  ```bash
+  ~/.claude/skills/reflect/scripts/fast-forward-base.sh <base>
+  ```
 - Exit 1, closed without merging: tell the user and stop.
 - Exit 2: relay its error and stop. If `gh` failed because `rbw` is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 

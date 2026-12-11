@@ -108,7 +108,8 @@ reads as unmerged; the failure direction is a refusal, never a removal.
 
 [cleanup-worktree.sh](scripts/cleanup-worktree.sh) fast-forwards local main because it classifies against it, but it runs only when the user removes the worktree, which can be long after the merge.
 Home-manager links skills and configs into the main checkout, and comin deploys a merge on its own schedule, so a stale main checkout leaves those links dangling until something pulls it.
-The fast-forward that closes this gap therefore lives in the reflect skill's [wait-for-merge.sh](../reflect/scripts/wait-for-merge.sh), which runs the moment the merge is detected.
+The fast-forward that closes this gap therefore lives in the reflect skill's [fast-forward-base.sh](../reflect/scripts/fast-forward-base.sh), which the skill runs as soon as [wait-for-merge.sh](../reflect/scripts/wait-for-merge.sh) reports the merge.
+The wait does not call it itself: it runs for hours from the main checkout's skill tree, and a merge that moves or renames the skill's files during that time would leave its call pointing at a missing file.
 
 ## Scope
 

@@ -7,8 +7,7 @@ tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
 mkdir -p "$skills/reflect/scripts" "$skills/forgejo-create-pr/scripts"
-cp "$here/wait-for-merge.sh" "$here/fast-forward-base.sh" "$skills/reflect/scripts/"
-cp "$here/../../forgejo-create-pr/scripts/git-fetch-retry.sh" "$skills/forgejo-create-pr/scripts/"
+cp "$here/wait-for-merge.sh" "$skills/reflect/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/rebase-push.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/rebase-push-calls"
@@ -121,6 +120,7 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   run_wait
   check "$url merged: exits 0" rc_is 0
   check "$url merged: polled twice" polls_are 2
+  check "$url merged: reports the base branch with no sibling scripts present" grep -qx "PR #7 is merged into main." "$tmp/out"
 
   setup "$url"
   advance_base

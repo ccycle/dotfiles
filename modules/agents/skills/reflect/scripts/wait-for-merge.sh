@@ -6,8 +6,8 @@ usage() {
 Usage: wait-for-merge.sh <pr-number> [--interval <seconds>]
 
 Run from the PR's worktree. Poll pull request <pr-number> of the current
-repository's origin until it is no longer open. Once it is merged,
-fast-forward the checkout of its base branch with fast-forward-base.sh.
+repository's origin until it is no longer open, and print its base branch
+once it is merged; then fast-forward it with fast-forward-base.sh.
 Strictly watches PR state: never rebases, force-pushes, or merges when the
 base branch moves. The host is taken from origin:
 
@@ -15,11 +15,10 @@ base branch moves. The host is taken from origin:
   other https host  Forgejo/Gitea API /api/v1/repos/<owner>/<repo>/pulls/<n>
 
 Exit status:
-  0  merged
+  0  merged (the last line names the base branch)
   1  closed without merging
   2  usage error, unsupported origin, or a failed status query
      (e.g. gh cannot read its token because rbw is locked)
-  3  merged, but the base branch checkout could not be fast-forwarded
 
 --interval defaults to 60 seconds.
 EOF
@@ -83,7 +82,6 @@ while :; do
   case "$state" in
   merged)
     printf 'PR #%s is merged into %s.\n' "$pr" "$base"
-    "$(dirname "$0")/fast-forward-base.sh" "$base" || exit 3
     exit 0
     ;;
   closed)
