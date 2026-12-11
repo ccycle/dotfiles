@@ -162,9 +162,21 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url behind conflicting base: never calls mergeable.sh or rebase-push.sh" no_rebase_scripts_called
 
   setup "$url"
-  printf 'error\n' >"$tmp/states"
+  printf 'error\nmerged\n' >"$tmp/states"
   run_wait
-  check "$url failed status query: exits 2" rc_is 2
+  check "$url one failed status query: retries and exits 0 on merge" rc_is 0
+  check "$url one failed status query: polled twice" polls_are 2
+
+  setup "$url"
+  printf 'error\nerror\nopen\nerror\nerror\nmerged\n' >"$tmp/states"
+  run_wait
+  check "$url failures separated by a success: count resets, exits 0" rc_is 0
+
+  setup "$url"
+  printf 'error\nerror\nerror\nerror\nerror\n' >"$tmp/states"
+  run_wait
+  check "$url every status query fails: exits 2" rc_is 2
+  check "$url every status query fails: gives up after three polls" polls_are 3
 
   setup "$url"
   printf 'open\n' >"$tmp/states"

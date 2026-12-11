@@ -17,8 +17,9 @@ base branch moves. The host is taken from origin:
 Exit status:
   0  merged (the last line names the base branch)
   1  closed without merging
-  2  usage error, unsupported origin, or a failed status query
-     (e.g. gh cannot read its token because rbw is locked)
+  2  usage error, unsupported origin, or repeated failed status queries in a
+     row (e.g. gh cannot read its token because rbw is locked); a single
+     failed query is retried after the interval
 
 --interval defaults to 60 seconds.
 EOF
@@ -76,8 +77,18 @@ https://*)
 *) die "unsupported origin: $origin" ;;
 esac
 
+max_consecutive_failed_polls=3
+failed_polls=0
 while :; do
-  pr_info=$(pr_state) || die "could not read the state of PR #$pr"
+  if ! pr_info=$(pr_state); then
+    failed_polls=$((failed_polls + 1))
+    [ "$failed_polls" -lt "$max_consecutive_failed_polls" ] ||
+      die "could not read the state of PR #$pr $failed_polls times in a row"
+    printf 'wait-for-merge: could not read the state of PR #%s; retrying in %ss\n' "$pr" "$interval" >&2
+    sleep "$interval"
+    continue
+  fi
+  failed_polls=0
   read -r state base <<<"$pr_info"
   case "$state" in
   merged)
