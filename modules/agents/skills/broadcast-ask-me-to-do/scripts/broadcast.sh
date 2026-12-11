@@ -30,7 +30,7 @@ herdr agent list | jq -r --arg self "$HERDR_PANE_ID" '
     if [[ $kind == claude ]]; then
       message="/ask-me-to-do"
     else
-      message="Load the ask-me-to-do skill and follow it whenever you need a decision or an action from me for the rest of this session."
+      message="Load and apply the ask-me-to-do skill now, and follow it for the rest of this session."
     fi
     if $dry_run; then
       echo "would send $pane ($kind): $message"
