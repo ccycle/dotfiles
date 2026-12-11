@@ -2,6 +2,35 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+if [ -z "${TRIAGE_PRS_LOCKED-}" ]; then
+  wait_for_lock=no
+  [ "${1:-}" = --wait ] && wait_for_lock=yes && shift
+  lock="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/triage-prs.lock" || exit 2
+  exec python3 -c '
+import datetime, fcntl, json, os, sys
+lock, wait_for_lock, script, *args = sys.argv[1:]
+fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    holder = open(lock).read().strip()
+    if wait_for_lock != "yes":
+        sys.exit(f"another triage.sh holds {lock}: {holder}\nretry later, or pass --wait")
+    print(f"waiting for {lock}: {holder}", file=sys.stderr, flush=True)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+os.ftruncate(fd, 0)
+os.write(fd, (json.dumps({
+    "pid": os.getpid(),
+    "herdr_workspace_id": os.environ.get("HERDR_WORKSPACE_ID"),
+    "started": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    "args": args,
+}) + "\n").encode())
+os.set_inheritable(fd, True)
+os.environ["TRIAGE_PRS_LOCKED"] = "1"
+os.execv(script, [script, *args])
+' "$lock" "$wait_for_lock" "$0" "$@"
+fi
+unset TRIAGE_PRS_LOCKED
 rebase_push="$(git -C "$here" rev-parse --show-toplevel)/modules/agents/skills/forgejo-create-pr/scripts/rebase-push.sh"
 if [ "${1:-}" = --all ]; then
   open="$("$here/prs.sh")" || exit 2
@@ -15,7 +44,7 @@ if [ "${1:-}" = --all ]; then
   set -- "${prs[@]}"
 fi
 [ $# -gt 0 ] || {
-  echo "usage: triage.sh --all | <pr-number>... (in merge order)" >&2
+  echo "usage: triage.sh [--wait] --all | <pr-number>... (in merge order)" >&2
   exit 2
 }
 log="$(mktemp -t triage-prs.XXXXXX)" || exit 2

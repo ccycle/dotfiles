@@ -21,6 +21,8 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
    [order.sh](scripts/order.sh) puts PRs that share no files with the others first and overlapping ones last, so that only one side has to resolve the conflict; `triage.sh` prints that order.
    It prints one line per PR.
    Read only those lines; open the log it names only to explain a failure.
+   Only one `triage.sh` runs per repository at a time, across worktrees: another run exits at once and names the holder's pid and herdr workspace.
+   Rerun it with `--wait` to start after the holder finishes, against the main it left.
 
 2. For each line that says `delegate to <pane>`, prompt that agent (below), wait for it, then run `triage.sh <pr>` again for that PR alone.
    The agent finishing its turn does not mean CI passed; `triage.sh` checks CI and signatures itself.

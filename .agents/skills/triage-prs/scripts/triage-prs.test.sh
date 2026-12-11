@@ -140,4 +140,60 @@ check "triage.sh skips a busy agent's PR when another pane runs it" \
   "$(HERDR_PANE_ID=wY:p1 "$self/triage.sh" 5 | grep -v '^log:')" "#5 skip: agent wX:p1 is working"
 check "triage.sh called merge.sh only for the PR's own agent" "$(wc -l <"$tmp/merge.log" | tr -d ' ')" 1
 
+cat >"$self/prs.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "$RUN $(cat "$MAIN_STATE")" >>"$PRS_CALLS"
+[ -p "$GATE" ] && read -r _ <"$GATE" && rm -f "$GATE"
+printf '5\tb\tHEAD\tyes\tsuccess\twX:p1\tidle\n'
+STUB
+printf '#!/usr/bin/env bash\ncut -f1\n' >"$self/order.sh"
+cat >"$self/merge.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "merged by $RUN" >"$MAIN_STATE"
+STUB
+chmod +x "$self"/*.sh
+export MAIN_STATE="$tmp/main-state" PRS_CALLS="$tmp/prs-calls" GATE="$tmp/gate"
+echo initial >"$MAIN_STATE"
+: >"$PRS_CALLS"
+mkfifo "$GATE"
+calls() { wc -l <"$PRS_CALLS" | tr -d ' '; }
+wait_for_prs_calls() {
+  for _ in $(seq 100); do
+    [ "$(calls)" -ge "$1" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+RUN=holder HERDR_WORKSPACE_ID=wHolder "$self/triage.sh" --all >/dev/null 2>&1 &
+holder=$!
+wait_for_prs_calls 1
+out="$(GATE='' RUN=contender "$self/triage.sh" --all 2>&1)"
+check "triage.sh fails fast while another run holds the lock" "$?" 1
+check "triage.sh names the holder's pid and herdr workspace" \
+  "$([[ $out == *"\"pid\": $holder,"* && $out == *'"herdr_workspace_id": "wHolder"'* ]] && echo yes)" yes
+check "triage.sh takes the lock before snapshotting PRs" "$(calls)" 1
+
+GATE='' RUN=waiter "$self/triage.sh" --wait --all >/dev/null 2>&1 &
+waiter=$!
+sleep 1
+check "triage.sh --wait does not start while the lock is held" "$(calls)" 1
+echo >"$GATE"
+wait "$holder"
+wait "$waiter"
+check "triage.sh --wait snapshots PRs only after the holder's merge landed" \
+  "$(grep -m1 '^waiter ' "$PRS_CALLS")" "waiter merged by holder"
+
+: >"$PRS_CALLS"
+mkfifo "$GATE"
+RUN=killed "$self/triage.sh" --all >/dev/null 2>&1 &
+killed=$!
+wait_for_prs_calls 1
+pkill -9 -P "$killed"
+kill -9 "$killed"
+wait "$killed" 2>/dev/null
+rm "$GATE"
+RUN=after-kill "$self/triage.sh" --all >/dev/null 2>&1
+check "triage.sh gets the lock after the holder was killed with kill -9" "$?" 0
+
 exit "$failures"
