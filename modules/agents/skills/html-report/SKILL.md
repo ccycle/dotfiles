@@ -21,7 +21,7 @@ Everything else lives in the page.
 ## Page content rules
 
 - **Decisions sit where they arise.** Put each decision point next to the paragraph it concerns, visually highlighted (e.g. a red-bordered box), never collected at the end.
-- **Every decision has options and a recommendation.** List concrete options, mark the recommended one, and give its reason in one line.
+- **Every decision has options and a recommendation.** List concrete options with their pros and cons per "Presenting Options" in the [global rules](../../rules/rules.md), mark the recommended one, and give its reason in one line. A table with one row per option and pros/cons columns fits this best.
 - **Silence means OK.** State at the top which items will be applied as-is unless the user comments on them, so the user does not have to approve each one.
 - **Before/after side by side.** Show edits as two columns (before left, after right) with the surrounding paragraph and what the section is about, so the user can judge without reopening the source.
 - **One proposal, not three.** Apply the recommended option and show the result. Offer a second alternative only when genuinely unsure.

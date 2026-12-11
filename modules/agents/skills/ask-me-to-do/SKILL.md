@@ -33,7 +33,8 @@ Then use the interactive question tool (AskUserQuestion), never plain text:
   current state without re-checking.
 - Short, self-contained title per question.
 - Concrete, mutually exclusive options. Each option's description says what
-  changes if it is chosen and whether that is reversible.
+  changes if it is chosen, whether that is reversible, and its pros and cons
+  per "Presenting Options" in the [global rules](../../rules/rules.md).
 - Your recommended choice first, labeled `(Recommended)`, whenever you have
   one.
 - Rely on the tool's built-in free-form escape — don't add your own "other"

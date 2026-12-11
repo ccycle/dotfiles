@@ -105,6 +105,13 @@ Every instruction serves a problem the user wants solved; the work is judged aga
 - Prefer the minimal, in-session mechanism first (such as a background wait in the owning session); propose a new daemon, poller, webhook receiver, or monitor agent only as an upgrade path if the user picks it over the minimal option.
 - When the user asks how to approach or plan a task, deliver the plan and decision points and wait for explicit go-ahead before running task-performing commands (read-only measurement to inform the plan is fine).
 
+## Presenting Options
+
+Whenever you present options to the user (a question dialog, a report, a plan, or a chat reply), give every option both its pros and its cons, including the recommended one.
+
+- An option without cons cannot be weighed: name at least one real cost, risk, or limit for each, such as effort, irreversibility, maintenance, or what it fails to cover.
+- Mark the recommended option and name the trade-off that decides it.
+
 ## Finish the Task
 
 - Do not stop early with time or budget left. Before ending, confirm every stated completion criterion is met and report what remains.
