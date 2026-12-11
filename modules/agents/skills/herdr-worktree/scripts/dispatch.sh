@@ -10,6 +10,10 @@ Create a herdr worktree on a new branch <branch> cut from <ref>, start a
 <kind> agent in it (see `herdr agent start --help` for kinds), and send it the
 prompt in <path>. Does not wait for the agent.
 
+The prompt ends with a note naming this checkout's HEAD, the commit the
+prompt's evidence was read at, and asks the agent to check the cited paths
+for later commits before implementing.
+
   --into <branch>  Send the prompt to the agent already running in the existing
                    worktree of <branch> instead of creating a worktree. Fails if
                    the branch has no worktree, no agent, or an agent that is
@@ -51,6 +55,13 @@ done
 [ -s "$prompt_file" ] || die "prompt file is missing or empty: $prompt_file"
 [ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
 
+evidence_commit=$(git rev-parse --short HEAD) ||
+  die "run from the git checkout the prompt's evidence was read in"
+prompt=$(cat "$prompt_file")
+prompt+="
+
+Evidence in this prompt was read at commit $evidence_commit. Before implementing, run \`git log --oneline $evidence_commit..HEAD -- <paths this prompt cites>\`; if it lists commits, re-check the finding against HEAD first."
+
 if [ -n "$into" ]; then
   for v in name base kind model summary; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
@@ -64,7 +75,7 @@ if [ -n "$into" ]; then
   working | blocked) die "agent in $into is $status; try again when it is idle" ;;
   esac
   target=$(jq -r '.pane_id' <<<"$agent")
-  herdr agent prompt "$target" "$(cat "$prompt_file")"
+  herdr agent prompt "$target" "$prompt"
   printf 'Sent prompt to existing agent %s (%s, was %s)\n' "$target" "$into" "$status"
   exit 0
 fi
@@ -98,5 +109,5 @@ agent_args=()
 [ -z "$model" ] || agent_args+=(--model "$model")
 herdr agent start "$name" --kind "$kind" --pane "$pane_id" ${agent_args[@]+-- "${agent_args[@]}"}
 
-herdr agent prompt "$name" "$(cat "$prompt_file")"
+herdr agent prompt "$name" "$prompt"
 printf 'Dispatched %s (base %s, kind %s) in pane %s\n' "$name" "$base" "$kind" "$pane_id"
