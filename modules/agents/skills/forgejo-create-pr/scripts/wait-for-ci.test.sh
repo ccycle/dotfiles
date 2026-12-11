@@ -16,8 +16,15 @@ fixture() {
     id=$((id + 1))
   done
   printf '{"workflow_runs":[%s]}\n' "$runs" >"$stub_dir/runs.json"
-  printf '#!/bin/sh\ncat "%s"\n' "$stub_dir/runs.json" >"$stub_dir/curl"
-  chmod +x "$stub_dir/curl"
+  cat >"$stub_dir/curl-ok" <<EOF
+#!/bin/sh
+case "\$*" in
+*/jobs) run=\${2##*/runs/} run=\${run%/jobs}; printf '[{"id":%s,"name":"job of run %s"}]\\n' \$((run + 100)) "\$run" ;;
+*) cat "$stub_dir/runs.json" ;;
+esac
+EOF
+  cp "$stub_dir/curl-ok" "$stub_dir/curl"
+  chmod +x "$stub_dir/curl-ok" "$stub_dir/curl"
 }
 
 check() {
@@ -39,6 +46,7 @@ check "passes when every run succeeded or was skipped" 0 "CI passed" 0
 
 fixture "success verify.yaml" "failure lint.yaml"
 check "fails when a run failed and prints the failed run" 1 "failure	lint.yaml" 0
+check "prints the log URL of each job of a judged run, by job id" 1 "log: https://f/api/v1/repos/o/r/actions/jobs/102/logs (run 2, job job of run 2)" 0
 
 fixture "success md-links.yaml" "cancelled verify.yaml"
 check "a cancelled run with no failed run is its own verdict, not a failure" 6 "CI cancelled (no run failed)" 0
@@ -76,7 +84,7 @@ else
 fi
 
 flaky_curl() {
-  printf '#!/bin/sh\nn=$(cat "%s/n" 2>/dev/null || echo 0)\necho $((n + 1)) >"%s/n"\n[ "$n" -lt "%s" ] && exit 7\ncat "%s"\n' "$stub_dir" "$stub_dir" "$1" "$stub_dir/runs.json" >"$stub_dir/curl"
+  printf '#!/bin/sh\nn=$(cat "%s/n" 2>/dev/null || echo 0)\necho $((n + 1)) >"%s/n"\n[ "$n" -lt "%s" ] && exit 7\nexec "%s" "$@"\n' "$stub_dir" "$stub_dir" "$1" "$stub_dir/curl-ok" >"$stub_dir/curl"
   printf '#!/bin/sh\n' >"$stub_dir/sleep"
   chmod +x "$stub_dir/curl" "$stub_dir/sleep"
 }
@@ -89,6 +97,14 @@ check "retries failed polls within the timeout and then succeeds" 0 "CI passed" 
 rm -f "$stub_dir/n"
 flaky_curl 99
 check "reports an API outage when polls keep failing until the timeout" 5 "API unreachable" 0
+
+fixture "success verify.yaml"
+cat >"$stub_dir/curl" <<EOF
+#!/bin/sh
+case "\$*" in */jobs) echo '{"workflow_runs":[]}'; exit 0 ;; esac
+exec "$stub_dir/curl-ok" "\$@"
+EOF
+check "keeps the verdict when a jobs response is not a job list" 0 "warning: could not list the jobs of run 1" 0
 
 check "rejects a non-numeric timeout" 2 "Usage:" soon
 

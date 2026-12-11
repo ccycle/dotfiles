@@ -7,7 +7,8 @@ Usage: wait-for-ci.sh <remote> <commit> <timeout-seconds> <no-runs-timeout-secon
 
 Block until the newest Forgejo Actions run of every workflow triggered by
 <commit> is in a terminal state (success, failure, cancelled, skipped), then
-print those runs. <remote> must have an https URL.
+print those runs and the log API URL of each of their jobs. <remote> must
+have an https URL.
 
 Exit status:
   0  every run succeeded or was skipped
@@ -26,7 +27,8 @@ EOF
 timeout_seconds="$3"
 no_runs_timeout_seconds="$4"
 [[ $timeout_seconds =~ ^[0-9]+$ && $no_runs_timeout_seconds =~ ^[0-9]+$ ]] || usage
-runs_url="$("$(dirname "$0")/api-url.sh" "$1")/actions/runs"
+api_url="$("$(dirname "$0")/api-url.sh" "$1")"
+runs_url="$api_url/actions/runs"
 sha="$(git rev-parse --verify "$2^{commit}")"
 poll_interval_seconds=10
 
@@ -36,10 +38,22 @@ poll_runs() {
   returned="$(jq '.workflow_runs | length' <<<"$body")"
   full="$(jq -r --arg sha "$sha" '
     .workflow_runs | map(select(.commit_sha == $sha)) | group_by(.workflow_id) | map(max_by(.id)) | sort_by(.workflow_id)[]
-    | "\(.status)\t\(.workflow_id)\t\(.html_url)\t\(.created)"' <<<"$body")"
+    | "\(.status)\t\(.workflow_id)\t\(.html_url)\t\(.created)\t\(.id)"' <<<"$body")"
   judged="$(cut -f1-3 <<<"$full")"
   created_times="$(cut -f3,4 <<<"$full")"
+  run_ids="$(cut -f5 <<<"$full")"
   summary="server returned $returned runs, $(jq --arg sha "$sha" '[.workflow_runs[] | select(.commit_sha == $sha)] | length' <<<"$body") of them for $sha"
+}
+
+print_log_urls() {
+  local run_id lines
+  for run_id in $run_ids; do
+    if lines="$(curl -fsS "$runs_url/$run_id/jobs" | jq -r --arg api "$api_url" --arg run "$run_id" '.[] | "log: \($api)/actions/jobs/\(.id)/logs (run \($run), job \(.name))"')"; then
+      echo "$lines"
+    else
+      echo "warning: could not list the jobs of run $run_id" >&2
+    fi
+  done
 }
 
 report_evidence() {
@@ -83,22 +97,26 @@ while :; do
     case "$state" in
     passed)
       echo "$runs"
+      print_log_urls
       echo "CI passed for $sha after ${elapsed}s"
       exit 0
       ;;
     failed)
       echo "$runs"
+      print_log_urls
       echo "CI failed for $sha after ${elapsed}s"
       exit 1
       ;;
     cancelled)
       echo "$runs"
+      print_log_urls
       echo "CI cancelled (no run failed) for $sha after ${elapsed}s: push a new commit to rerun it, or wait; not a code failure"
       exit 6
       ;;
     esac
     if [ "$elapsed" -ge "$timeout_seconds" ]; then
       echo "$runs" >&2
+      print_log_urls >&2
       echo "error: CI for $sha still not finished after ${elapsed}s" >&2
       exit 4
     fi
