@@ -84,6 +84,18 @@ superseded runs of the same ref, and an overloaded CPU only slows jobs
 down, which is no worse than the queue wait it replaces. Raise the
 value only after measurement shows queue wait with all slots busy.
 
+**Workflows skip pushes to `main` (`branches-ignore: [main]`).**
+`main` refuses direct pushes and allows only fast-forward merges, so
+every commit that lands on it is a PR head that already ran every
+workflow, and its commit statuses (including the required Verify
+context) and Attic push stay attached to that SHA. A second run on
+`main` re-checked the same tree: lint and md-links redid identical work,
+and verify and script-tests gated on an empty `origin/main...HEAD` diff
+and did nothing. On 2026-12-11, 64 of the last 200 runs were on `main`.
+If `main` ever accepts direct pushes or non-fast-forward merges, put
+`main` back in the trigger, because such commits would otherwise land
+untested.
+
 **Both `forgejo-cli` calls run as `-u git`, not the exec default.**
 `docker compose exec` without `-u` attaches as root, and any
 state-mutating `forgejo`/`forgejo-cli` subcommand (as opposed to

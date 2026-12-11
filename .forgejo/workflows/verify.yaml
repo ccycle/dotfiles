@@ -2,8 +2,8 @@ name: Verify
 
 on:
   push:
-    branches:
-      - "**"
+    branches-ignore:
+      - main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
