@@ -21,7 +21,8 @@ in
   # https://antigravity.google/docs/cli/install/). Because the Nix package only
   # exists in nixpkgs-unstable and agy self-updates in the background on every
   # run, home-manager manages only the installer entrypoint, a thin PATH wrapper
-  # for herdr worktree trust, and merges settings.json (see design.md).
+  # for herdr worktree trust and Nix sandbox access, and merges settings.json
+  # (see design.md).
   home.file.".local/bin/agy-install".source = ./install.sh;
 
   home.packages = [

@@ -25,6 +25,20 @@ Rejected:
 - Appending each worktree path to `~/.gemini/antigravity-cli/settings.json` from `herdr-worktree/scripts/dispatch.sh`: only covers dispatched sessions (manual `agy` in a worktree still prompts) and leaks deleted worktree paths into `settings.json`.
 - Adding `~/.herdr/worktrees` to `trustedWorkspaces`: does not trust child directories.
 
+## The sandbox gets Nix paths through `--add-dir`
+
+`agy`'s terminal sandbox (`sandbox-exec`, enabled by `--sandbox` or `enableTerminalSandbox`) can read only the workspace directories. `agy` resolves the shell by looking `zsh` up on `PATH`, not from `$SHELL` or the login shell (measured 2026-12-11 against 1.5.28: with `/bin` first on `PATH` the sandboxed shell was `/bin/zsh`; with the normal `PATH` it was `/etc/profiles/per-user/ccycle/bin/zsh` while `$SHELL` was `/bin/zsh`). That symlink resolves into `/nix/store`, where the kernel log showed `sandbox-exec deny(1) file-read-metadata /nix/store/…-etc/etc/profiles/per-user/ccycle`, so every sandboxed `run_command` exited 71 before running anything. `/run` (and therefore `/run/current-system/sw/bin`, which holds `nix`) was also denied.
+
+[agy-wrapper.sh](agy-wrapper.sh) therefore always passes `--add-dir /nix/store --add-dir /run/current-system`. Measured with these flags: the Nix `zsh`, `rg` and `nix` all run sandboxed, `/private/var/run` stays unreadable, writes to `/nix/store` still fail on file permissions, and the extra directories showed no sign of indexing (they appear in a single `workspaceDirs` log line, and a print-mode run took 7.8 s). The cost is that the model sees `/nix/store` as a workspace directory.
+
+Not covered, still sandbox-denied: `$ZDOTDIR/.zshenv` and other home-manager files under `~/.config`, `git`'s global config, and `$TMPDIR`. Commands that need those still require `BypassSandbox: true`.
+
+Rejected:
+
+- A shim directory with only `zsh -> /bin/zsh` first on `PATH`: the shell starts, but every Nix tool (`rg` failed with `operation not permitted`) stays unreachable in the sandbox.
+- A settings key: `additionalDirectories` and `additionalRoots` are rejected as unknown top-level `--settings` keys, and `permissions.*` accepts any key without effect. `allowNonWorkspaceAccess` exists but opens everything outside the workspace.
+- `--add-dir /run`: `/run` is a symlink to `/private/var/run`, which holds daemon sockets; `/run/current-system` alone suffices.
+
 ## Herdr guards run through an adapter, not a port
 
 The Claude Code PreToolUse guards that keep the herdr `top` workspace and the main checkout read-only (see [herdr](../herdr/design.md#top-workspace)) also guard `agy`. [agent-pre-tool-use.py](../claude/hooks/agent-pre-tool-use.py) translates an `agy` `PreToolUse` payload into the Claude payload shape, runs the unchanged Claude guard scripts, and translates a deny back. The lexical command and path inspection therefore exists once, and a fix to a guard reaches every agent. pi and opencode use the same adapter: their shims wrap a tool call in the `agy` payload envelope and name their agent, so only the tool table differs per agent.

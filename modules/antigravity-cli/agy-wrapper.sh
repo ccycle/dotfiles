@@ -7,6 +7,8 @@ if [ ! -x "$real_agy" ]; then
   exit 127
 fi
 
+sandbox_nix_dirs=(--add-dir /nix/store --add-dir /run/current-system)
+
 has_settings=false
 for arg in "$@"; do
   case "$arg" in
@@ -27,9 +29,9 @@ if [ "$has_settings" = false ] && [ -d "$worktrees_root" ]; then
   case "$cwd_real" in
   "$root_real"/*)
     trust_json="$(jq -nc --arg p "$cwd_real" '{trustedWorkspaces: [$p]}')"
-    exec "$real_agy" --settings "$trust_json" "$@"
+    exec "$real_agy" "${sandbox_nix_dirs[@]}" --settings "$trust_json" "$@"
     ;;
   esac
 fi
 
-exec "$real_agy" "$@"
+exec "$real_agy" "${sandbox_nix_dirs[@]}" "$@"
