@@ -157,19 +157,40 @@ echo initial >"$MAIN_STATE"
 : >"$PRS_CALLS"
 mkfifo "$GATE"
 calls() { wc -l <"$PRS_CALLS" | tr -d ' '; }
+stop() {
+  pkill -9 -P "$1"
+  kill -9 "$1"
+  wait "$1" 2>/dev/null
+}
+finish() {
+  for _ in $(seq 100); do
+    kill -0 "$2" 2>/dev/null || {
+      wait "$2"
+      return
+    }
+    sleep 0.1
+  done
+  stop "$2"
+  check "the $1 run finishes within 10 s" running finished
+  return 124
+}
 wait_for_prs_calls() {
   for _ in $(seq 100); do
     [ "$(calls)" -ge "$1" ] && return 0
     sleep 0.1
   done
-  return 1
+  stop "$2"
+  check "the $3 run reaches prs.sh within 10 s" "$(calls) calls" "$1 calls"
+  exit "$failures"
 }
 
 RUN=holder HERDR_WORKSPACE_ID=wHolder "$self/triage.sh" --all >/dev/null 2>&1 &
 holder=$!
-wait_for_prs_calls 1
-out="$(GATE='' RUN=contender "$self/triage.sh" --all 2>&1)"
+wait_for_prs_calls 1 "$holder" holder
+GATE='' RUN=contender "$self/triage.sh" --all >"$tmp/contender.out" 2>&1 &
+finish contender $!
 check "triage.sh fails fast while another run holds the lock" "$?" 1
+out="$(cat "$tmp/contender.out")"
 check "triage.sh names the holder's pid and herdr workspace" \
   "$([[ $out == *"\"pid\": $holder,"* && $out == *'"herdr_workspace_id": "wHolder"'* ]] && echo yes)" yes
 check "triage.sh takes the lock before snapshotting PRs" "$(calls)" 1
@@ -179,8 +200,8 @@ waiter=$!
 sleep 1
 check "triage.sh --wait does not start while the lock is held" "$(calls)" 1
 echo >"$GATE"
-wait "$holder"
-wait "$waiter"
+finish holder "$holder"
+finish waiter "$waiter"
 check "triage.sh --wait snapshots PRs only after the holder's merge landed" \
   "$(grep -m1 '^waiter ' "$PRS_CALLS")" "waiter merged by holder"
 
@@ -188,12 +209,11 @@ check "triage.sh --wait snapshots PRs only after the holder's merge landed" \
 mkfifo "$GATE"
 RUN=killed "$self/triage.sh" --all >/dev/null 2>&1 &
 killed=$!
-wait_for_prs_calls 1
-pkill -9 -P "$killed"
-kill -9 "$killed"
-wait "$killed" 2>/dev/null
+wait_for_prs_calls 1 "$killed" killed
+stop "$killed"
 rm "$GATE"
-RUN=after-kill "$self/triage.sh" --all >/dev/null 2>&1
+RUN=after-kill "$self/triage.sh" --all >/dev/null 2>&1 &
+finish after-kill $!
 check "triage.sh gets the lock after the holder was killed with kill -9" "$?" 0
 
 exit "$failures"
