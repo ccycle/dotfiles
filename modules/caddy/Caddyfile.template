@@ -1,5 +1,8 @@
 {
   admin off
+  metrics {
+    per_host
+  }
   # Listen on the Tailscale interface only, so vhosts are not
   # reachable from the LAN. TAILSCALE_IP is resolved by the launchd
   # script before Caddy starts; if the Tailscale IP ever changes,

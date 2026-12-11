@@ -192,6 +192,20 @@ for agent-driven investigation.
   On 2026-11-29 `EndpointDown` for `ntfy.*` fired at 10:41, and Alertmanager's posts to ntfy failed with the same `tls: internal error` until Caddy was restarted at 10:44; the phone app fetches messages through that same Caddy site, so posting to ntfy on its loopback port would not have helped either.
   No second channel exists that stays on the tailnet: posting the alert to ntfy.sh or email would send its text off the tailnet. Until one is chosen, Grafana's Endpoints dashboard and the firing alerts in Prometheus are the only places this failure shows.
 
+## Performance SLI Rules
+
+- **Every SLI alert needs a traffic or volume floor next to its ratio.**
+  `CaddyHigh5xxRatio` requires 0.05 requests/s (about 15 per 5 minutes) and `CominChangeFailureRateHigh` requires 10 deploys in 7 days, so one failed request on an idle vhost or two failures out of three deploys do not alert.
+- **Latency is judged against its own history, not a fixed target.**
+  Vhosts here range from static pages to Immich uploads, so one absolute p95 target would be wrong for most of them.
+  `CaddyLatencyRegression` fires when a vhost's 30-minute p95 exceeds twice its 7-day median; a 250ms floor keeps a fast vhost going from 20ms to 40ms quiet.
+- **Sustained-pressure thresholds sit above the measured baseline and below the spike alerts.**
+  Over the 7 days to 2026-12-11, memory in use peaked at a 0.51 six-hour average and thermal pressure never left Nominal, so `HostMemoryPressureSustained` (0.8 over 6h) and `HostThermalPressureSustained` (Moderate over 6h) mark a shift in steady state that the 0.9/Heavy spike alerts miss.
+- **The change-failure threshold comes from the DORA weekly rates.**
+  Measured weekly rates were 10.6%, 4.8% and 61.5%; 30% separates the bad week from normal ones.
+- **Caddy SLIs read Caddy's Prometheus histograms, not the Loki access log behind the Caddy RED dashboard.**
+  The rule tests here run `promtool`, which cannot evaluate LogQL, and recording LogQL results into Prometheus would add a Loki ruler and a Prometheus remote-write receiver.
+
 ## Rejected Alternatives
 
 - **Opening the peer's Prometheus port (9090) or the exporter ports on the tailnet** for cross-host scraping - rejected: the ACL allows server-to-server traffic only on 80, 443, and 53, and that isolation is kept on purpose.
@@ -250,13 +264,7 @@ for agent-driven investigation.
 - Compose files are static; anything host-dependent (hostname-derived URLs,
   storage paths) must flow in as environment variables exported by the
   launchd script.
-- Whether the Caddy build in use includes a metrics module, and which
-  log-format mechanism can drop the query string, is unverified as of this
-  writing. Confirm both against the actual Caddy package and version before
-  implementing, rather than assuming upstream Caddy's default feature set
-  applies unmodified.
+- Caddy 2.11.7 emits per-request HTTP metrics only with the global `metrics { per_host }` option; without it `/metrics` serves only config and upstream gauges (measured 2026-12-11).
+  Requests for a host that no site declares, including Prometheus's own scrapes of the metrics listener, carry `host="_other"`, which the SLI rules exclude.
 - Caddy's metrics port is subject to the same cross-stack port-uniqueness
   constraint as every other scraped target.
-- No alert rule is added for Caddy metrics as part of this design. Whether
-  one should exist later is an open question, not a decision made or ruled
-  out here.

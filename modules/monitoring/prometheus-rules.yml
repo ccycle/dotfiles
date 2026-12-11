@@ -270,8 +270,11 @@ groups:
         annotations:
           summary: "Host CPU has been over 90% busy for 30m"
 
+      - record: instance:node_memory_in_use:ratio
+        expr: (node_memory_wired_bytes + node_memory_active_bytes + node_memory_compressed_bytes) / node_memory_total_bytes
+
       - alert: HostMemoryPressure
-        expr: (node_memory_wired_bytes + node_memory_active_bytes + node_memory_compressed_bytes) / node_memory_total_bytes > 0.9
+        expr: instance:node_memory_in_use:ratio > 0.9
         for: 15m
         labels:
           severity: warning
@@ -326,3 +329,60 @@ groups:
           severity: warning
         annotations:
           summary: "launchd job {{ $labels.label }} ({{ $labels.domain }}) last exited with status {{ $value }}"
+
+  - name: sli
+    rules:
+      - record: host:caddy_http_requests:rate5m
+        expr: sum by (host) (rate(caddy_http_request_duration_seconds_count{host!="_other"}[5m]))
+
+      - record: host:caddy_http_5xx:ratio_rate5m
+        expr: sum by (host) (rate(caddy_http_request_duration_seconds_count{host!="_other",code=~"5.."}[5m])) / host:caddy_http_requests:rate5m
+
+      - record: host:caddy_http_request_duration_seconds:p95_30m
+        expr: histogram_quantile(0.95, sum by (host, le) (rate(caddy_http_request_duration_seconds_bucket{host!="_other"}[30m])))
+
+      - alert: CaddyHigh5xxRatio
+        expr: host:caddy_http_5xx:ratio_rate5m > 0.05 and on (host) host:caddy_http_requests:rate5m > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} answered {{ $value | humanizePercentage }} of requests with 5xx over the last 5m"
+
+      - alert: CaddyLatencyRegression
+        expr: >-
+          host:caddy_http_request_duration_seconds:p95_30m > 0.25
+          and host:caddy_http_request_duration_seconds:p95_30m
+            > 2 * quantile_over_time(0.5, host:caddy_http_request_duration_seconds:p95_30m[7d])
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }} p95 latency is {{ $value | humanizeDuration }}, over twice its 7-day median"
+
+      - alert: HostThermalPressureSustained
+        expr: avg_over_time(thermal_pressure_level[6h]) >= 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "macOS thermal pressure has averaged Moderate or worse over the last 6h"
+
+      - alert: HostMemoryPressureSustained
+        expr: avg_over_time(instance:node_memory_in_use:ratio[6h]) > 0.8
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory in use has averaged {{ $value | humanizePercentage }} over the last 6h"
+
+      - record: comin:deployments:count7d
+        expr: count(count by (commit_id) (max_over_time(comin_deployment_info{status=~"done|failed"}[7d])))
+
+      - record: comin:change_failure_ratio:7d
+        expr: (count(count by (commit_id) (max_over_time(comin_deployment_info{status="failed"}[7d]))) or vector(0)) / comin:deployments:count7d
+
+      - alert: CominChangeFailureRateHigh
+        expr: comin:change_failure_ratio:7d > 0.3 and on () comin:deployments:count7d >= 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the commits comin deployed in the last 7 days failed to deploy"

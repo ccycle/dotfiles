@@ -1,0 +1,174 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a vhost starts failing a tenth of its requests
+    interval: 1m
+    input_series:
+      - series: 'caddy_http_request_duration_seconds_count{job="caddy",instance="host-gateway:9091",host="git.example",code="200"}'
+        values: "0+60x60"
+      - series: 'caddy_http_request_duration_seconds_count{job="caddy",instance="host-gateway:9091",host="git.example",code="502"}'
+        values: "0x20 0+6x40"
+      - series: 'caddy_http_request_duration_seconds_count{job="caddy",instance="host-gateway:9091",host="_other",code="502"}'
+        values: "0+60x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CaddyHigh5xxRatio
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: CaddyHigh5xxRatio
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              host: git.example
+            exp_annotations:
+              summary: "git.example answered 9.091% of requests with 5xx over the last 5m"
+
+  - name: a vhost turns ten times slower than its own baseline
+    interval: 1m
+    input_series:
+      - series: 'caddy_http_request_duration_seconds_bucket{job="caddy",instance="host-gateway:9091",host="git.example",code="200",le="0.1"}'
+        values: "0+60x300 18000x60"
+      - series: 'caddy_http_request_duration_seconds_bucket{job="caddy",instance="host-gateway:9091",host="git.example",code="200",le="1"}'
+        values: "0+60x360"
+      - series: 'caddy_http_request_duration_seconds_bucket{job="caddy",instance="host-gateway:9091",host="git.example",code="200",le="+Inf"}'
+        values: "0+60x360"
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: CaddyLatencyRegression
+        exp_alerts: []
+      - eval_time: 320m
+        alertname: CaddyLatencyRegression
+        exp_alerts: []
+      - eval_time: 355m
+        alertname: CaddyLatencyRegression
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              host: git.example
+            exp_annotations:
+              summary: "git.example p95 latency is 955ms, over twice its 7-day median"
+
+  - name: thermal pressure held at Moderate for hours
+    interval: 1m
+    input_series:
+      - series: 'thermal_pressure_level{job="node-exporter",instance="host-gateway:9100"}'
+        values: "0x60 1x420"
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: HostThermalPressureSustained
+        exp_alerts: []
+      - eval_time: 430m
+        alertname: HostThermalPressureSustained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              instance: host-gateway:9100
+            exp_annotations:
+              summary: "macOS thermal pressure has averaged Moderate or worse over the last 6h"
+
+  - name: memory held above 80 percent for hours
+    interval: 5m
+    input_series:
+      - series: 'node_memory_total_bytes{job="node-exporter",instance="host-gateway:9100"}'
+        values: "100x100"
+      - series: 'node_memory_wired_bytes{job="node-exporter",instance="host-gateway:9100"}'
+        values: "30x12 40x88"
+      - series: 'node_memory_active_bytes{job="node-exporter",instance="host-gateway:9100"}'
+        values: "15x12 40x88"
+      - series: 'node_memory_compressed_bytes{job="node-exporter",instance="host-gateway:9100"}'
+        values: "5x12 5x88"
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: HostMemoryPressureSustained
+        exp_alerts: []
+      - eval_time: 8h
+        alertname: HostMemoryPressureSustained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              instance: host-gateway:9100
+            exp_annotations:
+              summary: "Host memory in use has averaged 85% over the last 6h"
+
+  - name: a third of a week's deploys failing
+    interval: 1m
+    input_series:
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d1",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d2",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d3",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d4",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d5",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d6",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d7",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d8",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f1",status="failed"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f2",status="failed"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f3",status="failed"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f4",status="failed"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CominChangeFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "33.33% of the commits comin deployed in the last 7 days failed to deploy"
+
+  - name: the measured 2026-12 weekly rate of 10 percent stays quiet
+    interval: 1m
+    input_series:
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d1",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d2",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d3",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d4",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d5",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d6",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d7",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d8",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d9",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f1",status="failed"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CominChangeFailureRateHigh
+        exp_alerts: []
+
+  - name: two failures out of three deploys is too few to judge
+    interval: 1m
+    input_series:
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="d1",status="done"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f1",status="failed"}'
+        values: "1x30"
+      - series: 'comin_deployment_info{job="comin",instance="host-gateway:4243",commit_id="f2",status="failed"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CominChangeFailureRateHigh
+        exp_alerts: []
