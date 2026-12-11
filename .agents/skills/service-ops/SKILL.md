@@ -60,6 +60,19 @@ Compose project names come from the `name:` field in the module's `compose.yaml`
 - For deeper investigation (Prometheus/Loki queries, triage flow), switch to the
   `investigate-service` skill.
 
+## Start script
+
+A daemon with `script` runs it as a `/nix/store/<hash>-<name>-start` file named
+in the third `ProgramArguments` element (a list, so `nix eval --raw` fails).
+
+```bash
+# built from this checkout (run `nix build --no-link .#darwinConfigurations.<profile>.system` first if the path is missing)
+nix eval --json .#darwinConfigurations.<profile>.config.launchd.daemons.<name>.serviceConfig.ProgramArguments | jq -r '.[2]' | grep -o '/nix/store/[^ ]*'
+
+# deployed on this host
+grep -o '/nix/store/[^"<]*<name>-start' /Library/LaunchDaemons/org.nixos.<name>.plist
+```
+
 ## Caveats
 
 - A `*-compose` restart recreates containers; data in named volumes survives,
