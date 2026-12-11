@@ -11,6 +11,7 @@ in
   imports = [
     ./options.nix
     ./ntfy/darwin.nix
+    ./agent-blockers/darwin.nix
   ];
 
   config = mkIf cfg.enable {

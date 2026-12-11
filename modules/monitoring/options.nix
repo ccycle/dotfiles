@@ -9,9 +9,7 @@ with lib;
 
 let
   cfg = config.services.monitoring;
-  # Directory where periodic textfile collectors (e.g. the static-reports
-  # du job below) drop .prom files for node_exporter to expose on :9100.
-  nodeExporterTextfileDir = "/var/lib/node-exporter-textfile";
+  nodeExporterTextfileDir = cfg.textfileDir;
   composeFile = ./compose.yaml;
   waitForMount = import ../../utils/waitForMount.nix;
   # Every enabled service that owns a dataDir gets one size-over-time
@@ -131,6 +129,13 @@ in
 {
   options.services.monitoring = {
     enable = mkEnableOption "Monitoring stack";
+
+    textfileDir = mkOption {
+      type = types.str;
+      readOnly = true;
+      default = "/var/lib/node-exporter-textfile";
+      description = "Directory node-exporter's textfile collector reads; host-local writers drop .prom files here.";
+    };
 
     notify.ntfyHost = mkOption {
       type = types.str;

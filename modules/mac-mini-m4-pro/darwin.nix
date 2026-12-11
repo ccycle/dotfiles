@@ -100,6 +100,7 @@
   services.branchPreview.enable = true;
 
   services.tokenUsage.enable = true;
+  services.monitoring.agentBlockers.enable = true;
 
   # log-only (the default) - decisions get logged and reviewable on the
   # Self-Healing Grafana dashboard, nothing executes yet. propose-fix-pr
