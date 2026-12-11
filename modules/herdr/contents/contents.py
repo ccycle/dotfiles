@@ -28,6 +28,9 @@ ANSI_YELLOW = "\033[33m"
 ANSI_MAGENTA = "\033[35m"
 ANSI_BLUE = "\033[34m"
 ANSI_RED = "\033[31m"
+SIDEBAR_STATE_ICONS = {"blocked": "●", "working": "●", "done": "●", "idle": "○"}
+GIT_HEAD_BRANCH_PREFIX = "ref: refs/heads/"
+GIT_REFTABLE_HEAD_PLACEHOLDER = ".invalid"
 
 
 def state_root():
@@ -137,6 +140,42 @@ def git_info(cwd):
         "branch": branch,
         "checkout_path": checkout_path,
     }
+
+
+def fast_git_branch(checkout_path):
+    dot_git = Path(checkout_path) / ".git"
+    try:
+        if dot_git.is_file():
+            gitdir = dot_git.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip()
+            head_file = dot_git.parent / gitdir / "HEAD"
+        else:
+            head_file = dot_git / "HEAD"
+        head = head_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        head = ""
+    branch = head.removeprefix(GIT_HEAD_BRANCH_PREFIX)
+    if head.startswith(GIT_HEAD_BRANCH_PREFIX) and branch != GIT_REFTABLE_HEAD_PLACEHOLDER:
+        return branch
+    if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+        return ""
+    proc = run_cmd(["git", "-C", str(checkout_path), "branch", "--show-current"])
+    return proc.stdout.strip() if proc and proc.returncode == 0 else ""
+
+
+def index_workspaces(workspaces):
+    by_checkout, by_repo_branch, by_label = {}, {}, {}
+    for ws in workspaces:
+        wt = ws.get("worktree") or {}
+        cp = wt.get("checkout_path")
+        rk = wt.get("repo_key")
+        if cp:
+            by_checkout.setdefault(os.path.realpath(cp), ws)
+            branch = fast_git_branch(cp) if rk else ""
+            if branch:
+                by_repo_branch.setdefault((os.path.realpath(rk), branch), ws)
+        elif ws.get("label"):
+            by_label.setdefault(ws["label"], ws)
+    return {"checkout": by_checkout, "repo_branch": by_repo_branch, "label": by_label}
 
 
 def make_git_entry_key(repo_key, branch, checkout_path):
@@ -407,8 +446,7 @@ def compute_badge(entry):
 def push_metadata(entry, workspace_id=None):
     ws_id = workspace_id
     if not ws_id:
-        workspaces = list_live_workspaces()
-        ws = match_workspace_for_entry(entry, workspaces)
+        ws = match_workspace_for_entry(entry, index_workspaces(list_live_workspaces()))
         ws_id = ws.get("workspace_id") if ws else None
     if not ws_id:
         return
@@ -421,38 +459,28 @@ def push_metadata(entry, workspace_id=None):
     run_cmd(cmd, timeout=2)
 
 
-def match_workspace_for_entry(entry, workspaces):
+def match_workspace_for_entry(entry, index):
     checkout = entry.get("checkout_path")
-    if checkout:
-        real_checkout = os.path.realpath(checkout)
-        for ws in workspaces:
-            wt = ws.get("worktree") or {}
-            cp = wt.get("checkout_path")
-            if cp and os.path.realpath(cp) == real_checkout:
-                return ws
+    ws = index["checkout"].get(os.path.realpath(checkout)) if checkout else None
+    if ws:
+        return ws
     repo_key = entry.get("repo_key")
     branch = entry.get("branch")
     if repo_key and branch:
-        real_rk = os.path.realpath(repo_key)
-        for ws in workspaces:
-            wt = ws.get("worktree") or {}
-            rk = wt.get("repo_key")
-            cp = wt.get("checkout_path")
-            if rk and cp and os.path.realpath(rk) == real_rk:
-                info = git_info(cp)
-                if info and info["branch"] == branch:
-                    return ws
+        return index["repo_branch"].get((os.path.realpath(repo_key), branch))
     if not repo_key and entry.get("workspace_label"):
-        for ws in workspaces:
-            if not (ws.get("worktree") or {}).get("checkout_path") and ws.get("label") == entry.get("workspace_label"):
-                return ws
+        return index["label"].get(entry["workspace_label"])
     return None
 
 
+def validate_kind(kind):
+    if kind not in ALLOWED_KINDS:
+        raise ValueError(f"invalid kind '{kind}'; expected one of {', '.join(ALLOWED_KINDS)}")
+    return kind
+
+
 def upsert_link(entry, parsed, kind=None, title=None, added_by=None):
-    final_kind = kind or parsed["kind"]
-    if final_kind not in ALLOWED_KINDS:
-        raise ValueError(f"invalid kind '{final_kind}'; expected one of {', '.join(ALLOWED_KINDS)}")
+    final_kind = validate_kind(kind or parsed["kind"])
     links = entry.setdefault("links", [])
     existing = next((x for x in links if x.get("norm_url") == parsed["norm_url"]), None)
     now = now_iso()
@@ -480,6 +508,45 @@ def upsert_link(entry, parsed, kind=None, title=None, added_by=None):
     }
     links.append(item)
     return item, True
+
+
+def link_matcher(target, base_dir=None):
+    target = target.strip()
+    norm_target = None
+    if "://" in target:
+        try:
+            norm_target = normalize_url(target, base_dir=base_dir)["norm_url"]
+        except ValueError:
+            norm_target = None
+    return lambda item: item.get("url") == target or (norm_target is not None and item.get("norm_url") == norm_target)
+
+
+def remove_link_from_entry(entry, target, base_dir=None):
+    matches = link_matcher(target, base_dir)
+    links = entry.get("links") or []
+    entry["links"] = [item for item in links if not matches(item)]
+    return len(links) - len(entry["links"])
+
+
+def edit_link(entry, old_url, parsed=None, kind=None, title=None, base_dir=None):
+    if kind is not None:
+        validate_kind(kind)
+    links = entry.get("links") or []
+    matches = link_matcher(old_url, base_dir)
+    item = next((x for x in links if matches(x)), None)
+    if item is None:
+        raise ValueError(f"link not found: {old_url}")
+    target = item
+    if parsed:
+        target = next((x for x in links if x is not item and x.get("norm_url") == parsed["norm_url"]), item)
+        target.update(url=parsed["url"], norm_url=parsed["norm_url"], ref=parsed["ref"])
+    if kind is not None:
+        target["kind"] = kind
+    if title is not None:
+        target["title"] = title
+    if target is not item:
+        links.remove(item)
+    return target
 
 
 def discover_pr_for_branch(checkout_path, branch):
@@ -572,8 +639,8 @@ def sync_entry(ctx, force=False):
     return entry, changed
 
 
-def enrich_entry(entry, workspaces):
-    ws = match_workspace_for_entry(entry, workspaces)
+def enrich_entry(entry, index):
+    ws = match_workspace_for_entry(entry, index)
     checkout = entry.get("checkout_path")
     if ws:
         live_status = "open"
@@ -603,17 +670,17 @@ def enrich_entry(entry, workspaces):
     return enriched
 
 
-def load_all_entries(include_archived=False):
+def load_all_entries(include_archived=False, workspaces=None):
     if not entries_dir().exists():
         return []
-    workspaces = list_live_workspaces()
+    index = index_workspaces(list_live_workspaces() if workspaces is None else workspaces)
     items = []
     for path in sorted(entries_dir().glob("*.json")):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        enriched = enrich_entry(raw, workspaces)
+        enriched = enrich_entry(raw, index)
         if not include_archived and enriched["live_status"] == "removed":
             continue
         items.append(enriched)
@@ -712,22 +779,9 @@ def cmd_add(args):
 
 def cmd_remove(args):
     ctx = resolve_target(args.workspace, args.cwd)
-    target = args.url.strip()
-    norm_target = None
-    if "://" in target:
-        try:
-            norm_target = normalize_url(target, base_dir=ctx.get("checkout_path"))["norm_url"]
-        except ValueError:
-            norm_target = None
     with locked_entry(ctx["entry_key"]):
         entry = load_entry(ctx["entry_key"], ctx)
-        before = len(entry.get("links") or [])
-        entry["links"] = [
-            item
-            for item in (entry.get("links") or [])
-            if item.get("url") != target and (not norm_target or item.get("norm_url") != norm_target)
-        ]
-        removed = before - len(entry["links"])
+        removed = remove_link_from_entry(entry, args.url, base_dir=ctx.get("checkout_path"))
         if removed:
             save_entry(entry)
     push_metadata(entry, ctx.get("workspace_id"))
@@ -735,6 +789,21 @@ def cmd_remove(args):
         print(json.dumps({"removed": removed, "entry_key": ctx["entry_key"]}))
     else:
         print(f"{ctx['entry_key']}: removed {removed} link(s)")
+
+
+def cmd_edit(args):
+    ctx = resolve_target(args.workspace, args.cwd)
+    base_dir = ctx.get("checkout_path")
+    parsed = normalize_url(args.url, base_dir=base_dir) if args.url else None
+    with locked_entry(ctx["entry_key"]):
+        entry = load_entry(ctx["entry_key"], ctx)
+        item = edit_link(entry, args.old_url, parsed, kind=args.kind, title=args.title, base_dir=base_dir)
+        save_entry(entry)
+    push_metadata(entry, ctx.get("workspace_id"))
+    if args.json:
+        print(json.dumps({"link": item, "entry_key": ctx["entry_key"]}, ensure_ascii=False))
+    else:
+        print(f"{ctx['entry_key']}: edited [{item.get('ref') or item.get('kind')}] {item['url']}")
 
 
 def cmd_note(args):
@@ -818,8 +887,7 @@ def format_entry_human(entry):
 
 def cmd_show(args):
     ctx = resolve_target(args.workspace, args.cwd)
-    workspaces = list_live_workspaces()
-    entry = enrich_entry(load_entry(ctx["entry_key"], ctx), workspaces)
+    entry = enrich_entry(load_entry(ctx["entry_key"], ctx), index_workspaces(list_live_workspaces()))
     if args.json:
         print(json.dumps(entry, ensure_ascii=False, indent=2))
     else:
@@ -850,6 +918,10 @@ def status_color(agent_status):
     if agent_status in ("idle", "done"):
         return ANSI_GREEN
     return ANSI_DIM
+
+
+def state_icon(agent_status):
+    return f"{status_color(agent_status)}{SIDEBAR_STATE_ICONS.get(agent_status, '·')}{ANSI_RESET}"
 
 
 def kind_color(kind):
@@ -903,9 +975,9 @@ def render_picker_lines(state):
         raw = load_entry(current_key)
         if not raw and state.get("current_ctx"):
             raw = default_entry(state["current_ctx"])
-        entries = [enrich_entry(raw, workspaces)] if raw else []
+        entries = [enrich_entry(raw, index_workspaces(workspaces))] if raw else []
     else:
-        entries = load_all_entries(include_archived=archived)
+        entries = load_all_entries(include_archived=archived, workspaces=workspaces)
 
     lines = []
     for entry in entries:
@@ -935,12 +1007,11 @@ def render_picker_lines(state):
                 display = format_note_display(note_body)
                 lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
             elif not links:
-                summary = entry.get("summary") or "(no links yet — ctrl-e: add note, ctrl-r: sync PR)"
+                summary = entry.get("summary") or "(no links yet — ctrl-a: add link, ctrl-e: add note, ctrl-r: sync PR)"
                 display = f"{ANSI_DIM}{summary}{ANSI_RESET}"
                 lines.append("\t".join([key, "note", "", ws_id, checkout, live_status, display]))
         else:
-            sc = status_color(agent_status)
-            ws_badge = f"{ANSI_BOLD}{ws_label}{ANSI_RESET} {sc}[{agent_status}]{ANSI_RESET}"
+            ws_badge = f"{state_icon(agent_status)} {ANSI_BOLD}{ws_label}{ANSI_RESET}"
             for link in links:
                 tag = link.get("ref") or link.get("kind") or "ref"
                 kc = kind_color(link.get("kind"))
@@ -965,6 +1036,9 @@ def render_picker_lines(state):
     return lines
 
 
+LINK_KEYS_HELP = "ctrl-a/l/d: add/edit/delete link | ctrl-e: note"
+
+
 def render_picker_header(state):
     mode = state.get("mode", "current")
     archived = bool(state.get("archived", False))
@@ -974,13 +1048,15 @@ def render_picker_header(state):
         label = entry.get("workspace_label") or current_key
         summary = entry.get("summary") or "(no summary)"
         return (
-            f"Mode: CURRENT ({label}) | Summary: {summary}\n"
-            "Enter: open/copy URL | Tab: all workspaces | ctrl-y: copy | ctrl-e: note | ctrl-r: sync PR"
+            f"CURRENT: {label} | {summary}\n"
+            "Enter: open | Tab: all | ctrl-y: copy | ctrl-r: sync PR\n"
+            f"{LINK_KEYS_HELP}"
         )
     arch_flag = "ON" if archived else "OFF"
     return (
-        f"Mode: ALL WORKSPACES (Reverse Lookup) | Archived: {arch_flag}\n"
-        "Enter: focus workspace | Tab: current only | ctrl-o: open URL | ctrl-y: copy | ctrl-h: archived"
+        f"ALL WORKSPACES | ctrl-h: archived {arch_flag}\n"
+        "Enter: focus | Tab: current | ctrl-o: open | ctrl-y: copy\n"
+        f"{LINK_KEYS_HELP}"
     )
 
 
@@ -1003,6 +1079,10 @@ def cmd_picker_toggle(args):
     elif args.field == "archived":
         state["archived"] = not bool(state.get("archived", False))
     sf.write_text(json.dumps(state), encoding="utf-8")
+    if args.lines_file:
+        Path(args.lines_file).write_text("".join(f"{line}\n" for line in render_picker_lines(state)), encoding="utf-8")
+    if args.header_file:
+        Path(args.header_file).write_text(render_picker_header(state) + "\n", encoding="utf-8")
 
 
 def cmd_preview(args):
@@ -1014,15 +1094,13 @@ def cmd_preview(args):
     entry = load_entry(entry_key)
     if not entry:
         print(f"No recorded links or notes for {entry_key} yet.")
-        print("Press ctrl-e to add a note, or ctrl-r to sync PR from git origin.")
+        print("Press ctrl-a to add a link, ctrl-e to add a note, or ctrl-r to sync PR from git origin.")
         return
-    workspaces = list_live_workspaces()
-    enriched = enrich_entry(entry, workspaces)
+    enriched = enrich_entry(entry, index_workspaces(list_live_workspaces()))
 
     label = enriched.get("workspace_label") or entry_key
     status = enriched.get("agent_status") or enriched.get("live_status")
-    sc = status_color(status)
-    print(f"{ANSI_BOLD}{label}{ANSI_RESET}  {sc}[{status}]{ANSI_RESET}")
+    print(f"{state_icon(status)} {ANSI_BOLD}{label}{ANSI_RESET}  {status_color(status)}[{status}]{ANSI_RESET}")
     if enriched.get("repo_name") or enriched.get("branch"):
         print(f"{ANSI_DIM}{enriched.get('repo_name') or ''} :: {enriched.get('branch') or ''}{ANSI_RESET}")
     if enriched.get("summary"):
@@ -1111,8 +1189,148 @@ def open_url(url):
     copy_url(url)
 
 
-def perform_picker_action(action, fields, state_file=None):
+def load_picker_state(state_file):
+    if state_file and Path(state_file).exists():
+        return json.loads(Path(state_file).read_text(encoding="utf-8"))
+    return {}
+
+
+def picker_ctx(entry_key, state):
+    ctx = state.get("current_ctx") or {}
+    return ctx if ctx.get("entry_key") == entry_key else None
+
+
+def prompt_line(label, default=""):
+    if default and sys.stdin.isatty():
+        try:
+            import readline
+        except ImportError:
+            readline = None
+        if readline:
+            readline.set_startup_hook(lambda: readline.insert_text(default))
+            try:
+                return input(f"{label}: ").strip()
+            finally:
+                readline.set_startup_hook(None)
+    suffix = f" [{default}]" if default else ""
+    return input(f"{label}{suffix}: ").strip() or default
+
+
+def prompt_url(default, base_dir):
+    while True:
+        raw = prompt_line("URL (empty to cancel)", default)
+        if not raw:
+            return None
+        try:
+            return normalize_url(raw, base_dir=base_dir)
+        except ValueError as exc:
+            print(f"  {exc}")
+            default = raw
+
+
+def prompt_kind(default):
+    while True:
+        kind = prompt_line(f"Kind ({'/'.join(ALLOWED_KINDS)})", default) or default
+        if kind in ALLOWED_KINDS:
+            return kind
+        print(f"  invalid kind '{kind}'")
+
+
+def pause(message):
+    print(message)
+    input("Press Enter to continue...")
+
+
+def picker_add_link(entry_key, ws_id, state, query):
+    if not entry_key:
+        entry_key = state.get("current_key") or ""
+        ws_id = state.get("current_ws") or ""
+    ctx = picker_ctx(entry_key, state)
+    entry = load_entry(entry_key, ctx) if entry_key else None
+    if not entry:
+        pause("No workspace entry to add a link to.")
+        return
+    print(f"Add link to {entry.get('workspace_label') or entry_key}")
+    parsed = prompt_url(query.strip() if "://" in query else "", entry.get("checkout_path"))
+    if not parsed:
+        print("Cancelled.")
+        return
+    title = prompt_line("Title (optional)")
+    kind = prompt_kind(parsed["kind"])
+    with locked_entry(entry_key):
+        entry = load_entry(entry_key, ctx)
+        upsert_link(entry, parsed, kind=kind, title=title, added_by="user")
+        save_entry(entry)
+    push_metadata(entry, ws_id or None)
+
+
+def selected_link(entry_key, action_type, url):
+    entry = load_entry(entry_key) if entry_key and action_type == "link" and url else None
+    item = next((x for x in (entry or {}).get("links") or [] if x.get("url") == url), None)
+    if not item:
+        pause("Select a link row first.")
+    return entry, item
+
+
+def picker_edit_link(entry_key, action_type, url, ws_id):
+    entry, item = selected_link(entry_key, action_type, url)
+    if not item:
+        return
+    print(f"Edit link in {entry.get('workspace_label') or entry_key}")
+    parsed = prompt_url(item["url"], entry.get("checkout_path"))
+    if not parsed:
+        print("Cancelled.")
+        return
+    title = prompt_line("Title", item.get("title") or "")
+    kind = prompt_kind(item.get("kind") or parsed["kind"])
+    with locked_entry(entry_key):
+        entry = load_entry(entry_key)
+        edit_link(entry, url, parsed, kind=kind, title=title)
+        save_entry(entry)
+    push_metadata(entry, ws_id or None)
+
+
+def picker_delete_link(entry_key, action_type, url, ws_id):
+    entry, item = selected_link(entry_key, action_type, url)
+    if not item:
+        return
+    tag = item.get("ref") or item.get("kind") or "ref"
+    title = f" {item['title']}" if item.get("title") else ""
+    print(f"Delete link from {entry.get('workspace_label') or entry_key}:\n  [{tag}]{title}\n  {url}")
+    if prompt_line("Delete this link? [y/N]").lower() not in ("y", "yes"):
+        print("Cancelled.")
+        return
+    with locked_entry(entry_key):
+        entry = load_entry(entry_key)
+        if remove_link_from_entry(entry, url):
+            save_entry(entry)
+    push_metadata(entry, ws_id or None)
+
+
+def run_interactive(fn, *args):
+    try:
+        fn(*args)
+    except (KeyboardInterrupt, EOFError):
+        print("\nCancelled.")
+    except ValueError as exc:
+        try:
+            pause(f"herdr-contents: {exc}")
+        except (KeyboardInterrupt, EOFError):
+            pass
+
+
+def perform_picker_action(action, fields, state_file=None, query=""):
     entry_key, action_type, url, ws_id, checkout, live_status = (fields + ["", "", "", "", "", ""])[:6]
+    if action == "add-link":
+        run_interactive(picker_add_link, entry_key, ws_id, load_picker_state(state_file), query)
+        return
+    if action == "edit-link":
+        run_interactive(picker_edit_link, entry_key, action_type, url, ws_id)
+        return
+    if action == "delete-link":
+        run_interactive(picker_delete_link, entry_key, action_type, url, ws_id)
+        return
+
     if action == "edit-note":
         if not entry_key:
             return
@@ -1125,12 +1343,7 @@ def perform_picker_action(action, fields, state_file=None):
         editor = os.environ.get("EDITOR") or "vi"
         subprocess.run([editor, str(np)], check=False)
         with locked_entry(entry_key):
-            ctx = None
-            if state_file and Path(state_file).exists():
-                state = json.loads(Path(state_file).read_text(encoding="utf-8"))
-                if (state.get("current_ctx") or {}).get("entry_key") == entry_key:
-                    ctx = state["current_ctx"]
-            entry = load_entry(entry_key, ctx)
+            entry = load_entry(entry_key, picker_ctx(entry_key, load_picker_state(state_file)))
             if entry:
                 entry["note_file"] = str(np)
                 save_entry(entry)
@@ -1146,9 +1359,7 @@ def perform_picker_action(action, fields, state_file=None):
         return
 
     if action == "default":
-        mode = "current"
-        if state_file and Path(state_file).exists():
-            mode = json.loads(Path(state_file).read_text(encoding="utf-8")).get("mode", "current")
+        mode = load_picker_state(state_file).get("mode", "current")
         if mode == "current":
             if action_type == "link" and url:
                 open_url(url)
@@ -1168,6 +1379,7 @@ def cmd_picker_action(args):
         args.action,
         [args.entry_key, args.action_type, args.url, args.ws_id, args.checkout, args.live_status],
         state_file=args.state_file,
+        query=args.query,
     )
 
 
@@ -1187,16 +1399,24 @@ def cmd_picker(args):
     except Exception:
         pass
     self_bin = shutil.which("herdr-contents") or f"{sys.executable} -I {os.path.abspath(__file__)}"
-    with tempfile.NamedTemporaryFile("w", prefix="herdr-contents-picker-", suffix=".json", delete=False) as tf:
-        state_file = tf.name
-        state = {
-            "mode": args.mode,
-            "archived": False,
-            "current_key": ctx["entry_key"],
-            "current_ws": ctx.get("workspace_id") or "",
-            "current_ctx": ctx,
-        }
-        json.dump(state, tf)
+    work_dir = Path(tempfile.mkdtemp(prefix="herdr-contents-picker-"))
+    state_file = work_dir / "state.json"
+    lines_file = work_dir / "lines.txt"
+    header_file = work_dir / "header.txt"
+    state = {
+        "mode": args.mode,
+        "archived": False,
+        "current_key": ctx["entry_key"],
+        "current_ws": ctx.get("workspace_id") or "",
+        "current_ctx": ctx,
+    }
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+    toggle = f"{self_bin} picker-toggle --state-file {state_file} --lines-file {lines_file} --header-file {header_file}"
+    reload_lines = f"reload({self_bin} picker-lines --state-file {state_file})"
+    fields = "{1} {2} {3} {4} {5} {6}"
+
+    def action_bind(key, action, extra=""):
+        return f"--bind={key}:execute({self_bin} picker-action --state-file {state_file}{extra} {action} {fields})+{reload_lines}"
 
     try:
         lines = render_picker_lines(state)
@@ -1214,10 +1434,13 @@ def cmd_picker(args):
             f"--preview={self_bin} preview {{1}} {{3}}",
             "--preview-window=right:55%:wrap",
             "--expect=ctrl-o,ctrl-y",
-            f"--bind=tab:execute-silent({self_bin} picker-toggle --state-file {state_file} mode)+reload({self_bin} picker-lines --state-file {state_file})+transform-header({self_bin} picker-header --state-file {state_file})",
-            f"--bind=ctrl-h:execute-silent({self_bin} picker-toggle --state-file {state_file} archived)+reload({self_bin} picker-lines --state-file {state_file})+transform-header({self_bin} picker-header --state-file {state_file})",
-            f"--bind=ctrl-r:execute-silent({self_bin} sync --force --state-file {state_file})+reload({self_bin} picker-lines --state-file {state_file})",
-            f"--bind=ctrl-e:execute({self_bin} picker-action --state-file {state_file} edit-note {{1}} {{2}} {{3}} {{4}} {{5}} {{6}})+reload({self_bin} picker-lines --state-file {state_file})",
+            f"--bind=tab:execute-silent({toggle} mode)+reload(cat {lines_file})+transform-header(cat {header_file})",
+            f"--bind=ctrl-h:execute-silent({toggle} archived)+reload(cat {lines_file})+transform-header(cat {header_file})",
+            f"--bind=ctrl-r:execute-silent({self_bin} sync --force --state-file {state_file})+{reload_lines}",
+            action_bind("ctrl-e", "edit-note"),
+            action_bind("ctrl-a", "add-link", " --query={q}"),
+            action_bind("ctrl-l", "edit-link"),
+            action_bind("ctrl-d", "delete-link"),
         ]
         proc = subprocess.run(
             fzf_cmd,
@@ -1233,16 +1456,15 @@ def cmd_picker(args):
         selected_line = out_lines[1] if len(out_lines) > 1 else ""
         if not selected_line:
             return
-        fields = selected_line.split("\t")
+        selected = selected_line.split("\t")
         if pressed_key == "ctrl-o":
-            perform_picker_action("open-url", fields, state_file)
+            perform_picker_action("open-url", selected, state_file)
         elif pressed_key == "ctrl-y":
-            perform_picker_action("copy-url", fields, state_file)
+            perform_picker_action("copy-url", selected, state_file)
         else:
-            perform_picker_action("default", fields, state_file)
+            perform_picker_action("default", selected, state_file)
     finally:
-        if os.path.exists(state_file):
-            os.unlink(state_file)
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def build_parser():
@@ -1273,6 +1495,15 @@ def build_parser():
     p_rm.add_argument("url")
     p_rm.add_argument("--json", action="store_true")
     p_rm.set_defaults(func=cmd_remove)
+
+    p_edit = sub.add_parser("edit", help="Edit a link's URL, title, or kind on the workspace")
+    add_target_flags(p_edit)
+    p_edit.add_argument("old_url")
+    p_edit.add_argument("--url")
+    p_edit.add_argument("--title")
+    p_edit.add_argument("--kind", choices=ALLOWED_KINDS)
+    p_edit.add_argument("--json", action="store_true")
+    p_edit.set_defaults(func=cmd_edit)
 
     p_note = sub.add_parser("note", help="Write, append, or edit the workspace note")
     add_target_flags(p_note)
@@ -1316,6 +1547,8 @@ def build_parser():
     p_pt = sub.add_parser("picker-toggle", help=argparse.SUPPRESS)
     p_pt.add_argument("--state-file", required=True)
     p_pt.add_argument("field", choices=("mode", "archived"))
+    p_pt.add_argument("--lines-file")
+    p_pt.add_argument("--header-file")
     p_pt.set_defaults(func=cmd_picker_toggle)
 
     p_prev = sub.add_parser("preview", help=argparse.SUPPRESS)
@@ -1332,6 +1565,7 @@ def build_parser():
     p_pa.add_argument("checkout", nargs="?", default="")
     p_pa.add_argument("live_status", nargs="?", default="")
     p_pa.add_argument("--state-file")
+    p_pa.add_argument("--query", default="")
     p_pa.set_defaults(func=cmd_picker_action)
 
     return parser

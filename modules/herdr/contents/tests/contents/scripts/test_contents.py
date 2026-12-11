@@ -251,5 +251,198 @@ esac
         self.assertEqual(contents.compute_badge(shown2), "PR#200")
 
 
+    def write_workspaces(self, workspaces):
+        self.workspaces_file.write_text(json.dumps({"result": {"workspaces": workspaces}}), encoding="utf-8")
+
+    def write_entry(self, entry):
+        entries = self.state_dir / "entries"
+        entries.mkdir(parents=True, exist_ok=True)
+        (entries / f"{entry['entry_key']}.json").write_text(json.dumps(entry), encoding="utf-8")
+
+    def make_repo_with_worktree(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "main")
+        wt = self.root / "wt-feat"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-b", "feat", str(wt)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return repo, wt
+
+    def herdr_calls(self, prefix):
+        if not self.herdr_log.exists():
+            return 0
+        return sum(1 for line in self.herdr_log.read_text(encoding="utf-8").splitlines() if line.startswith(prefix))
+
+    def run_picker_action(self, action, fields, answers, state_file=None, query=""):
+        out = io.StringIO()
+        with mock.patch.object(contents.sys, "stdin", io.StringIO()), mock.patch("builtins.input", side_effect=answers) as inp, redirect_stdout(out):
+            contents.perform_picker_action(action, fields, state_file, query=query)
+        return out.getvalue(), inp
+
+    def test_fast_git_branch_reads_head_without_git_subprocess(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.assertTrue((wt / ".git").is_file())
+        with mock.patch.object(contents, "run_cmd", side_effect=AssertionError("git subprocess used")):
+            self.assertEqual(contents.fast_git_branch(str(repo)), "main")
+            self.assertEqual(contents.fast_git_branch(str(wt)), "feat")
+        subprocess.run(["git", "-C", str(wt), "checkout", "--detach"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with mock.patch.object(contents, "run_cmd", side_effect=AssertionError("git subprocess used")):
+            self.assertEqual(contents.fast_git_branch(str(wt)), "")
+
+        no_git = self.root / "plain"
+        no_git.mkdir()
+        fallback = subprocess.CompletedProcess([], 0, stdout="from-git\n")
+        with mock.patch.object(contents, "run_cmd", return_value=fallback) as run:
+            self.assertEqual(contents.fast_git_branch(str(no_git)), "from-git")
+        self.assertEqual(run.call_args.args[0][-2:], ["branch", "--show-current"])
+
+    def test_all_mode_indexes_workspaces_once_and_matches_by_repo_branch(self):
+        repo, wt = self.make_repo_with_worktree()
+        repo_key = os.path.realpath(str(repo / ".git"))
+        self.write_workspaces(
+            [
+                {"workspace_id": "w1", "label": "feat", "agent_status": "blocked", "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
+                {"workspace_id": "w2", "label": "main", "agent_status": "idle", "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
+                {"workspace_id": "w3", "label": "scratch", "agent_status": "working"},
+            ]
+        )
+        for i in range(20):
+            self.write_entry({"entry_key": f"gone-{i}", "repo_key": repo_key, "branch": f"gone-{i}", "checkout_path": f"/nonexistent/gone-{i}", "links": []})
+        self.write_entry({"entry_key": "moved-feat", "repo_key": repo_key, "branch": "feat", "checkout_path": "/nonexistent/old-feat", "links": [{"url": "https://github.com/o/r/pull/1", "ref": "PR#1", "kind": "pr"}]})
+        self.write_entry({"entry_key": "main", "repo_key": repo_key, "branch": "main", "checkout_path": str(repo), "summary": "main summary", "links": []})
+        self.write_entry({"entry_key": "ws__scratch", "workspace_label": "scratch", "summary": "scratch summary", "links": []})
+
+        real_fast = contents.fast_git_branch
+        with mock.patch.object(contents, "git_info", side_effect=AssertionError("git_info used")), mock.patch.object(contents, "fast_git_branch", side_effect=real_fast) as fast:
+            lines = contents.render_picker_lines({"mode": "all", "archived": True, "current_key": "main"})
+        self.assertEqual(fast.call_count, 2)
+        self.assertEqual(self.herdr_calls("workspace list"), 1)
+
+        by_key = {line.split("\t")[0]: line.split("\t") for line in lines}
+        self.assertEqual(by_key["moved-feat"][3], "w1")
+        self.assertEqual(by_key["moved-feat"][5], "open")
+        self.assertEqual(by_key["main"][3], "w2")
+        self.assertEqual(by_key["ws__scratch"][3], "w3")
+        self.assertEqual(by_key["gone-0"][5], "removed")
+
+        R, B = contents.ANSI_RESET, contents.ANSI_BOLD
+        self.assertIn(f"{contents.ANSI_RED}●{R} {B}feat{R}", by_key["moved-feat"][6])
+        self.assertIn(f"{contents.ANSI_GREEN}○{R} {B}main{R}", by_key["main"][6])
+        self.assertIn(f"{contents.ANSI_YELLOW}●{R} {B}scratch{R}", by_key["ws__scratch"][6])
+        self.assertIn(f"{contents.ANSI_DIM}·{R} {B}gone-0{R}", by_key["gone-0"][6])
+        self.assertFalse(any("[blocked]" in line or "[idle]" in line for line in lines))
+
+        preview = io.StringIO()
+        with redirect_stdout(preview):
+            contents.main(["preview", "moved-feat"])
+        self.assertIn(f"{contents.ANSI_RED}●{R} {B}feat{R}  {contents.ANSI_RED}[blocked]{R}", preview.getvalue())
+
+    def test_picker_toggle_writes_lines_and_header_files(self):
+        self.write_entry({"entry_key": "ws__scratch", "workspace_label": "scratch", "summary": "hello", "links": []})
+        state_file = self.root / "state.json"
+        lines_file = self.root / "lines.txt"
+        header_file = self.root / "header.txt"
+        state_file.write_text(json.dumps({"mode": "current", "current_key": "ws__scratch"}), encoding="utf-8")
+        contents.main(["picker-toggle", "--state-file", str(state_file), "--lines-file", str(lines_file), "--header-file", str(header_file), "mode"])
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertEqual(state["mode"], "all")
+        self.assertEqual(lines_file.read_text(encoding="utf-8"), "".join(f"{l}\n" for l in contents.render_picker_lines(state)))
+        self.assertIn("ALL WORKSPACES", header_file.read_text(encoding="utf-8"))
+        self.assertIn("ctrl-a/l/d: add/edit/delete link", header_file.read_text(encoding="utf-8"))
+
+    def test_edit_link_and_remove_link_from_entry(self):
+        pr = contents.normalize_url("https://github.com/o/r/pull/1")
+        issue = contents.normalize_url("https://github.com/o/r/issues/2")
+        entry = {"links": []}
+        contents.upsert_link(entry, pr, title="PR one")
+        contents.upsert_link(entry, issue, title="Issue two")
+
+        with self.assertRaises(ValueError):
+            contents.edit_link(entry, pr["url"], kind="bogus", title="x")
+        self.assertEqual(entry["links"][0]["title"], "PR one")
+        with self.assertRaises(ValueError):
+            contents.edit_link(entry, "https://github.com/o/r/pull/404")
+
+        moved = contents.edit_link(entry, pr["url"], contents.normalize_url("https://github.com/o/r/pull/3"), kind="pr", title="PR three")
+        self.assertIs(moved, entry["links"][0])
+        self.assertEqual((moved["url"], moved["norm_url"], moved["ref"], moved["title"]), ("https://github.com/o/r/pull/3", "github.com/o/r/pull/3", "PR#3", "PR three"))
+        self.assertEqual(len(entry["links"]), 2)
+
+        merged = contents.edit_link(entry, "https://github.com/o/r/pull/3", contents.normalize_url("https://github.com/o/r/issues/2#top"), kind="issue", title="Merged")
+        self.assertEqual(entry["links"], [merged])
+        self.assertEqual((merged["norm_url"], merged["ref"], merged["title"]), ("github.com/o/r/issues/2", "Issue#2", "Merged"))
+
+        self.assertEqual(contents.remove_link_from_entry(entry, "https://github.com/o/r/pull/999"), 0)
+        self.assertEqual(contents.remove_link_from_entry(entry, "https://github.com/o/r/issues/2/files"), 1)
+        self.assertEqual(entry["links"], [])
+
+    def test_edit_cli_keeps_unspecified_fields(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        contents.main(["add", "--cwd", str(repo), "https://github.com/o/r/pull/7", "--title", "Old"])
+        contents.main(["edit", "--cwd", str(repo), "https://github.com/o/r/pull/7/files", "--title", "New"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            contents.main(["show", "--cwd", str(repo), "--json"])
+        links = json.loads(buf.getvalue())["links"]
+        self.assertEqual([(l["url"], l["kind"], l["title"]) for l in links], [("https://github.com/o/r/pull/7", "pr", "New")])
+
+    def test_picker_link_actions(self):
+        ctx = {"entry_key": "ws__scratch", "workspace_label": "scratch", "workspace_id": "w9", "checkout_path": None}
+        state_file = self.root / "state.json"
+        state_file.write_text(json.dumps({"mode": "current", "current_key": "ws__scratch", "current_ws": "w9", "current_ctx": ctx}), encoding="utf-8")
+
+        def links():
+            entry = contents.load_entry("ws__scratch")
+            return [(l["url"], l["kind"], l["title"]) for l in entry["links"]] if entry else []
+
+        self.run_picker_action("add-link", [], [""], state_file)
+        self.assertEqual(links(), [])
+        self.run_picker_action("add-link", [], KeyboardInterrupt(), state_file)
+        self.assertEqual(links(), [])
+
+        out, inp = self.run_picker_action("add-link", ["", "empty", "", "", "", ""], ["not a url", "https://github.com/o/r/pull/5", "My PR", ""], state_file)
+        self.assertIn("unsupported URL", out)
+        self.assertEqual(links(), [("https://github.com/o/r/pull/5", "pr", "My PR")])
+        self.assertIn("Kind (pr/issue/report/preview/note/doc/ref) [pr]: ", [c.args[0] for c in inp.call_args_list])
+        self.assertIn("workspace report-metadata w9 --source herdr-contents --token links_ref=PR#5", self.herdr_log.read_text(encoding="utf-8"))
+
+        _, inp = self.run_picker_action("add-link", [], ["", "", ""], state_file, query="https://example.com/doc")
+        self.assertEqual(inp.call_args_list[0].args[0], "URL (empty to cancel) [https://example.com/doc]: ")
+        self.assertEqual(links()[-1], ("https://example.com/doc", "ref", ""))
+
+        out, _ = self.run_picker_action("edit-link", ["ws__scratch", "note", "", "w9", "", "open"], [""], state_file)
+        self.assertIn("Select a link row first.", out)
+
+        link_row = ["ws__scratch", "link", "https://github.com/o/r/pull/5", "w9", "", "open"]
+        _, inp = self.run_picker_action("edit-link", link_row, ["https://github.com/o/r/issues/9", "Renamed", "issue"], state_file)
+        self.assertEqual(inp.call_args_list[1].args[0], "Title [My PR]: ")
+        self.assertEqual(links()[0], ("https://github.com/o/r/issues/9", "issue", "Renamed"))
+
+        issue_row = ["ws__scratch", "link", "https://github.com/o/r/issues/9", "w9", "", "open"]
+        out, _ = self.run_picker_action("delete-link", issue_row, ["n"], state_file)
+        self.assertIn("Cancelled.", out)
+        self.assertEqual(len(links()), 2)
+        self.run_picker_action("delete-link", issue_row, ["y"], state_file)
+        self.assertEqual(links(), [("https://example.com/doc", "ref", "")])
+
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        with mock.patch.object(contents.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="")) as run:
+            contents.main(["picker", "--cwd", str(repo)])
+        fzf_cmd = next(c.args[0] for c in run.call_args_list if c.args and c.args[0][:1] == ["fzf"])
+        binds = {arg.split(":", 1)[0]: arg for arg in fzf_cmd if arg.startswith("--bind=")}
+        self.assertIn("--query={q} add-link {1} {2}", binds["--bind=ctrl-a"])
+        self.assertIn("edit-link {1} {2}", binds["--bind=ctrl-l"])
+        self.assertIn("delete-link {1} {2}", binds["--bind=ctrl-d"])
+        self.assertIn("edit-note {1} {2}", binds["--bind=ctrl-e"])
+        for key in ("ctrl-a", "ctrl-l", "ctrl-d", "ctrl-e"):
+            self.assertIn("+reload(", binds[f"--bind={key}"])
+        for key in ("tab", "ctrl-h"):
+            self.assertEqual(binds[f"--bind={key}"].count(" picker-toggle "), 1)
+            self.assertNotIn("picker-lines", binds[f"--bind={key}"])
+            self.assertNotIn("picker-header", binds[f"--bind={key}"])
+            self.assertIn("+reload(cat ", binds[f"--bind={key}"])
+            self.assertIn("+transform-header(cat ", binds[f"--bind={key}"])
+
+
 if __name__ == "__main__":
     unittest.main()
