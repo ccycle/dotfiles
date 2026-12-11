@@ -143,11 +143,14 @@ fn build_router(state: AppState) -> Router {
         allowed_hosts.push(public_host);
     }
 
+    let mut session_manager = LocalSessionManager::default();
+    session_manager.session_config.sse_retry = None;
     let mcp_service = StreamableHttpService::new(
         move || Ok(tools::HerdrTools::new(workspaces_arc.clone())),
-        LocalSessionManager::default().into(),
+        session_manager.into(),
         StreamableHttpServerConfig::default()
             .with_allowed_hosts(allowed_hosts)
+            .with_sse_retry(None)
             .with_cancellation_token(ct.child_token()),
     );
 
