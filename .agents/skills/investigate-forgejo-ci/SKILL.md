@@ -29,25 +29,37 @@ response from forgejo was not properly structured` when a job's log URL
    fj pr -R origin view <PR_NUMBER>
    ```
 
-2. **Find the failing job**
+2. **Find the failing run's job log URL**
 
    ```bash
-   fj actions -R origin tasks
+   modules/agents/skills/forgejo-create-pr/scripts/wait-for-ci.sh origin <head-sha> 480 60
    ```
 
-   Match the row whose commit prefix is the PR's head commit and whose
-   trigger is `(push)` or `(pull_request)`. The leading `#N` is the job id;
-   the status column shows `failure`.
+   Reuse its earlier output if you already ran it. Take the `log:` line of
+   the failed run printed by
+   [wait-for-ci.sh](../../../modules/agents/skills/forgejo-create-pr/scripts/wait-for-ci.sh).
+
+   Without that output, list the failed run's jobs from its run id (fj's
+   `#N` in `fj actions -R origin tasks`, or the number at the end of the
+   run's `html_url`). fj's `#N` is not the job id, and a wrong job id
+   returns another job's log instead of an error:
+
+   ```bash
+   curl -s "<api>/actions/runs/<run_id>/jobs" | jq '.[] | {id, name, status}'
+   ```
+
+   `<api>` is the output of
+   [api-url.sh origin](../../../modules/agents/skills/forgejo-create-pr/scripts/api-url.sh).
 
 3. **Fetch the full job log**
 
    The Forgejo job-logs endpoint is readable with an unauthenticated GET on
    this instance, so a read-only investigation needs no token (authenticated
-   calls go through [scripts/fj-curl.sh](scripts/fj-curl.sh)):
+   calls go through [scripts/fj-curl.sh](scripts/fj-curl.sh)). Fetch the
+   `log:` URL, or `<api>/actions/jobs/<id>/logs` with an `id` from step 2:
 
    ```bash
-   curl -s "https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles/actions/jobs/<job_id>/logs" \
-     -o /tmp/job.log
+   curl -s "<api>/actions/jobs/<id>/logs" -o /tmp/job.log
    ```
 
 4. **Grep for the actual error**, not just any line containing "error" (Nix
