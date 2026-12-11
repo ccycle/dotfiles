@@ -118,7 +118,7 @@ A request is independent when it can be done and merged without any unmerged cha
 Applies when the current worktree's work is finished: its PR is merged and nothing is pending.
 Never end a report by telling the user to run `/cleanup-worktrees`; ask instead.
 
-Removal ends the session and cannot be undone, so it happens only on the user's answer to this question.
+Removal ends the session and cannot be undone, so outside the `reflect` skill it happens only on the user's answer to this question.
 Ask with the interactive question tool, following the `ask-me-to-do` skill.
 State that the PR is merged, what else the session found or dispatched, and that removal is irreversible.
 Options: `Remove this worktree (Recommended)` and `Keep it`.
@@ -128,6 +128,8 @@ Options: `Remove this worktree (Recommended)` and `Keep it`.
   Do not call that skill through the Skill tool: it is user-invocation only.
   The script refuses a worktree it does not classify as safe, and that refusal is the answer.
 - Any other answer: do nothing.
+
+In `reflect`, when removal is recommended (the PR is merged and nothing is pending in this worktree), remove it without asking: give the final report first, then run the `cleanup-worktree.sh --force` command from `~/.claude/skills/cleanup-worktrees/SKILL.md` and relay its output verbatim.
 
 ## Progress Reporting
 

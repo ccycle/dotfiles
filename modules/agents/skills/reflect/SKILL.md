@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and offer cleanup. Use for /reflect, "reflect", "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
+description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and remove the worktree. Use for /reflect, "reflect", "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 
@@ -76,7 +76,16 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
 Report the findings, what was picked, and the branches dispatched.
 Then continue with step 6.
 
-## 6. Offer to remove the worktree
+## 6. Remove the worktree
 
-Whether or not step 2 found anything, ask the removal question in "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md).
-Ask it after the report of step 5, so the report is in front of the user; say in the question whether tasks were dispatched.
+Whether or not step 2 found anything, follow "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md), with this exception:
+
+- Removal recommended (the PR is merged and nothing is pending in this worktree): do not ask.
+  Give the final report first, since the session ends with the removal; state that the PR is merged and whether tasks were dispatched.
+  Then run this directly and relay its output verbatim:
+  ```bash
+  ~/.claude/skills/cleanup-worktrees/scripts/cleanup-worktree.sh --force
+  ```
+  Do not call `/cleanup-worktrees` through the Skill tool: it is user-invocation only.
+  The script refuses a worktree it does not classify as safe, and that refusal is the answer.
+- Removal not recommended (pending local work, or the user asked to keep the worktree): give the final report, then ask the removal question.

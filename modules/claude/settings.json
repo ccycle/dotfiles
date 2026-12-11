@@ -167,6 +167,7 @@
       "Bash(./.agents/skills/*)",
       "Bash(modules/agents/skills/*)",
       "Bash(./modules/agents/skills/*)",
+      "Bash(~/.claude/skills/cleanup-worktrees/scripts/cleanup-worktree.sh --force)",
       "Bash(nix-instantiate *)",
       "Bash(fj actions *)",
       "Bash(fj issue comment *)",
