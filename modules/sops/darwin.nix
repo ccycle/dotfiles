@@ -9,6 +9,7 @@
 {
   imports = [
     inputs.sops-nix.darwinModules.sops
+    ./secret-hash-check/darwin.nix
   ];
 
   config = lib.mkIf (username != "") {

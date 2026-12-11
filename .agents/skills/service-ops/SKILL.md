@@ -52,6 +52,20 @@ docker ps --filter name=<service>                          # containers of a com
 Compose project names come from the `name:` field in the module's `compose.yaml`
 (or default naming) — confirm with `docker ps` rather than guessing.
 
+## Verify secret delivery
+
+To check that a container received a sops secret unchanged, compare hashes by
+secret name with the [secret-hash-check script](../../../modules/sops/secret-hash-check/secret-hash-check.sh):
+
+```bash
+sudo -n /run/current-system/sw/bin/secret-hash-check <sops-secret-name> <compose-project> <compose-service> <in-container-path>
+```
+
+It prints only `match` (exit 0) or `mismatch` (exit 1), never the secret or a
+hash; exit 2 is an error (unknown secret name, no container, unreadable file).
+Do not hash `/run/secrets/` paths yourself: the block-secret-screen-reads hook
+rejects them, and reading them needs a sudo password.
+
 ## Logs
 
 - launchd job output: `/var/log/<name>.log` (the `StandardOutPath` in the module's
