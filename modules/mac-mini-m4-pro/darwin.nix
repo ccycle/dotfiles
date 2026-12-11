@@ -120,7 +120,7 @@
   services.herdrGeminiMcp = {
     enable = true;
     port = 8765;
-    publicBaseUrl = "https://mac-mini-m4-pro.tail769068.ts.net";
+    publicBaseUrl = "https://mac-mini-m4-pro.tail769068.ts.net:8443";
     allowedWorkspaces = {
       dotfiles = {
         path = "/Users/ccycle/repositories/github.com/ccycle/dotfiles";

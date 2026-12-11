@@ -12,7 +12,8 @@ Because Web Gemini runs in Google's cloud outside the tailnet, it cannot reach `
 To isolate this exception:
 
 - [policy.hujson](../../tailscale/policy.hujson) grants `funnel` only to nodes tagged `tag:funnel-mcp`, rather than all `tag:server` hosts.
-- Only `127.0.0.1:8765` is proxied (`tailscale funnel --bg 8765`).
+- Only `127.0.0.1:8765` is proxied, on public port 8443 (`tailscale funnel --bg --https=8443 8765`).
+  Port 443 is ruled out: a Funnel/Serve handler on 443 makes tailscaled terminate TLS for all tailnet traffic to the node on 443, so Caddy never sees the handshake and every `.internal` site fails with `ERR_SSL_PROTOCOL_ERROR`.
 - `/mcp` sits behind Axum Bearer token validation so unauthenticated traffic never reaches `rmcp`'s `StreamableHttpService`.
 - `StreamableHttpServerConfig::allowed_hosts` restricts inbound `Host` headers to loopback hosts and the configured `publicBaseUrl` authority to block DNS-rebinding attacks.
 
@@ -37,4 +38,4 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 
 1. Rotate `herdr_gemini_mcp_admin_secret` in [secrets-mac-mini-m4-pro.yaml](secrets-mac-mini-m4-pro.yaml) via `secret-rotate.sh --key herdr_gemini_mcp_admin_secret --from-prompt` so you have a memorable passphrase for the `/oauth/authorize` form.
 2. Apply [policy.hujson](../../tailscale/policy.hujson) using the `tailscale-acl-apply` skill and assign `tag:funnel-mcp` to `mac-mini-m4-pro` in the Tailscale admin console.
-3. Run `darwin-rebuild` on `mac-mini-m4-pro` and enable Funnel with `tailscale funnel --bg 8765`.
+3. Run `darwin-rebuild` on `mac-mini-m4-pro` and enable Funnel with `tailscale funnel --bg --https=8443 8765`, then register the connector URL with `:8443` in Web Gemini.

@@ -9,6 +9,7 @@ with lib;
 
 let
   cfg = config.services.herdrGeminiMcp;
+  publicPort = builtins.match "https://[^/:]+:([0-9]+)" cfg.publicBaseUrl;
   pkg = pkgs.callPackage ./drv.nix { };
   allowedWorkspacesEnv = concatStringsSep "," (
     mapAttrsToList (name: ws: "${name}=${ws.path}") cfg.allowedWorkspaces
@@ -25,6 +26,10 @@ in
       {
         assertion = hasPrefix "https://" cfg.publicBaseUrl && !(hasSuffix "/" cfg.publicBaseUrl);
         message = "services.herdrGeminiMcp.publicBaseUrl must start with https:// and have no trailing slash.";
+      }
+      {
+        assertion = !config.services.caddy.enable || (publicPort != null && head publicPort != "443");
+        message = "services.herdrGeminiMcp.publicBaseUrl must name an explicit port other than 443 (e.g. :8443): Tailscale Funnel on 443 intercepts tailnet TLS on 443 and breaks every Caddy site on this host. Run `tailscale funnel --bg --https=<port> ${toString cfg.port}` with the same port.";
       }
       {
         assertion = cfg.allowedWorkspaces != { };
