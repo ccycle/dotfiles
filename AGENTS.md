@@ -83,7 +83,7 @@ Modules must access external flake inputs through the `inputs` attribute, not as
 
 ## Infrastructure Preferences
 
-- **Tailnet-Only Exposure:** Never expose services beyond the Tailscale VPN (no Tailscale Funnel or public internet exposure).
+- **Tailnet-Only Exposure:** Never expose services beyond the Tailscale VPN (no Tailscale Funnel or public internet exposure), except the OAuth 2.1 (PKCE + DCR) and Bearer-protected `herdr-gemini-mcp` endpoint on nodes explicitly tagged `tag:funnel-mcp` (see [the herdr-gemini-mcp design](modules/herdr/gemini-mcp/design.md)).
 - **Official & Declarative First:** Prefer official tools over community forks or external shared services. Manage configuration declaratively in dotfiles; allow manual GUI steps only when declarative setup is impossible, and document them in the module's `design.md`.
 - **Narrow Permission Allowlists:** Keep agent command allowlists narrow (never add broad wildcards such as `Bash(curl*)` or `Bash(docker*)`).
 

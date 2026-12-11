@@ -8,6 +8,7 @@
   "tagOwners": {
     "tag:server": ["autogroup:admin"],
     "tag:client": ["autogroup:admin"],
+    "tag:funnel-mcp": ["autogroup:admin"],
   },
 
   // Single devices a rule must address more narrowly than their tag.
@@ -60,11 +61,13 @@
   ],
 
   // --- Node attributes ---
+  // Funnel is disabled tailnet-wide unless explicitly granted here. Only nodes
+  // carrying tag:funnel-mcp may expose the OAuth-protected herdr-gemini-mcp
+  // endpoint over Funnel.
   "nodeAttrs": [
     {
-      // Disable key expiry on servers so they don't go offline unattended.
-      "target": ["tag:server"],
-      "attr":   ["funnel:off"],
+      "target": ["tag:funnel-mcp"],
+      "attr":   ["funnel"],
     },
   ],
 }
