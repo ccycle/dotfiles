@@ -1,5 +1,7 @@
 # Forgejo E2E Test Design
 
+Run this suite with the [e2e-test-forgejo skill](../../../../.agents/skills/e2e-test-forgejo/SKILL.md).
+
 ## Why This Exists
 
 [modules/forgejo/options.nix](../../options.nix)'s CI-runner, branch-protection, and backup

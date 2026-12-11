@@ -1,5 +1,7 @@
 # Monitoring E2E Test Design
 
+Run this suite with the [e2e-test-monitoring skill](../../../../.agents/skills/e2e-test-monitoring/SKILL.md).
+
 ## Why This Exists
 
 `smoke-test-monitoring` confirms the containers are running - it says

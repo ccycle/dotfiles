@@ -1,5 +1,7 @@
 # Immich E2E Test Design
 
+Run this suite with the [e2e-test-immich skill](../../../../.agents/skills/e2e-test-immich/SKILL.md).
+
 ## Why This Exists
 
 `smoke-test-immich` confirms the container is running and the health

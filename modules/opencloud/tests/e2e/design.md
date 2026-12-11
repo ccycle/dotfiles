@@ -1,5 +1,7 @@
 # E2E Test Suite Design
 
+Run this suite with the [e2e-test-opencloud skill](../../../../.agents/skills/e2e-test-opencloud/SKILL.md).
+
 ## Purpose
 
 Provide browser-driven E2E coverage for services fronted by Pocket ID's

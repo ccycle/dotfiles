@@ -1,5 +1,7 @@
 # Navidrome E2E Test Design
 
+Run this suite with the [e2e-test-navidrome skill](../../../../.agents/skills/e2e-test-navidrome/SKILL.md).
+
 ## Why This Exists
 
 `smoke-test-navidrome` (not yet implemented, reserved for future use) would only confirm the container

@@ -1,5 +1,7 @@
 # Reports E2E Suite Design
 
+Run this suite with the [e2e-test-reports skill](../../../../.agents/skills/e2e-test-reports/SKILL.md).
+
 ## Purpose
 
 Browser-driven E2E coverage for the static-reports auth gate
