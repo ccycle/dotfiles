@@ -34,6 +34,7 @@ let
     ++ optional pocketId.enable ''
       ${docker} exec -i "$(compose_container pocket-id pocket-id)" /app/pocket-id export --path - > "$stage/pocket-id-export.zip"
       ${pkgs.unzip}/bin/unzip -tq "$stage/pocket-id-export.zip" >/dev/null
+      ${docker} exec "$(compose_container pocket-id pocket-id)" cat /app/encryption_key > "$stage/pocket-id-encryption_key"
     ''
     ++ optional immich.enable ''
       ${docker} exec "$(compose_container immich database)" pg_dumpall --username immich --clean --if-exists \
@@ -44,7 +45,6 @@ let
 
   sources =
     optional forgejo.enable forgejoDumps
-    ++ optional pocketId.enable "${pocketId.keyDir}/encryption_key"
     ++ optionals immich.enable [
       immich.uploadDir
       immich.photoDir
@@ -71,7 +71,7 @@ in
         message = "services.resticBackup.sender backs up Forgejo through dataDir/dumps; set services.forgejo.backupEnable = true.";
       }
       {
-        assertion = sources != [ ];
+        assertion = dumpSteps != "" || sources != [ ];
         message = "services.resticBackup.sender has nothing to back up: none of forgejo, pocket-id, immich, opencloud is enabled.";
       }
     ];

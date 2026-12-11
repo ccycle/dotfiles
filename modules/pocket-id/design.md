@@ -27,20 +27,13 @@ SQLite works normally. Backups must therefore go through the container
 (`docker exec` `.backup`, or a temporary container mounting the volume)
 rather than host-side file copies.
 
-**The encryption key is a tiny read-only host bind in realpath form.**
-`cfg.keyDir` defaults to `/private/var/lib/pocket-id`, and the single
-`encryption_key` file is bind-mounted read-only into the container as
-`/app/encryption_key`. macOS's `/var` is a symlink to `/private/var`,
-and OrbStack only treats a bind-mount source written as a resolved
-realpath as a host share (mounted via virtiofs); the symlink form
-silently mounts as a VM-internal overlay directory that auto-vivifies
-empty and never reflects host content. This is the root cause that
-several earlier fixes missed: they wrote the encryption key on the host
-under `/var/lib/...` but never fixed that the bind mount was not
-delivering that directory to the container at all. A single small
-read-only file over virtiofs is reliable (measured); the fragility is
-specifically SQLite's shared-memory locking, which is why only the DB
-lives on the named volume and the key stays as a bind.
+**The encryption key reaches the container as a compose config, not a
+bind.** The root launchd job reads the sops secret and exports it, and
+compose writes it to `/app/encryption_key` inside the container, per the
+[restic-backup constraint on root-only host files](../restic-backup/design.md#constraints).
+No copy of the key exists on the host outside sops. The export keeps the
+secret's exact bytes, trailing newline included, because a key that
+differs by one byte cannot decrypt existing data.
 
 **Passkey-only enforcement via explicit env vars.** Both
 `EMAIL_ONE_TIME_ACCESS_AS_UNAUTHENTICATED_ENABLED` and
@@ -98,16 +91,11 @@ compose example recommends.** See Constraints below.
   tokens outliving revocation/disablement — confirm a disabled user's
   refresh token actually stops working before trusting this as the
   zero-trust auth layer.
-- **The encryption key must be a separate small read-only host bind in
-  realpath form, never stored on a volume and never with the DB.** A
-  key file written under `/app/data` would be inside the SQLite volume,
-  which is out of reach of sops/host secrets management; a standalone
-  bind written in the `/var` symlink form silently auto-vivifies as an
-  empty VM-internal directory and never reaches the container (that is
-  the exact trap this module spent several commits in). The resolved
-  realpath form (`/private/var/...`) reliably delivers a host file over
-  virtiofs. Any future secret this service needs as a file should use
-  the same single-file realpath bind pattern.
+- **The encryption key must never be stored on a volume or with the
+  DB.** A key file written under `/app/data` would be inside the SQLite
+  volume, out of reach of sops/host secrets management. Any future
+  secret this service needs as a file should use the same compose
+  config delivery.
 - **Never open the live database from the host or a second process.**
   SQLite on virtiofs breaks with `SQLITE_BUSY`/`SQLITE_IOERR_SHMLOCK`
   under concurrent access — measured with a host-side `sqlite3` read,

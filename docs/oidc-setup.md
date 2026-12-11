@@ -119,11 +119,6 @@ nix run nixpkgs#caddy -- hash-password --plaintext <PASSWORD>
 
 ## 既知の問題・対応
 
-- **OrbStack で `/run/secrets/` の bind mount が使えない**: OrbStack の Linux VM は
-  `/run/` を共有しないため、Pocket ID の encryption key は launchd スクリプトで
-  `/tmp/pocket_id_encryption_key` にコピーしてから mount している
-  ([modules/pocket-id/options.nix](../modules/pocket-id/options.nix))。chmod 444 にしないとコンテナ内から
-  読めない。
 - **client secret を変更したら**各サービスの launchd を再起動する
   (`sudo launchctl kickstart -k system/org.nixos.<service>-compose`)。
 - **手動登録時代の sops キー**: スクリプトが `*_oidc_client_id` キーを

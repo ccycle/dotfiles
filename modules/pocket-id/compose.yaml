@@ -11,10 +11,6 @@ services:
     environment:
       APP_URL: ${POCKET_ID_APP_URL}
       TRUST_PROXY: "true"
-      # Read from a tiny read-only bind of the host realpath key file, not
-      # from the SQLite volume: the DB lives on a Docker named volume (VM
-      # internal, safe for SQLite), while the encryption key is a single,
-      # small, read-only file whose virtiofs bind is reliable. See design.md.
       ENCRYPTION_KEY_FILE: /app/encryption_key
       # Passkey-only posture: no email-based bypass of WebAuthn, for the
       # unauthenticated self-service path or the admin-assisted path.
@@ -27,11 +23,9 @@ services:
       # VM (Docker-managed), so SQLite is never on virtiofs/FUSE and is immune
       # to the shared-memory-lock crashes this module saw with a host bind.
       - pocket-id-data:/app/data
-      # Single-file, read-only bind of the host encryption key. Source is the
-      # resolved-realpath form (/private/var/..., not /var/...): OrbStack only
-      # treats a resolved-realpath bind source as a host share via virtiofs.
-      # Exported as cfg.keyDir/encryption_key by the launchd script.
-      - ${POCKET_ID_KEY_FILE:-/private/var/lib/pocket-id/encryption_key}:/app/encryption_key:ro
+    configs:
+      - source: encryption_key
+        target: /app/encryption_key
     healthcheck:
       test: ["CMD", "/app/pocket-id", "healthcheck"]
       interval: 90s
@@ -43,3 +37,7 @@ services:
 volumes:
   pocket-id-data:
     name: pocket-id-data
+
+configs:
+  encryption_key:
+    environment: POCKET_ID_ENCRYPTION_KEY
