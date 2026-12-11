@@ -163,7 +163,7 @@ for agent-driven investigation.
   Smoke-test skills only run when someone runs them, and scrape jobs only see services that export metrics: on 2026-11-29 immich, opencloud, and pocket-id on `mac-mini-m4` had answered 502 or nothing for about a week, and navidrome, pocket-id, dnsmasq, static-reports, and llm-server were not scraped at all.
   Portal entries already exist per enabled service per host, so a service gets a health check by being on the portal, with no per-service probe code; this is the shared health-check design that one-off per-service probes were deferred for.
   `alwaysOn` has no default so that every service states whether it may legitimately be down; mtplx is started on demand and would otherwise alert whenever it is dormant.
-  The blackbox exporter runs natively on the host, like node_exporter, because a native Go binary verifies the host's own Caddy certificates through the System keychain; a container would need the CA mounted in.
+  The blackbox exporter runs natively on the host, like node_exporter.
   Redirects are not followed, so a down Pocket ID raises one alert for `auth.*` instead of one for every service behind it.
   Any status below 500 that proves the backend answered counts as reachable: on 2026-11-29 every healthy `mac-mini-m4-pro` endpoint answered an anonymous probe with 200 or, behind oauth2-proxy, 302.
   Probing another host is out of scope here: the native exporter does not trust the peer host's Caddy CA (on 2026-11-29: `x509: "Caddy Local Authority - mac-mini-m4 - ECC Intermediate" certificate is not trusted`).
@@ -183,7 +183,7 @@ for agent-driven investigation.
   The earlier "no alert notifications" non-goal assumed someone would look at Grafana; on 2026-11-29 `mac-mini-m4` had ten alerts firing for seven to seventeen days that nobody saw.
   Alertmanager sends each alert to both receivers (`continue: true`), so adding a human does not change what self-healing receives.
   Both hosts post to the same ntfy over HTTPS, so the iPhone subscribes to one server; `mac-mini-m4`'s Alertmanager reaches it on port 443, which the tailnet ACL already allows between servers.
-  The Alertmanager container does not trust the host's Caddy CA (curl exit 60 without it on 2026-11-29), so the ntfy host's public root certificate is committed under `ca/` and mounted in; `services.monitoring.notify.ntfyHost` picks both the URL and that certificate.
+  A container does not trust a peer host's Caddy CA, and the ntfy host may be a peer, so its public root certificate is committed under `ca/` and mounted in; `services.monitoring.notify.ntfyHost` picks both the URL and that certificate.
   ntfy forwards a poll request with each message ID to ntfy.sh (`--upstream-base-url`), because without it iPhone delivery can lag by hours; the alert text itself stays on the tailnet.
   `ntfyHost` has no default, so a host cannot enable monitoring without deciding where its alerts go.
   Every URL a notification carries is a tailnet URL: Prometheus runs with `--web.external-url` set to `https://prometheus.<host>.internal`, because without it the `Source:` line of the ntfy template held `http://<container id>:9090/graph?...` (measured on 2026-12-08), which no phone can open, and the notification's `click` action opens the Prometheus alerts page at the same host.
@@ -232,6 +232,9 @@ for agent-driven investigation.
 
 ## Constraints
 
+- Containers trust the host's own Caddy root and no other host's.
+  OrbStack copies the System keychain's trusted CAs into each container's `/etc/ssl/certs/ca-certificates.crt` when it starts, and the host's own Caddy root is in that keychain; a peer's root is not, so a container that calls a peer over HTTPS needs that peer's root committed under `ca/` and mounted in.
+  Measured on `mac-mini-m4-pro` on 2026-12-11: Grafana's OAuth token exchange with Pocket ID and an Alertmanager webhook both verified the local Caddy with the image's default roots, while an Alertmanager given only `mac-mini-m4`'s root failed with `x509: certificate signed by unknown authority`.
 - Host bind-mount sources must be macOS-canonical paths (`/private/var/log`, not `/var/log`).
   OrbStack resolves a `/var/...` source to its own Linux VM, so a `/var/log` mount silently shows the VM's logs instead of the host's.
 - Root launchd daemons cannot read the external `/Volumes/WD_BLACK_*` volumes: macOS privacy protection (TCC) answers `Operation not permitted`, even for root.
