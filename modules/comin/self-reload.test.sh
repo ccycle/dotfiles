@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+dir="$(cd "$(dirname "$0")" && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+failures=0
+
+mkdir -p "$work/bin"
+cat >"$work/bin/launchctl" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >>"$LAUNCHCTL_LOG"
+[ "$1" != bootstrap ] || [ ! -e "$BOOTSTRAP_FAILS" ]
+SH
+printf '#!/bin/sh\n' >"$work/bin/sleep"
+chmod +x "$work/bin/launchctl" "$work/bin/sleep"
+export PATH="$work/bin:$PATH" LAUNCHCTL_LOG="$work/launchctl.log" BOOTSTRAP_FAILS="$work/bootstrap-fails"
+
+reset() {
+  rm -f "$work"/marker "$work"/launchctl.log "$BOOTSTRAP_FAILS"
+  echo new >"$work/new.plist"
+  echo old >"$work/installed.plist"
+}
+
+expect() {
+  local name="$1"
+  shift
+  if "$@"; then echo "ok   $name"; else
+    echo "FAIL $name"
+    failures=$((failures + 1))
+  fi
+}
+
+defer() { "$dir/defer-reload.sh" "$work/new.plist" "$work/installed.plist" "$work/marker" 2>/dev/null; }
+reload() { "$dir/reload.sh" com.github.nlewo.comin "$work/installed.plist" "$work/marker" 2>/dev/null; }
+
+reset
+unset COMIN_RELOADS_ITSELF_AFTER_DEPLOY
+defer
+expect "manual rebuild leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
+
+reset
+export COMIN_RELOADS_ITSELF_AFTER_DEPLOY=1
+defer
+expect "under comin the new plist is installed before nix-darwin compares it" test "$(cat "$work/installed.plist")" = new
+expect "under comin the reload is marked pending" test -e "$work/marker"
+
+reset
+echo new >"$work/installed.plist"
+defer
+expect "an unchanged plist marks nothing" test ! -e "$work/marker"
+
+reset
+reload
+expect "no pending marker means no reload" test ! -e "$LAUNCHCTL_LOG"
+
+reset
+touch "$work/marker"
+reload
+expect "a pending reload boots comin out, then back in from the plist" \
+  test "$(cat "$LAUNCHCTL_LOG")" = "$(printf 'bootout system/com.github.nlewo.comin\nbootstrap system %s' "$work/installed.plist")"
+expect "a finished reload clears the marker" test ! -e "$work/marker"
+
+reset
+touch "$work/marker" "$BOOTSTRAP_FAILS"
+reload
+expect "a bootstrap that keeps failing exits non-zero" test $? -ne 0
+expect "a failing bootstrap is retried" test "$(grep -c bootstrap "$LAUNCHCTL_LOG")" -gt 1
+
+exit "$failures"

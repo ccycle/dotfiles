@@ -187,10 +187,31 @@ When nothing will be pushed, `comin deployment submit-latest` redeploys comin's 
 Rejected: patching `IsAlreadyDeployed` to also compare with `/run/current-system`.
 comin calls it only after building a newly fetched commit, which now always has a new out path, so the patch would change nothing.
 
-## Known issue: comin unloads itself when its own plist changes
+## Reload comin's own plist after the deployment, from another job
 
-When a deployed commit changes comin's own launchd plist (store paths in its `PATH`, the `comin.yaml` hash; any nixpkgs bump does this), activation logs "reloading service com.github.nlewo.comin" and stops there.
-The reload kills the comin process that runs the activation, so activation is cut off and comin stays unloaded.
-Seen 2026-11-27 (down about 15 hours) and 2026-11-28 after commit 641eec6.
-Nothing in comin's own log shows it; only the `ScrapeTargetDown` alert on job `comin` does.
-The root-cause fix is open; the manual recovery is in the [service-ops skill](../../.agents/skills/service-ops/SKILL.md).
+When a deployed commit changes comin's own launchd plist (store paths in its `PATH`, the `comin.yaml` hash; any nixpkgs bump does this), nix-darwin's `launchdActivation` runs `launchctl unload` on it from inside the activation.
+The activation is a child of comin, in comin's launchd job, so the unload kills it together with comin before it reaches `launchctl load`: activation is cut off and comin stays unloaded.
+Seen 2026-11-27 (down about 15 hours) and 2026-11-28 after commit 641eec6; only the `ScrapeTargetDown` alert on job `comin` showed it.
+Reproduced with a throwaway user launchd job whose own child runs unload, then load: the child dies at the unload and the job stays unloaded.
+
+The reload therefore runs after the deployment and outside comin's job:
+
+1. comin's job carries `COMIN_RELOADS_ITSELF_AFTER_DEPLOY=1`, which the activation inherits.
+   [defer-reload.sh](defer-reload.sh), run from `preActivation`, then copies the new plist into `/Library/LaunchDaemons` before nix-darwin compares it, so nix-darwin sees no change and leaves comin running, and it creates `/var/run/comin-reload-pending`.
+2. comin runs its `postDeploymentCommand` after it has recorded the deployment, whether or not activation succeeded; that command kickstarts `org.nixos.comin-reload`.
+3. That daemon, a launchd job of its own that comin's bootout cannot kill, runs [reload.sh](reload.sh): when the marker exists, it boots comin out and bootstraps it from the new plist, retrying the bootstrap because one issued right after a bootout can fail while launchd is still tearing the job down.
+
+The environment variable is what limits the deferral to activations run by a comin that will run that post-deployment command.
+A manual `darwin-rebuild switch` lacks it and keeps nix-darwin's synchronous reload, which is safe there because the rebuild does not run inside comin's job.
+The marker lives in `/var/run`, so a reboot, which starts comin from the plist on disk anyway, clears it.
+[self-reload.test.sh](self-reload.test.sh) covers both scripts with a fake `launchctl`.
+
+The deploy that introduces this mechanism still runs under a comin started from the old plist, without the variable or the post-deployment command, so it unloads comin once more; recover it as the [service-ops skill](../../.agents/skills/service-ops/SKILL.md) describes.
+If `org.nixos.comin-reload` fails, comin stays on its old definition, or unloaded if the bootstrap failed; `/var/log/comin-reload.log` shows why.
+
+Rejected: `AbandonProcessGroup` on comin's job.
+The activation would survive the unload, but `launchctl load` then starts a new comin while the old activation still runs, and that comin redeploys the unrecorded generation in parallel; the old activation also loses its stdout pipe to the dead comin and dies on its next write.
+Rejected: comin's own `needToRestartComin` exit.
+It compares `launchctl print` output before and after activation and exits so launchd restarts it, but launchd restarts a job from the definition it loaded, not from the plist on disk, so a restart never picks up the new plist.
+Rejected: having the post-deployment command reload comin itself.
+It runs inside comin's job, so the bootout kills it before the bootstrap, the same failure as before.

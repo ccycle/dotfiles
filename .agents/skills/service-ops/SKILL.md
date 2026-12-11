@@ -95,7 +95,8 @@ grep -o '/nix/store/[^"<]*<name>-start' /Library/LaunchDaemons/org.nixos.<name>.
 - `darwin-rebuild switch` reloads only the launchd jobs whose definition
   changed; unchanged jobs keep running as-is. Check status before assuming a
   rebuild restarted anything.
-- comin unloads itself when a deploy changes its own plist (see
+- comin is left unloaded or on its old plist when the deploy that ships its
+  deferred self-reload runs, or when `org.nixos.comin-reload` fails (see
   [comin design](../../../modules/comin/design.md)). Recover by running the
   [darwin-rebuild script](../darwin-rebuild/scripts/darwin-rebuild.sh) from a
   checkout of `origin/main`, which installs the new plist outside comin.

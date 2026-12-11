@@ -18,6 +18,9 @@ let
   cominWithoutActivateUser = inputs.comin.packages.${system}.comin.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./skip-activate-user.patch ];
   });
+  cominLabel = config.launchd.daemons.comin.serviceConfig.Label;
+  installedCominPlist = "/Library/LaunchDaemons/${cominLabel}.plist";
+  reloadPendingMarker = "/var/run/comin-reload-pending";
 in
 {
   imports = [
@@ -33,13 +36,35 @@ in
       if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$systemConfig" ]; then
         ${config.nix.package}/bin/nix-env --profile /nix/var/nix/profiles/system --set "$systemConfig"
       fi
+      ${pkgs.bash}/bin/bash ${./defer-reload.sh} \
+        '${config.system.build.launchd}/Library/LaunchDaemons/${cominLabel}.plist' \
+        '${installedCominPlist}' '${reloadPendingMarker}'
     '';
+
+    launchd.daemons.comin.serviceConfig.EnvironmentVariables.COMIN_RELOADS_ITSELF_AFTER_DEPLOY = "1";
+
+    launchd.daemons.comin-reload.serviceConfig = {
+      ProgramArguments = [
+        "${pkgs.bash}/bin/bash"
+        "${./reload.sh}"
+        cominLabel
+        installedCominPlist
+        reloadPendingMarker
+      ];
+      RunAtLoad = false;
+      KeepAlive = false;
+      StandardErrorPath = "/var/log/comin-reload.log";
+      StandardOutPath = "/var/log/comin-reload.log";
+    };
 
     environment.etc."comin/allowed_signers".text =
       ''ccycle713@gmail.com namespaces="git" ${builtins.readFile signingKey}'';
 
     services.comin = {
       package = cominWithoutActivateUser;
+      postDeploymentCommand = pkgs.writeShellScript "comin-post-deployment" ''
+        exec /bin/launchctl kickstart system/${config.launchd.daemons.comin-reload.serviceConfig.Label}
+      '';
       sshAllowedSignersPath = "/etc/comin/allowed_signers";
 
       # Loopback-bound, scraped by Prometheus via the same host-gateway
