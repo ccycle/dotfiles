@@ -58,7 +58,7 @@
       hosts = [ "mac-mini-m4" ];
     }
     {
-      path_regex = "modules/(immich|monitoring|opencloud|pocket-id|restic-backup|static-reports|opencode-web|pi-web|navidrome|herdr|scheduled-jobs)/secrets-mac-mini-m4-pro.yaml$";
+      path_regex = "modules/(immich|monitoring|opencloud|pocket-id|restic-backup|static-reports|opencode-web|pi-web|navidrome|herdr/gemini-mcp|scheduled-jobs)/secrets-mac-mini-m4-pro.yaml$";
       hosts = [ "mac-mini-m4-pro" ];
     }
     {
