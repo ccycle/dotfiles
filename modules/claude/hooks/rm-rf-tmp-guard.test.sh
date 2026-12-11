@@ -219,6 +219,7 @@ expect ask "env rm -rf /x"
 expect ask "nohup rm -rf /x"
 expect ask "timeout 5 rm -rf /x"
 expect ask "nix shell nixpkgs#hello -c rm -rf /x"
+expect ask "ls a#b; rm -rf ~"
 expect ask "perl -pi -e 's/a/b/' f; bash -c 'rm -rf ~'"
 expect ask "perl -pi -e 's/a/b/' 'rm -rf ~"
 

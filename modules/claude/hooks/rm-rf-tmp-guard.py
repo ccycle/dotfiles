@@ -74,6 +74,7 @@ def removes_only_disposable(command, cwd):
 def command_segments(text):
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""
     segment = []
     for token in list(lexer) + [";"]:
         if token in SEPARATORS:
