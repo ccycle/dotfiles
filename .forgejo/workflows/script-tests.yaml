@@ -35,6 +35,8 @@ jobs:
       # Manager project (see modules/agents/skills/bws/scripts/bws-agent.test.sh).
       - name: Run tests
         if: steps.gate.outputs.relevant == 'true'
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
         run: |
           failed=()
           for t in $(git ls-files '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh'); do

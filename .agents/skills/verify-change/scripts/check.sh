@@ -194,6 +194,7 @@ function check_script_tests() {
     cd "${REPO_ROOT}"
     export PATH="${test_path}"
     export CHECK_SCRIPT_TESTS_FAIL_DIR="${fail_dir}"
+    export GIT_CONFIG_GLOBAL=/dev/null
     git ls-files -z '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh' |
       xargs -0 -P "${jobs}" -n 1 bash -c '
         t="$1"

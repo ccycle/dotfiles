@@ -16,6 +16,7 @@ git config user.name test
 git config user.email test@example.invalid
 git config gpg.format ssh
 git config user.signingkey "$work/key"
+git config gpg.ssh.program ssh-keygen
 git config gpg.ssh.allowedSignersFile "$work/allowed_signers"
 git config commit.gpgsign true
 git remote add origin "$work/origin.git"

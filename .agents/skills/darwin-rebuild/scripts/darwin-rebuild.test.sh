@@ -27,7 +27,7 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/sudo"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/attic"
 chmod +x "$tmp/bin/nix" "$tmp/bin/sudo" "$tmp/bin/attic"
 
-git_q() { git -C "$tmp/work" -c user.name=t -c user.email=t@t "$@"; }
+git_q() { git -C "$tmp/work" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 
 git init -q --bare -b main "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/work" 2>/dev/null
