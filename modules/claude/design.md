@@ -31,9 +31,11 @@ A heredoc fed to another interpreter (`python3 - <<EOF`) is not inspected, which
 
 ## Trade-offs of the Data Argument Rule
 
-The rm guard also treats a whole quoted, expansion-free argument as data when the command that receives it is on a short allowlist of programs that cannot run it as shell. It uses an allowlist, not a list of shell wrappers, because the set of programs that can run their arguments has no end. A missing data program costs one click, but a missing wrapper would hide a real deletion.
+The rm guard treats a whole quoted, expansion-free argument as data when the command that receives it cannot run it as shell. One tokenizer in [shell_text.py](hooks/shell_text.py) makes that call, because it keeps raw-text spans that the later `rm` count depends on. An earlier second parser in the guard drifted from it: it read `#` in the middle of a word as a comment and dropped the rest of the line. The rule uses an allowlist of data positions, not a list of shell wrappers, because the set of programs that can run their arguments has no end. A missing data position costs one click, but a missing wrapper would hide a real deletion.
 
-- Search patterns (`grep`, `rg`) are data even when piped, because these programs print lines from their input files, not the pattern.
-- Filters and substitutions (`jq`, `perl`, `sed`) print their argument's text, so they count as data only when nothing in the command is piped and there is no command or process substitution. Their output then cannot reach a shell in that same command.
+- Search patterns (`grep`, `rg`), commit messages, and the value of a message flag (`--body`, `--title`, `-m`) on any command are data even when piped, because the program does not print them as a runnable line.
+- Printers, filters and substitutions (`echo`, `printf`, `jq`, `perl`, `sed`) print their argument's text, so they count as data only when nothing in the command is piped.
+- Nothing counts as data when the command has a command or process substitution, or when a command that is not a data program names a shell, `eval`, `source`, `ssh` or `parallel` anywhere in its words. Those can run text from elsewhere in the same command line.
 - A `perl` or `sed` argument counts as data only if it is a chain of `s`, `y` or `tr` edits with no `e` flag and no `{`. Without that check, `/e`, `@{[ ]}` and `(?{ })` would run code.
+- A `#` starts a comment only at the start of a word, as in the shell, and the comment ends at its newline, so the next line is still scanned. A quoted multi-line argument is one word, so a newline inside quotes does not end the command.
 - The guard still misses a data program that writes `rm -r` into a file which a later command runs, for example `sed ... > x.sh; ./x.sh`. Writing the file with the Edit tool and then running it has the same gap, and the guard has never covered it.

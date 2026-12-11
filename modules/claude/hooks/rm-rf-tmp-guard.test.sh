@@ -241,6 +241,14 @@ expect ask "nix shell nixpkgs#hello -c rm -rf /x"
 expect ask "ls a#b; rm -rf ~"
 expect ask "ls '#' ; rm -rf ~"
 expect ask "grep '#x' f; rm -rf ~"
+expect ask "printf '%s\n' 'rm -rf ~' | sh"
+expect ask "echo 'rm -rf ~' | at now"
+expect ask "fj pr create --body 'rm -rf ~' && bash -c true"
+expect ask "herdr-contents add u --title 'rm -rf ~'; ssh host true"
+expect ask "perl -pi -e 's/x/rm -rf ~/e' f"
+expect ask "git commit -m 'rm -rf ~' | sh"
+expect ask $'ls # it\'s\nrm -rf ~'
+expect none $'git commit -m \'a\' # rm -rf ~\nls'
 expect ask "perl -pi -e 's/a/b/' f; bash -c 'rm -rf ~'"
 expect ask "perl -pi -e 's/a/b/' 'rm -rf ~"
 
