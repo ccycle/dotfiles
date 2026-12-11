@@ -82,11 +82,14 @@ class CommentKeepsNewline(io.StringIO):
         return line
 
 
+class WordStartCommentLexer(shlex.shlex):
+    commenters = property(lambda self: "#" if self.state == " " else "", lambda self, _: None)
+
+
 def command_segments(text):
-    lexer = shlex.shlex(CommentKeepsNewline(text), posix=True, punctuation_chars=SHELL_PUNCTUATION)
+    lexer = WordStartCommentLexer(CommentKeepsNewline(text), posix=True, punctuation_chars=SHELL_PUNCTUATION)
     lexer.whitespace = " \t"
     lexer.whitespace_split = True
-    lexer.commenters = ""
     segment = []
     for token in list(lexer) + [";"]:
         if token in SEPARATORS or ("\n" in token and not token.strip(SHELL_PUNCTUATION)):
