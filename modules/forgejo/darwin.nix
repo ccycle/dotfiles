@@ -10,6 +10,7 @@ in
 {
   imports = [
     ./options.nix
+    ./automerge-gate/darwin.nix
   ];
 
   config = mkIf cfg.enable {
