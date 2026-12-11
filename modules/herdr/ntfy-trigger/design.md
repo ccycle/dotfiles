@@ -39,7 +39,8 @@ The ntfy server runs on one host but receives the alerts of every host, so the P
 On 2026-12-08 the agent on `mac-mini-m4-pro` checked its own Prometheus for alerts raised on `mac-mini-m4`, found nothing firing, and stopped, while those alerts had been firing on `mac-mini-m4` since 2026-11-30.
 
 - **The host comes from each alert's `Source:` line, not from the notification as a whole.** Prometheus sets it from `--web.external-url` ([monitoring design](../../monitoring/design.md)), so it names the Prometheus that evaluated the rule.
-  The prompt gives the agent a `PROMETHEUS` URL and `CURL_OPTS` for each host involved, so it does not have to build them.
+  The prompt gives the agent a complete `curl` command for each host involved, so it does not have to build one.
+  A flags-in-a-variable form (`CURL_OPTS="--cacert ..."`) was rejected: zsh, the shell agents run commands in, does not word-split `$CURL_OPTS`, so curl received the whole string as one unknown option.
 - **An alert whose host is not in the allowlist is `unknown`, and the prompt then lists every monitored host.** The agent still starts, because dropping the alert would hide a real one; the prompt says "nothing is firing" is a valid conclusion only after every listed Prometheus has been checked.
 - **A peer's Prometheus is queried over its Caddy URL with `--cacert modules/monitoring/ca/<host>-root.pem`**, the file the federation scrape already needs, and the agent's worktree contains it.
   Trusting the peer's CA in the system keychain was rejected: it widens trust for every process on the host to fix one call, and the trigger would then depend on a rebuild step outside this module.

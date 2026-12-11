@@ -56,9 +56,9 @@ if grep -qx unknown <<<"$queried"; then queried=$(printf '%s\n' "${monitored[@]}
 prometheus_lines=$(
   while read -r host; do
     if [ "$host" = "$LOCAL_HOST" ]; then
-      printf -- '- %s: PROMETHEUS=http://127.0.0.1:9090 CURL_OPTS=\n' "$host"
+      printf -- '- %s: curl -s http://127.0.0.1:9090/api/v1/alerts\n' "$host"
     else
-      printf -- '- %s: PROMETHEUS=https://prometheus.%s.internal CURL_OPTS="--cacert modules/monitoring/ca/%s-root.pem"\n' "$host" "$host" "$host"
+      printf -- '- %s: curl -s --cacert modules/monitoring/ca/%s-root.pem https://prometheus.%s.internal/api/v1/alerts\n' "$host" "$host" "$host"
     fi
   done <<<"$queried"
 )

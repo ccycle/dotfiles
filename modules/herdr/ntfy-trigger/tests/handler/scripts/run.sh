@@ -87,7 +87,7 @@ fail_if() {
 }
 
 fail_unless "local alert" '- CominDeploymentFailed (raised on: mac-mini-m4-pro)'
-fail_unless "local alert queries loopback" 'mac-mini-m4-pro: PROMETHEUS=http://127.0.0.1:9090'
+fail_unless "local alert queries loopback" 'mac-mini-m4-pro: curl -s http://127.0.0.1:9090/api/v1/alerts'
 fail_if "local alert" 'prometheus.mac-mini-m4.internal'
 echo "ok alert from this host queries only this host's Prometheus"
 
@@ -106,9 +106,9 @@ peer=$'Status: Firing\nReceiver: ntfy\nAlert: CominDeploymentFailed\nSource: htt
 fire alerts "$peer"
 expect_dispatches "same alert name from another host is not deduplicated against this host" 3
 fail_unless "peer alert" '- KiacResumeFailed (raised on: mac-mini-m4)'
-fail_unless "peer alert queries the peer" 'mac-mini-m4: PROMETHEUS=https://prometheus.mac-mini-m4.internal CURL_OPTS="--cacert modules/monitoring/ca/mac-mini-m4-root.pem"'
+fail_unless "peer alert queries the peer" 'mac-mini-m4: curl -s --cacert modules/monitoring/ca/mac-mini-m4-root.pem https://prometheus.mac-mini-m4.internal/api/v1/alerts'
 fail_if "peer alert" '127.0.0.1'
-fail_if "peer alert" 'CURL_OPTS=.*-k'
+fail_if "peer alert" ': curl .* -k'
 echo "ok alert from a peer queries the peer's Prometheus with its committed CA"
 
 fire alerts "$peer"
@@ -118,8 +118,8 @@ stranger=$'Status: Firing\nAlert: Strange\nSource: https://prometheus.evil.inter
 fire alerts "$stranger"
 expect_dispatches "alert from an unlisted host still starts an agent" 4
 fail_unless "unlisted host" '- Strange (raised on: unknown)'
-fail_unless "unlisted host checks every monitored host" 'mac-mini-m4-pro: PROMETHEUS=http://127.0.0.1:9090'
-fail_unless "unlisted host checks every monitored host" 'mac-mini-m4: PROMETHEUS=https://prometheus.mac-mini-m4.internal'
+fail_unless "unlisted host checks every monitored host" 'mac-mini-m4-pro: curl -s http://127.0.0.1:9090/api/v1/alerts'
+fail_unless "unlisted host checks every monitored host" 'mac-mini-m4: curl -s --cacert modules/monitoring/ca/mac-mini-m4-root.pem https://prometheus.mac-mini-m4.internal/'
 fail_if "unlisted host" 'evil'
 fail_if "unlisted host" 'pwned'
 echo "ok a host outside the allowlist becomes unknown and never reaches the prompt"
