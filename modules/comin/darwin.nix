@@ -25,6 +25,7 @@ in
 {
   imports = [
     inputs.comin.darwinModules.comin
+    ./health-gate/darwin.nix
   ];
 
   config = lib.mkIf cfg.enable {

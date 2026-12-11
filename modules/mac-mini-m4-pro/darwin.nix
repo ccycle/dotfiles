@@ -22,6 +22,11 @@
     restic-backup = "/Volumes/WD_BLACK_SN850X_TB5";
   };
   services.comin.enable = true;
+  services.comin.healthGate = {
+    enable = true;
+    mode = "dry-run";
+    soakSeconds = 900;
+  };
   custom.power.startUpOnPowerConnect.enable = true;
   custom.attic.useHomeCache = true;
   home-manager.users.${username} = {
