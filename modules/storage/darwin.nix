@@ -2,8 +2,6 @@
 
 let
   hostVolumeCommands = import ../../utils/hostVolumeCommands.nix lib;
-  knownHostVolumeAccess = {
-  };
   jobAssertions =
     kind: jobs:
     lib.mapAttrsToList (
@@ -12,7 +10,7 @@ let
         found = hostVolumeCommands job.script;
       in
       {
-        assertion = knownHostVolumeAccess ? ${name} || found == [ ];
+        assertion = found == [ ];
         message = ''
           ${kind}.${name} touches an external /Volumes path on the host:
             ${lib.concatStringsSep "\n  " found}

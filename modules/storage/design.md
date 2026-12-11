@@ -69,6 +69,3 @@ Scanning the evaluated script, not the module source, sees paths after interpola
 The scanner is a line heuristic, not a shell parser.
 It accepts docker and docker-compose calls, the `waitForMount` mount-table poll, `echo`, assignments without command substitution, and calls to functions defined in the same script.
 It does not follow positional arguments into a function body, and it accepts an exported volume path in any script that also runs docker, even when a host program reads it.
-
-`knownHostVolumeAccess` lists the jobs that already failed this way when the check was added, each with the measured failure.
-An entry is a bug to fix by moving the access into a container; it is not an exemption for new jobs.
