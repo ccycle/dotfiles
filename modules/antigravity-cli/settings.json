@@ -1,4 +1,5 @@
 {
+  "colorScheme": "dark",
   "model": "Gemini 4 Hydrogen (High)",
   "permissions": {
     "allow": ["command(*)"],
