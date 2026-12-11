@@ -6,8 +6,7 @@ tmp="$(mktemp -d)"
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
-mkdir -p "$skills/reflect/scripts" "$skills/forgejo-create-pr/scripts"
-cp "$here/wait-for-merge.sh" "$skills/reflect/scripts/"
+mkdir -p "$skills/forgejo-create-pr/scripts"
 cat >"$skills/forgejo-create-pr/scripts/rebase-push.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/rebase-push-calls"
@@ -46,6 +45,10 @@ done
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
+if [ "$state" = "open, skill removed" ]; then
+  rm -rf "$STUB_DIR/skills/reflect"
+  state=open
+fi
 if [ "$state" = "error" ]; then
   exit 1
 fi
@@ -57,6 +60,10 @@ cat >"$tmp/bin/curl" <<'EOF'
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
+if [ "$state" = "open, skill removed" ]; then
+  rm -rf "$STUB_DIR/skills/reflect"
+  state=open
+fi
 if [ "$state" = "error" ]; then
   exit 22
 fi
@@ -73,7 +80,9 @@ chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 
 setup() {
   local url=$1
-  rm -rf "$tmp/origin.git" "$tmp/feature" "$tmp/other"
+  rm -rf "$tmp/origin.git" "$tmp/feature" "$tmp/other" "$tmp/main-checkout"
+  mkdir -p "$skills/reflect/scripts"
+  cp "$here/wait-for-merge.sh" "$skills/reflect/scripts/"
   git config --global --unset-all "url.$tmp/origin.git.insteadOf" 2>/dev/null
   git config --global "url.$tmp/origin.git.insteadOf" "$url"
   git init -q --bare -b main "$tmp/origin.git"
@@ -107,6 +116,7 @@ rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
 polls_are() { [ "$(cat "$tmp/polls")" = "$1" ]; }
 base_in_head() { git --git-dir="$tmp/origin.git" merge-base --is-ancestor main feature; }
 no_rebase_scripts_called() { [ ! -s "$tmp/mergeable-calls" ] && [ ! -s "$tmp/rebase-push-calls" ]; }
+base_checkout_current() { [ "$(git -C "$tmp/main-checkout" rev-parse HEAD)" = "$(git --git-dir="$tmp/origin.git" rev-parse main)" ]; }
 
 for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   setup "$url"
@@ -121,6 +131,17 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url merged: exits 0" rc_is 0
   check "$url merged: polled twice" polls_are 2
   check "$url merged: reports the base branch with no sibling scripts present" grep -qx "PR #7 is merged into main." "$tmp/out"
+
+  setup "$url"
+  git -C "$tmp/feature" worktree add -q "$tmp/main-checkout" main
+  advance_base
+  printf "open, skill removed\nmerged\n" >"$tmp/states"
+  run_wait
+  check "$url skill directory removed mid-wait: exits 0" rc_is 0
+  check "$url skill directory removed mid-wait: directory is gone" test ! -e "$skills/reflect"
+  base=$(sed -n "s/^PR #7 is merged into \(.*\)\.\$/\1/p" "$tmp/out")
+  (cd "$tmp/feature" && "$here/fast-forward-base.sh" "$base") >>"$tmp/out" 2>&1
+  check "$url skill directory removed mid-wait: reported base fast-forwards the base checkout" base_checkout_current
 
   setup "$url"
   advance_base
