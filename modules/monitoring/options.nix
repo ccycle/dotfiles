@@ -450,7 +450,6 @@ in
         export GRAFANA_DASHBOARDS_DIR="${grafanaDashboardsDir}"
         export GRAFANA_ROOT_URL="https://grafana.${config.networking.hostName}.internal"
         export GITLAB_LOGS_DIR="${cfg.gitlabLogsDir}"
-        export HOSTNAME="${config.networking.hostName}"
 
         # --abort-on-container-exit: see modules/forgejo/options.nix for why
         # self-healing on crash must go through this launchd restart path

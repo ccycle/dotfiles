@@ -59,8 +59,6 @@ services:
       - grafana-data:/var/lib/grafana
       - ${GRAFANA_PROVISIONING_DIR}:/etc/grafana/provisioning:ro
       - ${GRAFANA_DASHBOARDS_DIR}:/var/lib/grafana/dashboards:ro
-      # Caddy internal CA certificate for OIDC token exchange with Pocket ID
-      - /var/lib/caddy/caddy/pki/authorities/${HOSTNAME}/root.crt:/etc/ssl/certs/caddy-ca.crt:ro
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
