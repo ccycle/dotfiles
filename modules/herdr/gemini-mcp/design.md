@@ -30,7 +30,33 @@ Web Gemini connects as a public OAuth 2.1 client using Dynamic Client Registrati
 
 - Registration accepts only Google's OAuth redirect origins (`https://oauth-redirect.googleusercontent.com/`, `https://oauth-redirect-sandbox.googleusercontent.com/`, and `https://oauth-redirect-test.googleusercontent.com/`).
 - `/oauth/authorize` requires `MCP_ADMIN_SECRET_FILE` (provisioned via [secrets-mac-mini-m4-pro.yaml](secrets-mac-mini-m4-pro.yaml) with sops-nix), checked with constant-time comparison and a 5-failures-per-minute rate limit.
-- Registered clients, access tokens, and rotating refresh tokens persist to a `0600` JSON state file (`~/.local/state/herdr-gemini-mcp/oauth-state.json`) rather than SQLite to keep the binary small and dependency-light without C library linkage.
+- Registered clients, access tokens, and refresh tokens persist to a `0600` JSON state file (`~/.local/state/herdr-gemini-mcp/oauth-state.json`) rather than SQLite to keep the binary small and dependency-light without C library linkage.
+- `GET /healthz` answers without authentication so a Funnel or uptime probe can tell a dead server from a rejected token.
+
+### Long-lived, non-rotating tokens
+
+The owner is the only user, and every re-authorization means opening the consent page by hand.
+Access tokens therefore live 30 days, and a refresh token stays valid and is returned unchanged until its own 30-day expiry (the pattern used by [gemini-desktop-commander-mcp](https://github.com/kuraneko1/gemini-desktop-commander-mcp)).
+Rotation would let the server detect a replayed refresh token, but a connector that loses one rotation response is locked out until the owner re-authorizes.
+The cost is that a leaked refresh token works until it expires, so revocation is manual (see the emergency procedure below).
+
+### One-click re-approval
+
+The first approval with the admin secret sets a `__Host-` owner cookie (`HttpOnly; Secure; SameSite=Lax`) whose value is an expiry and an HMAC-SHA256 of it keyed by the admin secret.
+Later consent pages show only the Approve button while that cookie verifies.
+The server stores no cookie state, so rotating the admin secret invalidates every owner cookie at once.
+HMAC is built on the existing `sha2` dependency instead of adding the `hmac` crate, and a test checks it against RFC 4231 vectors.
+
+The one-click form needs CSRF protection that the password field used to give.
+Each consent page sets a random `__Host-` CSRF cookie (`SameSite=Strict`) and embeds the same value in the form; a submit is rejected unless the two match.
+A token bound only to the OAuth parameters was rejected because an attacker can fetch the form for their own parameters and replay its token from the owner's browser.
+
+### Emergency revocation
+
+1. Stop the agent: `launchctl bootout gui/$(id -u)/org.nixos.herdr-gemini-mcp`.
+2. Delete `~/.local/state/herdr-gemini-mcp/oauth-state.json`, which drops every client, access token, and refresh token.
+3. To also invalidate owner cookies, rotate `herdr_gemini_mcp_admin_secret` and run `darwin-rebuild`; otherwise bootstrap the agent again with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.nixos.herdr-gemini-mcp.plist`.
+4. Remove and re-add the connector in Web Gemini.
 
 ## High-Granularity Tools and Workspace Isolation
 
@@ -40,6 +66,25 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 - `read_files` and `search_code` canonicalize every path and reject escapes outside the configured workspace root.
 - `apply_patch_and_verify` rejects patches targeting `.git/`, checks with `git apply --check`, applies the unified diff, and runs only the `VerifyProfile` (`cargo`, `nix`, `npm`, `none`) configured for that workspace.
 - `save_handoff` writes `.herdr/handoff.md` (gitignored at the repo root) for when the local agent resumes.
+- `dispatch_worktree` hands a prompt to [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh), and `create_worktree` runs `herdr worktree create`, so Gemini can start parallel work without a local agent.
+- `commit_and_create_forgejo_pr` commits a linked worktree, pushes it to `origin`, and opens a Forgejo PR following the [forgejo-create-pr skill](../../agents/skills/forgejo-create-pr/SKILL.md). It never merges, force-pushes, or skips hooks.
+
+### Input boundaries
+
+Every tool takes typed fields and runs fixed argument vectors without a shell, so no input becomes a flag or a command string.
+
+- Branch names (`name`, `into`, `branch`, `worktree`) must match `dispatch.sh`'s own rule, which also excludes a leading `-`, `/`, and `..`.
+- `base` is limited to characters and shapes that `git check-ref-format` accepts and that cannot read as an option.
+- `kind` is an enum, and request structs reject unknown fields, so extra flags fail at deserialization.
+- A `worktree` argument resolves only to a linked worktree listed by `git worktree list` for the registered workspace, never to the main checkout. The resolved path becomes the boundary for path checks, and `verify_profile` comes from the parent workspace.
+- The PR tool reads host and repository from the `origin` URL, as [api-url.sh](../../agents/skills/forgejo-create-pr/scripts/api-url.sh) does, and accepts no host or URL from the caller.
+- The prompt for `dispatch_worktree` goes through a `0600` temporary file that is deleted after `dispatch.sh` returns.
+
+### rbw must already be unlocked
+
+Commit signing ([git-ssh-sign-rbw](../../git/user/git-ssh-sign-rbw.sh)) and the `fj` token both read from rbw, and a locked rbw-agent asks for the master password through pinentry, which no one sees under launchd.
+The PR tool checks `rbw unlocked` and runs [signing-ready.sh](../../agents/skills/forgejo-create-pr/scripts/signing-ready.sh) before touching the worktree, and returns an error telling the owner to run `rbw unlock` locally.
+Every external command also has a timeout, so a prompt that slips through ends the call instead of hanging it.
 
 ## Deployment Checklist
 

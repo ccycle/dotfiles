@@ -1,5 +1,6 @@
 {
   config,
+  herdrPackage,
   lib,
   pkgs,
   ...
@@ -9,6 +10,7 @@ with lib;
 
 let
   cfg = config.services.herdrGeminiMcp;
+  home = "/Users/${config.system.primaryUser}";
   publicPort = builtins.match "https://[^/:]+:([0-9]+)" cfg.publicBaseUrl;
   pkg = pkgs.callPackage ./drv.nix { };
   allowedWorkspacesEnv = concatStringsSep "," (
@@ -48,17 +50,19 @@ in
       serviceConfig = {
         KeepAlive = true;
         RunAtLoad = true;
-        StandardOutPath = "/Users/${config.system.primaryUser}/Library/Logs/herdr-gemini-mcp.log";
-        StandardErrorPath = "/Users/${config.system.primaryUser}/Library/Logs/herdr-gemini-mcp.log";
+        StandardOutPath = "${home}/Library/Logs/herdr-gemini-mcp.log";
+        StandardErrorPath = "${home}/Library/Logs/herdr-gemini-mcp.log";
       };
       script = ''
-        export PATH="/etc/profiles/per-user/${config.system.primaryUser}/bin:${pkgs.git}/bin:${pkgs.ripgrep}/bin:${pkgs.cargo}/bin:$PATH"
+        export PATH="${herdrPackage}/bin:${pkgs.jq}/bin:/etc/profiles/per-user/${config.system.primaryUser}/bin:${pkgs.git}/bin:${pkgs.ripgrep}/bin:${pkgs.cargo}/bin:$PATH"
         export PUBLIC_BASE_URL=${escapeShellArg cfg.publicBaseUrl}
         export MCP_BIND_ADDR="127.0.0.1:${toString cfg.port}"
         export MCP_ADMIN_SECRET_FILE=${escapeShellArg config.sops.secrets.herdr_gemini_mcp_admin_secret.path}
-        export MCP_STATE_PATH="/Users/${config.system.primaryUser}/.local/state/herdr-gemini-mcp/oauth-state.json"
+        export MCP_STATE_PATH="${home}/.local/state/herdr-gemini-mcp/oauth-state.json"
         export HERDR_ALLOWED_WORKSPACES=${escapeShellArg allowedWorkspacesEnv}
         export HERDR_VERIFY_PROFILES=${escapeShellArg verifyProfilesEnv}
+        export HERDR_DISPATCH_SCRIPT="${home}/.claude/skills/herdr-worktree/scripts/dispatch.sh"
+        export FORGEJO_SIGNING_READY_SCRIPT="${home}/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh"
         exec ${pkg}/bin/herdr-gemini-mcp
       '';
     };

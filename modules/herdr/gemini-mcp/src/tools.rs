@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::Context;
@@ -17,6 +18,7 @@ use tokio::{io::AsyncWriteExt, process::Command};
 
 const MAX_READ_FILES: usize = 10;
 const MAX_FILE_BYTES: usize = 64 * 1024;
+const PROTECTED_BRANCHES: [&str; 2] = ["main", "master"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerifyProfile {
@@ -44,17 +46,50 @@ pub struct WorkspaceConfig {
     pub verify_profile: VerifyProfile,
 }
 
+#[derive(Clone, Debug)]
+pub struct ScriptPaths {
+    pub dispatch: PathBuf,
+    pub signing_ready: PathBuf,
+}
+
 #[derive(Clone)]
 pub struct HerdrTools {
     workspaces: Arc<HashMap<String, WorkspaceConfig>>,
+    scripts: Arc<ScriptPaths>,
     tool_router: ToolRouter<Self>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentKind {
+    Claude,
+    Agy,
+    Opencode,
+    Pi,
+    Codex,
+}
+
+impl AgentKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Agy => "agy",
+            Self::Opencode => "opencode",
+            Self::Pi => "pi",
+            Self::Codex => "codex",
+        }
+    }
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
 pub struct HandoffReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
-    #[schemars(description = "Herdr target pane or agent name (e.g. w1:p1 or agy). Leave empty to inspect agent list.")]
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
+    #[schemars(
+        description = "Herdr target pane or agent name (e.g. w1:p1 or agy). Leave empty to inspect agent list."
+    )]
     target: Option<String>,
     #[schemars(description = "Trailing terminal lines to read (default: 150, max: 400)")]
     lines: Option<u32>,
@@ -64,6 +99,8 @@ pub struct HandoffReq {
 pub struct ReadFilesReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
     #[schemars(description = "Relative file paths within the workspace (max 10)")]
     paths: Vec<String>,
 }
@@ -72,6 +109,8 @@ pub struct ReadFilesReq {
 pub struct SearchCodeReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
     #[schemars(description = "ripgrep pattern to search")]
     pattern: String,
     #[schemars(description = "Optional relative subdirectory or file path")]
@@ -90,9 +129,13 @@ pub enum VerifyCmd {
 pub struct ApplyPatchReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
     #[schemars(description = "Unified diff patch text")]
     unified_diff: String,
-    #[schemars(description = "Verification command preset after applying patch (none / check / test)")]
+    #[schemars(
+        description = "Verification command preset after applying patch (none / check / test)"
+    )]
     verify: VerifyCmd,
 }
 
@@ -100,23 +143,99 @@ pub struct ApplyPatchReq {
 pub struct SaveHandoffReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
     #[schemars(description = "Markdown summary to save to .herdr/handoff.md")]
     summary_md: String,
 }
 
+const WORKTREE_DESC: &str =
+    "Optional branch of a linked git worktree of the workspace; omit to use the main checkout";
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DispatchWorktreeReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(description = "New branch to create a worktree on (exclusive with `into`)")]
+    name: Option<String>,
+    #[schemars(
+        description = "Existing worktree branch whose idle agent receives the prompt (exclusive with `name`)"
+    )]
+    into: Option<String>,
+    #[schemars(description = "Base git ref for the new worktree (required with `name`)")]
+    base: Option<String>,
+    #[schemars(description = "Agent kind to start (required with `name`)")]
+    kind: Option<AgentKind>,
+    #[schemars(description = "Self-contained prompt for the dispatched agent")]
+    prompt: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWorktreeReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(description = "New branch name")]
+    branch: String,
+    #[schemars(description = "Base git ref")]
+    base: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommitPrReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(
+        description = "Branch of the linked worktree to commit and push (never main/master)"
+    )]
+    worktree: String,
+    #[schemars(description = "Commit message for all pending changes")]
+    commit_message: String,
+    #[schemars(description = "Pull request title")]
+    pr_title: String,
+    #[schemars(description = "Pull request body (Markdown)")]
+    pr_body: String,
+    #[schemars(description = "Base branch to merge into")]
+    base: String,
+}
+
 #[tool_router]
 impl HerdrTools {
-    pub fn new(workspaces: Arc<HashMap<String, WorkspaceConfig>>) -> Self {
+    pub fn new(
+        workspaces: Arc<HashMap<String, WorkspaceConfig>>,
+        scripts: Arc<ScriptPaths>,
+    ) -> Self {
         Self {
             workspaces,
+            scripts,
             tool_router: Self::tool_router(),
         }
     }
 
     fn resolve_workspace(&self, name: &str) -> Result<&WorkspaceConfig, McpError> {
-        self.workspaces
-            .get(name)
-            .ok_or_else(|| McpError::invalid_params(format!("unregistered workspace: {name}"), None))
+        self.workspaces.get(name).ok_or_else(|| {
+            McpError::invalid_params(format!("unregistered workspace: {name}"), None)
+        })
+    }
+
+    async fn resolve_root(
+        &self,
+        workspace: &str,
+        worktree: Option<&str>,
+    ) -> Result<(PathBuf, VerifyProfile), McpError> {
+        let ws = self.resolve_workspace(workspace)?;
+        let root = tokio::fs::canonicalize(&ws.root)
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        match worktree {
+            None => Ok((root, ws.verify_profile)),
+            Some(branch) => Ok((
+                resolve_linked_worktree(&root, branch).await?,
+                ws.verify_profile,
+            )),
+        }
     }
 
     #[tool(description = "List allowed workspaces and current Herdr workspaces/agents")]
@@ -124,7 +243,13 @@ impl HerdrTools {
         let mut names: Vec<_> = self
             .workspaces
             .iter()
-            .map(|(name, cfg)| format!("- {name}: {} (verify={:?})", cfg.root.display(), cfg.verify_profile))
+            .map(|(name, cfg)| {
+                format!(
+                    "- {name}: {} (verify={:?})",
+                    cfg.root.display(),
+                    cfg.verify_profile
+                )
+            })
             .collect();
         names.sort();
 
@@ -146,21 +271,32 @@ impl HerdrTools {
         Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
     }
 
-    #[tool(description = "Fetch Herdr recent output, git status/diff stat, and .herdr/handoff.md in one call")]
+    #[tool(
+        description = "Fetch Herdr recent output, git status/diff stat, and .herdr/handoff.md in one call"
+    )]
     async fn get_workspace_handoff(
         &self,
         Parameters(req): Parameters<HandoffReq>,
     ) -> Result<CallToolResult, McpError> {
-        let ws = self.resolve_workspace(&req.workspace)?;
-        let root = &ws.root;
+        let (root, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
+        let root = &root;
         let lines = req.lines.unwrap_or(150).min(400).to_string();
 
-        let herdr_section = match req.target.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let herdr_section = match req
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(target) => {
                 let out = run_cmd(
                     root,
                     "herdr",
-                    &["agent", "read", target, "--source", "recent", "--lines", &lines],
+                    &[
+                        "agent", "read", target, "--source", "recent", "--lines", &lines,
+                    ],
                 )
                 .await;
                 format!("## Herdr Output ({target})\n{out}")
@@ -188,10 +324,9 @@ impl HerdrTools {
         &self,
         Parameters(req): Parameters<ReadFilesReq>,
     ) -> Result<CallToolResult, McpError> {
-        let root = &self.resolve_workspace(&req.workspace)?.root;
-        let canonical_root = tokio::fs::canonicalize(root)
-            .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let (canonical_root, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
 
         let mut out = String::new();
         for rel in req.paths.iter().take(MAX_READ_FILES) {
@@ -201,7 +336,10 @@ impl HerdrTools {
                 continue;
             };
             if !canon.starts_with(&canonical_root) {
-                return Err(McpError::invalid_params(format!("path escapes workspace: {rel}"), None));
+                return Err(McpError::invalid_params(
+                    format!("path escapes workspace: {rel}"),
+                    None,
+                ));
             }
             let body = match tokio::fs::read(&canon).await {
                 Ok(bytes) => {
@@ -226,18 +364,28 @@ impl HerdrTools {
         &self,
         Parameters(req): Parameters<SearchCodeReq>,
     ) -> Result<CallToolResult, McpError> {
-        let root = &self.resolve_workspace(&req.workspace)?.root;
-        let canonical_root = tokio::fs::canonicalize(root)
-            .await
-            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+        let (canonical_root, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
+        let root = canonical_root.clone();
 
-        let search_target = match req.subpath.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let search_target = match req
+            .subpath
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(rel) => {
                 let canon = tokio::fs::canonicalize(canonical_root.join(rel))
                     .await
-                    .map_err(|e| McpError::invalid_params(format!("invalid subpath {rel}: {e}"), None))?;
+                    .map_err(|e| {
+                        McpError::invalid_params(format!("invalid subpath {rel}: {e}"), None)
+                    })?;
                 if !canon.starts_with(&canonical_root) {
-                    return Err(McpError::invalid_params(format!("subpath escapes workspace: {rel}"), None));
+                    return Err(McpError::invalid_params(
+                        format!("subpath escapes workspace: {rel}"),
+                        None,
+                    ));
                 }
                 canon
             }
@@ -246,7 +394,7 @@ impl HerdrTools {
 
         let target_str = search_target.to_string_lossy().into_owned();
         let out = run_cmd(
-            root,
+            &root,
             "rg",
             &[
                 "--line-number",
@@ -262,17 +410,24 @@ impl HerdrTools {
         Ok(CallToolResult::success(vec![ContentBlock::text(out)]))
     }
 
-    #[tool(description = "Apply a unified diff patch and run the workspace's allowlisted verification command")]
+    #[tool(
+        description = "Apply a unified diff patch and run the workspace's allowlisted verification command"
+    )]
     async fn apply_patch_and_verify(
         &self,
         Parameters(req): Parameters<ApplyPatchReq>,
     ) -> Result<CallToolResult, McpError> {
-        let ws = self.resolve_workspace(&req.workspace)?;
         if patch_touches_git_dir(&req.unified_diff) {
-            return Err(McpError::invalid_params("patch must not modify .git/", None));
+            return Err(McpError::invalid_params(
+                "patch must not modify .git/",
+                None,
+            ));
         }
+        let (root, verify_profile) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
 
-        let check_out = run_git_apply(&ws.root, &req.unified_diff, true)
+        let check_out = run_git_apply(&root, &req.unified_diff, true)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         if !check_out.status.success() {
@@ -282,7 +437,7 @@ impl HerdrTools {
             ))]));
         }
 
-        let apply_out = run_git_apply(&ws.root, &req.unified_diff, false)
+        let apply_out = run_git_apply(&root, &req.unified_diff, false)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         if !apply_out.status.success() {
@@ -292,7 +447,7 @@ impl HerdrTools {
             ))]));
         }
 
-        let verify_result = run_verify(&ws.root, ws.verify_profile, req.verify).await;
+        let verify_result = run_verify(&root, verify_profile, req.verify).await;
         Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "patch applied\n\n## Verify\n{verify_result}"
         ))]))
@@ -303,7 +458,9 @@ impl HerdrTools {
         &self,
         Parameters(req): Parameters<SaveHandoffReq>,
     ) -> Result<CallToolResult, McpError> {
-        let root = &self.resolve_workspace(&req.workspace)?.root;
+        let (root, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
         let dir = root.join(".herdr");
         tokio::fs::create_dir_all(&dir)
             .await
@@ -315,12 +472,453 @@ impl HerdrTools {
             "Saved handoff summary to .herdr/handoff.md",
         )]))
     }
+
+    #[tool(
+        description = "Dispatch a prompt to a new herdr worktree agent (`name` + `base` + `kind`) or to the idle agent of an existing worktree (`into`)"
+    )]
+    async fn dispatch_worktree(
+        &self,
+        Parameters(req): Parameters<DispatchWorktreeReq>,
+    ) -> Result<CallToolResult, McpError> {
+        let args = dispatch_args(&req)?;
+        let (root, _) = self.resolve_root(&req.workspace, None).await?;
+        let prompt_file = PromptFile::write(&req.prompt).map_err(|e| {
+            McpError::internal_error(format!("failed writing prompt file: {e}"), None)
+        })?;
+        let mut cmd = command(&root, &self.scripts.dispatch, &args);
+        cmd.arg("--prompt-file")
+            .arg(&prompt_file.0)
+            .env("HERDR_ENV", "1");
+        let out = run_checked(cmd, "dispatch.sh", Duration::from_secs(120)).await;
+        drop(prompt_file);
+        Ok(CallToolResult::success(vec![ContentBlock::text(out?)]))
+    }
+
+    #[tool(
+        description = "Create a herdr git worktree on a new branch cut from `base`, without starting an agent"
+    )]
+    async fn create_worktree(
+        &self,
+        Parameters(req): Parameters<CreateWorktreeReq>,
+    ) -> Result<CallToolResult, McpError> {
+        validate_branch_name("branch", &req.branch)?;
+        validate_git_ref("base", &req.base)?;
+        let (root, _) = self.resolve_root(&req.workspace, None).await?;
+        let root_str = root.to_string_lossy().into_owned();
+        let args = [
+            "worktree",
+            "create",
+            "--cwd",
+            &root_str,
+            "--base",
+            &req.base,
+            "--branch",
+            &req.branch,
+            "--no-focus",
+            "--json",
+        ];
+        let out = run_checked(
+            command(&root, "herdr", args),
+            "herdr worktree create",
+            Duration::from_secs(60),
+        )
+        .await?;
+        Ok(CallToolResult::success(vec![ContentBlock::text(out)]))
+    }
+
+    #[tool(
+        description = "Commit all changes in a linked worktree, push it to origin, and open a Forgejo pull request (never merges)"
+    )]
+    async fn commit_and_create_forgejo_pr(
+        &self,
+        Parameters(req): Parameters<CommitPrReq>,
+    ) -> Result<CallToolResult, McpError> {
+        validate_pr_req(&req)?;
+        let (path, _) = self
+            .resolve_root(&req.workspace, Some(&req.worktree))
+            .await?;
+        let (main_root, _) = self.resolve_root(&req.workspace, None).await?;
+        if path == main_root {
+            return Err(McpError::invalid_params(
+                "refusing to commit in the main checkout",
+                None,
+            ));
+        }
+        let head = run_checked(
+            command(&path, "git", ["symbolic-ref", "--short", "HEAD"]),
+            "git symbolic-ref",
+            Duration::from_secs(10),
+        )
+        .await?;
+        if head.trim() != req.worktree {
+            return Err(McpError::invalid_params(
+                format!(
+                    "worktree is on branch {:?}, not {:?}",
+                    head.trim(),
+                    req.worktree
+                ),
+                None,
+            ));
+        }
+        let origin_url = run_checked(
+            command(&path, "git", ["config", "--get", "remote.origin.url"]),
+            "git config",
+            Duration::from_secs(10),
+        )
+        .await?;
+        let (host, repo) = forgejo_host_repo(origin_url.trim()).ok_or_else(|| {
+            McpError::invalid_params(
+                format!(
+                    "origin is not https://<host>/<owner>/<repo>: {}",
+                    origin_url.trim()
+                ),
+                None,
+            )
+        })?;
+
+        if run_checked(
+            command(&path, "rbw", ["unlocked"]),
+            "rbw unlocked",
+            Duration::from_secs(10),
+        )
+        .await
+        .is_err()
+        {
+            return Err(McpError::internal_error(
+                "rbw is locked (or rbw-agent is not running): run `rbw unlock` in a local terminal on this host, then retry. Commit signing and the fj token both need it, and this server cannot answer a pinentry prompt.",
+                None,
+            ));
+        }
+        run_checked(
+            command(&path, &self.scripts.signing_ready, [] as [&str; 0]),
+            "signing-ready.sh",
+            Duration::from_secs(30),
+        )
+        .await?;
+
+        let mut report = String::new();
+        let dirty = run_checked(
+            command(&path, "git", ["status", "--porcelain"]),
+            "git status",
+            Duration::from_secs(30),
+        )
+        .await?;
+        if dirty.trim().is_empty() {
+            report.push_str("No uncommitted changes; pushing existing commits.\n");
+        } else {
+            run_checked(
+                command(&path, "git", ["add", "-A"]),
+                "git add",
+                Duration::from_secs(30),
+            )
+            .await?;
+            let message_arg = format!("--message={}", req.commit_message);
+            report.push_str(
+                &run_checked(
+                    command(&path, "git", ["commit", &message_arg]),
+                    "git commit",
+                    Duration::from_secs(60),
+                )
+                .await?,
+            );
+        }
+        let mut push = command(&path, "git", ["push", "-u", "origin", "HEAD"]);
+        push.env("GIT_TERMINAL_PROMPT", "0");
+        report.push_str(&run_checked(push, "git push", Duration::from_secs(120)).await?);
+
+        let body_arg = format!("--body={}", req.pr_body);
+        let fj_out = run_checked(
+            command(
+                &path,
+                "fj",
+                [
+                    "-H",
+                    &host,
+                    "pr",
+                    "create",
+                    "--repo",
+                    &repo,
+                    "--base",
+                    &req.base,
+                    "--head",
+                    &req.worktree,
+                    &body_arg,
+                    "--",
+                    &req.pr_title,
+                ],
+            ),
+            "fj pr create",
+            Duration::from_secs(60),
+        )
+        .await?;
+        let Some(number) = created_pr_number(&fj_out) else {
+            report.push_str(&fj_out);
+            return Ok(CallToolResult::success(vec![ContentBlock::text(report)]));
+        };
+        let url = format!("https://{host}/{repo}/pulls/{number}");
+        let path_str = path.to_string_lossy().into_owned();
+        let contents = run_checked(
+            command(
+                &path,
+                "herdr-contents",
+                [
+                    "add",
+                    &url,
+                    "--kind",
+                    "pr",
+                    "--title",
+                    &req.pr_title,
+                    "--added-by",
+                    "herdr-gemini-mcp",
+                    "--cwd",
+                    &path_str,
+                ],
+            ),
+            "herdr-contents add",
+            Duration::from_secs(15),
+        )
+        .await
+        .map_or_else(
+            |e| format!("herdr-contents not updated: {}", e.message),
+            |_| "recorded in herdr-contents".into(),
+        );
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "Created PR #{number}: {url}\n{contents}\n\n{report}"
+        ))]))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for HerdrTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+    }
+}
+
+fn validate_branch_name(field: &str, name: &str) -> Result<(), McpError> {
+    let mut chars = name.chars();
+    let ok = name.len() <= 32
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(McpError::invalid_params(
+            format!("{field} must match ^[a-z][a-z0-9_-]{{0,31}}$: {name:?}"),
+            None,
+        ))
+    }
+}
+
+fn validate_git_ref(field: &str, git_ref: &str) -> Result<(), McpError> {
+    let ok = !git_ref.is_empty()
+        && git_ref.len() <= 200
+        && !git_ref.starts_with(['-', '/', '.'])
+        && !git_ref.ends_with(['/', '.'])
+        && !git_ref.ends_with(".lock")
+        && !git_ref.contains("..")
+        && !git_ref.contains("//")
+        && !git_ref.contains("/.")
+        && git_ref
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'));
+    if ok {
+        Ok(())
+    } else {
+        Err(McpError::invalid_params(
+            format!("{field} is not a safe git ref: {git_ref:?}"),
+            None,
+        ))
+    }
+}
+
+fn dispatch_args(req: &DispatchWorktreeReq) -> Result<Vec<String>, McpError> {
+    if req.prompt.trim().is_empty() {
+        return Err(McpError::invalid_params("prompt must not be empty", None));
+    }
+    match (&req.name, &req.into) {
+        (Some(name), None) => {
+            validate_branch_name("name", name)?;
+            let (Some(base), Some(kind)) = (&req.base, req.kind) else {
+                return Err(McpError::invalid_params(
+                    "`name` requires `base` and `kind`",
+                    None,
+                ));
+            };
+            validate_git_ref("base", base)?;
+            Ok(vec![
+                "--name".into(),
+                name.clone(),
+                "--base".into(),
+                base.clone(),
+                "--kind".into(),
+                kind.as_str().into(),
+            ])
+        }
+        (None, Some(into)) => {
+            validate_branch_name("into", into)?;
+            if req.base.is_some() || req.kind.is_some() {
+                return Err(McpError::invalid_params(
+                    "`into` cannot be combined with `base` or `kind`",
+                    None,
+                ));
+            }
+            Ok(vec!["--into".into(), into.clone()])
+        }
+        _ => Err(McpError::invalid_params(
+            "set exactly one of `name` or `into`",
+            None,
+        )),
+    }
+}
+
+fn validate_pr_req(req: &CommitPrReq) -> Result<(), McpError> {
+    validate_branch_name("worktree", &req.worktree)?;
+    if PROTECTED_BRANCHES.contains(&req.worktree.as_str()) {
+        return Err(McpError::invalid_params(
+            format!("refusing to commit on {}", req.worktree),
+            None,
+        ));
+    }
+    validate_git_ref("base", &req.base)?;
+    for (field, value) in [
+        ("commit_message", &req.commit_message),
+        ("pr_title", &req.pr_title),
+        ("pr_body", &req.pr_body),
+    ] {
+        if value.trim().is_empty() {
+            return Err(McpError::invalid_params(
+                format!("{field} must not be empty"),
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn linked_worktree_path(porcelain: &str, branch: &str) -> Option<PathBuf> {
+    let want = format!("branch refs/heads/{branch}");
+    porcelain.split("\n\n").skip(1).find_map(|block| {
+        let mut lines = block.lines();
+        let path = lines.next()?.strip_prefix("worktree ")?;
+        lines.any(|l| l == want).then(|| PathBuf::from(path))
+    })
+}
+
+async fn resolve_linked_worktree(root: &Path, branch: &str) -> Result<PathBuf, McpError> {
+    validate_branch_name("worktree", branch)?;
+    let porcelain = run_checked(
+        command(root, "git", ["worktree", "list", "--porcelain"]),
+        "git worktree list",
+        Duration::from_secs(10),
+    )
+    .await?;
+    let path = linked_worktree_path(&porcelain, branch).ok_or_else(|| {
+        McpError::invalid_params(format!("no linked worktree for branch {branch}"), None)
+    })?;
+    let canon = tokio::fs::canonicalize(&path).await.map_err(|e| {
+        McpError::invalid_params(
+            format!("worktree path {} is missing: {e}", path.display()),
+            None,
+        )
+    })?;
+    if !canon.is_dir() {
+        return Err(McpError::invalid_params(
+            format!("worktree path is not a directory: {}", canon.display()),
+            None,
+        ));
+    }
+    Ok(canon)
+}
+
+fn forgejo_host_repo(remote_url: &str) -> Option<(String, String)> {
+    let rest = remote_url.strip_prefix("https://")?;
+    let mut parts = rest.split('/');
+    let (host, owner, repo) = (parts.next()?, parts.next()?, parts.next()?);
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    let segment_ok = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with('.')
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':'));
+    (parts.next().is_none() && host_ok && segment_ok(owner) && segment_ok(repo))
+        .then(|| (host.to_string(), format!("{owner}/{repo}")))
+}
+
+fn created_pr_number(fj_output: &str) -> Option<u64> {
+    let rest =
+        &fj_output[fj_output.find("created pull request #")? + "created pull request #".len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
+}
+
+struct PromptFile(PathBuf);
+
+impl PromptFile {
+    fn write(prompt: &str) -> std::io::Result<Self> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut bytes = [0u8; 16];
+        rand::RngCore::fill_bytes(&mut rand::rng(), &mut bytes);
+        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let path = std::env::temp_dir().join(format!("herdr-gemini-mcp-prompt-{name}.md"));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        let file = Self(path);
+        f.write_all(prompt.as_bytes())?;
+        Ok(file)
+    }
+}
+
+impl Drop for PromptFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn command<A: AsRef<std::ffi::OsStr>>(
+    cwd: &Path,
+    bin: impl AsRef<std::ffi::OsStr>,
+    args: impl IntoIterator<Item = A>,
+) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    cmd
+}
+
+async fn run_checked(mut cmd: Command, label: &str, timeout: Duration) -> Result<String, McpError> {
+    let out = tokio::time::timeout(timeout, cmd.output())
+        .await
+        .map_err(|_| {
+            McpError::internal_error(
+                format!("{label} timed out after {}s", timeout.as_secs()),
+                None,
+            )
+        })?
+        .map_err(|e| McpError::internal_error(format!("{label} failed to start: {e}"), None))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(McpError::internal_error(
+            format!("{label} failed ({}):\n{text}", out.status),
+            None,
+        ))
     }
 }
 
@@ -341,7 +939,11 @@ fn patch_touches_git_dir(diff: &str) -> bool {
     })
 }
 
-async fn run_git_apply(root: &Path, diff: &str, check_only: bool) -> anyhow::Result<std::process::Output> {
+async fn run_git_apply(
+    root: &Path,
+    diff: &str,
+    check_only: bool,
+) -> anyhow::Result<std::process::Output> {
     let mut args = vec!["apply", "--whitespace=nowarn"];
     if check_only {
         args.push("--check");
@@ -360,7 +962,10 @@ async fn run_git_apply(root: &Path, diff: &str, check_only: bool) -> anyhow::Res
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(diff.as_bytes()).await?;
     }
-    child.wait_with_output().await.context("failed waiting on git apply")
+    child
+        .wait_with_output()
+        .await
+        .context("failed waiting on git apply")
 }
 
 async fn run_verify(root: &Path, profile: VerifyProfile, cmd: VerifyCmd) -> String {
@@ -414,43 +1019,381 @@ mod tests {
         assert!(!patch_touches_git_dir(normal));
     }
 
-    #[tokio::test]
-    async fn read_files_rejects_parent_traversal() {
-        let base = std::env::temp_dir().join(format!("herdr-tools-test-{}", std::process::id()));
-        let ws_dir = base.join("ws");
-        std::fs::create_dir_all(&ws_dir).unwrap();
+    fn git(cwd: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    struct Fixture {
+        base: PathBuf,
+        tools: HerdrTools,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    fn fixture(tag: &str) -> Fixture {
+        let base = std::env::temp_dir().join(format!("herdr-tools-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
         std::fs::write(base.join("secret.txt"), "top-secret").unwrap();
-        std::fs::write(ws_dir.join("ok.txt"), "hello").unwrap();
+        std::fs::write(repo.join("ok.txt"), "main-checkout").unwrap();
+        git(&repo, &["init", "-q", "-b", "trunk"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        git(&repo, &["worktree", "add", "-q", "-b", "feat-a", "../wt"]);
+        std::fs::write(base.join("wt/ok.txt"), "linked-worktree").unwrap();
 
         let mut map = HashMap::new();
         map.insert(
             "demo".into(),
             WorkspaceConfig {
-                root: ws_dir.clone(),
+                root: repo,
                 verify_profile: VerifyProfile::None,
             },
         );
-        let tools = HerdrTools::new(Arc::new(map));
+        let scripts = ScriptPaths {
+            dispatch: "/nonexistent/dispatch.sh".into(),
+            signing_ready: "/nonexistent/signing-ready.sh".into(),
+        };
+        Fixture {
+            base,
+            tools: HerdrTools::new(Arc::new(map), Arc::new(scripts)),
+        }
+    }
 
-        let ok_res = tools
+    async fn read(
+        tools: &HerdrTools,
+        worktree: Option<&str>,
+        path: &str,
+    ) -> Result<String, McpError> {
+        tools
             .read_files(Parameters(ReadFilesReq {
                 workspace: "demo".into(),
-                paths: vec!["ok.txt".into()],
+                worktree: worktree.map(Into::into),
+                paths: vec![path.into()],
             }))
             .await
-            .unwrap();
-        let ok_text = ok_res.content[0].as_text().unwrap().text.as_str();
-        assert!(ok_text.contains("hello"));
+            .map(|res| res.content[0].as_text().unwrap().text.clone())
+    }
 
-        let err = tools
-            .read_files(Parameters(ReadFilesReq {
-                workspace: "demo".into(),
-                paths: vec!["../secret.txt".into()],
-            }))
+    #[tokio::test]
+    async fn read_files_rejects_parent_traversal() {
+        let fx = fixture("traversal");
+        assert!(
+            read(&fx.tools, None, "ok.txt")
+                .await
+                .unwrap()
+                .contains("main-checkout")
+        );
+        let err = read(&fx.tools, None, "../secret.txt").await.unwrap_err();
+        assert!(err.message.contains("escapes workspace"));
+    }
+
+    #[tokio::test]
+    async fn worktree_param_resolves_only_linked_worktrees() {
+        let fx = fixture("worktree");
+        assert!(
+            read(&fx.tools, Some("feat-a"), "ok.txt")
+                .await
+                .unwrap()
+                .contains("linked-worktree")
+        );
+
+        let err = read(&fx.tools, Some("feat-a"), "../secret.txt")
             .await
             .unwrap_err();
-        assert!(err.message.contains("escapes workspace"));
+        assert!(err.message.contains("escapes workspace"), "{}", err.message);
 
-        let _ = std::fs::remove_dir_all(base);
+        for bad in ["../wt", "--evil", "Feat-A", "feat/a", "a b"] {
+            let err = read(&fx.tools, Some(bad), "ok.txt").await.unwrap_err();
+            assert!(err.message.contains("must match"), "{bad}: {}", err.message);
+        }
+        for absent in ["trunk", "nope"] {
+            let err = read(&fx.tools, Some(absent), "ok.txt").await.unwrap_err();
+            assert!(
+                err.message.contains("no linked worktree"),
+                "{absent}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn branch_and_ref_validation() {
+        for ok in ["a", "feat-a", "fix_1", &"a".repeat(32)] {
+            assert!(validate_branch_name("b", ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "-a",
+            "--flag",
+            "Feat",
+            "1a",
+            "a/b",
+            "../x",
+            "a b",
+            &"a".repeat(33),
+        ] {
+            assert!(validate_branch_name("b", bad).is_err(), "{bad}");
+        }
+        for ok in ["main", "origin/main", "release/v1.2", "feat-a"] {
+            assert!(validate_git_ref("base", ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "-x",
+            "--upload-pack=x",
+            "a..b",
+            "a b",
+            "/a",
+            "a/",
+            ".a",
+            "a/.b",
+            "x.lock",
+            "a;rm",
+            "a@{1}",
+            "a\tb",
+        ] {
+            assert!(validate_git_ref("base", bad).is_err(), "{bad}");
+        }
+    }
+
+    fn dispatch_req(value: serde_json::Value) -> Result<DispatchWorktreeReq, serde_json::Error> {
+        let mut obj = serde_json::json!({ "workspace": "demo", "prompt": "do it" });
+        obj.as_object_mut()
+            .unwrap()
+            .extend(value.as_object().unwrap().clone());
+        serde_json::from_value(obj)
+    }
+
+    #[test]
+    fn dispatch_args_are_fixed_and_validated() {
+        let new =
+            dispatch_req(serde_json::json!({ "name": "feat-b", "base": "main", "kind": "claude" }))
+                .unwrap();
+        assert_eq!(
+            dispatch_args(&new).unwrap(),
+            ["--name", "feat-b", "--base", "main", "--kind", "claude"]
+        );
+        let into = dispatch_req(serde_json::json!({ "into": "feat-a" })).unwrap();
+        assert_eq!(dispatch_args(&into).unwrap(), ["--into", "feat-a"]);
+
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({ "name": "feat-b", "into": "feat-a", "base": "main", "kind": "pi" }),
+            serde_json::json!({ "name": "--model=x", "base": "main", "kind": "pi" }),
+            serde_json::json!({ "name": "feat-b", "base": "--upload-pack=x", "kind": "pi" }),
+            serde_json::json!({ "name": "feat-b", "base": "../main", "kind": "pi" }),
+            serde_json::json!({ "name": "feat-b", "kind": "pi" }),
+            serde_json::json!({ "into": "feat-a", "kind": "pi" }),
+            serde_json::json!({ "into": "../feat-a" }),
+            serde_json::json!({ "into": "feat-a", "prompt": "  " }),
+        ] {
+            let req = dispatch_req(bad.clone()).unwrap();
+            assert!(dispatch_args(&req).is_err(), "{bad}");
+        }
+        assert!(
+            dispatch_req(serde_json::json!({ "into": "feat-a", "extra_args": ["--model", "x"] }))
+                .is_err()
+        );
+        assert!(
+            dispatch_req(
+                serde_json::json!({ "name": "feat-b", "base": "main", "kind": "sh -c id" })
+            )
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn create_worktree_rejects_before_spawning() {
+        let fx = fixture("create");
+        for (branch, base) in [
+            ("--evil", "main"),
+            ("feat-c", "-b"),
+            ("feat-c", "a..b"),
+            ("../x", "main"),
+        ] {
+            let err = fx
+                .tools
+                .create_worktree(Parameters(CreateWorktreeReq {
+                    workspace: "demo".into(),
+                    branch: branch.into(),
+                    base: base.into(),
+                }))
+                .await
+                .unwrap_err();
+            assert!(
+                err.message.contains("must match") || err.message.contains("safe git ref"),
+                "{}",
+                err.message
+            );
+        }
+    }
+
+    fn pr_req(worktree: &str) -> CommitPrReq {
+        CommitPrReq {
+            workspace: "demo".into(),
+            worktree: worktree.into(),
+            commit_message: "feat: x".into(),
+            pr_title: "Do x".into(),
+            pr_body: "## Summary".into(),
+            base: "main".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn commit_and_create_pr_validation() {
+        assert!(validate_pr_req(&pr_req("feat-a")).is_ok());
+        for protected in ["main", "master"] {
+            assert!(
+                validate_pr_req(&pr_req(protected))
+                    .unwrap_err()
+                    .message
+                    .contains("refusing")
+            );
+        }
+        let mut req = pr_req("feat-a");
+        req.commit_message = " \n".into();
+        assert!(
+            validate_pr_req(&req)
+                .unwrap_err()
+                .message
+                .contains("commit_message")
+        );
+        let mut req = pr_req("feat-a");
+        req.pr_body = String::new();
+        assert!(
+            validate_pr_req(&req)
+                .unwrap_err()
+                .message
+                .contains("pr_body")
+        );
+        for base in ["--force", "a..b", "main branch"] {
+            let mut req = pr_req("feat-a");
+            req.base = base.into();
+            assert!(
+                validate_pr_req(&req)
+                    .unwrap_err()
+                    .message
+                    .contains("safe git ref"),
+                "{base}"
+            );
+        }
+
+        let fx = fixture("pr");
+        let err = fx
+            .tools
+            .commit_and_create_forgejo_pr(Parameters(pr_req("trunk")))
+            .await
+            .unwrap_err();
+        assert!(
+            err.message.contains("no linked worktree"),
+            "{}",
+            err.message
+        );
+        let repo = fx.base.join("repo");
+        git(
+            &repo,
+            &["remote", "add", "origin", "git@forgejo.example:o/r.git"],
+        );
+        let err = fx
+            .tools
+            .commit_and_create_forgejo_pr(Parameters(pr_req("feat-a")))
+            .await
+            .unwrap_err();
+        assert!(err.message.contains("origin is not"), "{}", err.message);
+
+        git(
+            &repo,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://forgejo.invalid/o/r.git",
+            ],
+        );
+        let err = fx
+            .tools
+            .commit_and_create_forgejo_pr(Parameters(pr_req("feat-a")))
+            .await
+            .unwrap_err();
+        assert!(
+            err.message.contains("rbw") || err.message.contains("signing-ready.sh"),
+            "{}",
+            err.message
+        );
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(fx.base.join("wt"))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&status.stdout).trim(), "M ok.txt");
+    }
+
+    #[test]
+    fn forgejo_host_repo_mirrors_api_url_sh() {
+        assert_eq!(
+            forgejo_host_repo("https://forgejo.mac-mini-m4-pro.internal/ccycle/dotfiles.git"),
+            Some((
+                "forgejo.mac-mini-m4-pro.internal".into(),
+                "ccycle/dotfiles".into()
+            ))
+        );
+        assert_eq!(
+            forgejo_host_repo("https://git.example:3000/o/r"),
+            Some(("git.example:3000".into(), "o/r".into()))
+        );
+        for bad in [
+            "git@forgejo.example:o/r.git",
+            "http://forgejo.example/o/r",
+            "https://forgejo.example/o",
+            "https://forgejo.example/o/r/extra",
+            "https://user@forgejo.example/o/r",
+            "https://forgejo.example/../r",
+        ] {
+            assert_eq!(forgejo_host_repo(bad), None, "{bad}");
+        }
+        assert_eq!(
+            created_pr_number("created pull request #412: Do x\n"),
+            Some(412)
+        );
+        assert_eq!(created_pr_number("error"), None);
+    }
+
+    #[test]
+    fn prompt_file_is_private_and_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = PromptFile::write("hello").unwrap();
+        let path = file.0.clone();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
+        drop(file);
+        assert!(!path.exists());
     }
 }

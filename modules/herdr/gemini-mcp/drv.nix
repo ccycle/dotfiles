@@ -1,5 +1,6 @@
 {
   rustPlatform,
+  git,
   libiconv,
   lib,
   stdenv,
@@ -21,4 +22,5 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ./Cargo.lock;
 
   buildInputs = lib.optionals stdenv.isDarwin [ libiconv ];
+  nativeCheckInputs = [ git ];
 }

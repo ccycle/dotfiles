@@ -23,6 +23,7 @@ pub struct AppConfig {
     pub public_base_url: String,
     pub admin_secret: String,
     pub workspaces: HashMap<String, tools::WorkspaceConfig>,
+    pub scripts: tools::ScriptPaths,
 }
 
 #[derive(Clone)]
@@ -38,10 +39,23 @@ fn read_required_env(name: &str) -> anyhow::Result<String> {
     Ok(trimmed.to_string())
 }
 
+fn read_required_abs_path(name: &str) -> anyhow::Result<PathBuf> {
+    let path = PathBuf::from(read_required_env(name)?);
+    anyhow::ensure!(
+        path.is_absolute(),
+        "env var {name} must be an absolute path: {}",
+        path.display()
+    );
+    Ok(path)
+}
+
 fn read_admin_secret() -> anyhow::Result<String> {
     if let Ok(path) = std::env::var("MCP_ADMIN_SECRET_FILE") {
         let trimmed_path = path.trim();
-        anyhow::ensure!(!trimmed_path.is_empty(), "MCP_ADMIN_SECRET_FILE must not be empty");
+        anyhow::ensure!(
+            !trimmed_path.is_empty(),
+            "MCP_ADMIN_SECRET_FILE must not be empty"
+        );
         let raw = std::fs::read_to_string(trimmed_path)
             .with_context(|| format!("failed reading MCP_ADMIN_SECRET_FILE: {trimmed_path}"))?;
         let secret = raw.trim_end_matches(&['\r', '\n'][..]).to_string();
@@ -67,16 +81,24 @@ fn parse_workspaces(
     }
 
     let mut out = HashMap::new();
-    for pair in raw_workspaces.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+    for pair in raw_workspaces
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let (name, path) = pair
             .split_once('=')
             .with_context(|| format!("invalid HERDR_ALLOWED_WORKSPACES entry: {pair}"))?;
         let name = name.trim().to_string();
         let path = PathBuf::from(path.trim());
-        anyhow::ensure!(path.is_absolute(), "workspace path must be absolute: {}", path.display());
-        let verify_profile = verify_map
-            .remove(&name)
-            .with_context(|| format!("missing verify profile in HERDR_VERIFY_PROFILES for workspace: {name}"))?;
+        anyhow::ensure!(
+            path.is_absolute(),
+            "workspace path must be absolute: {}",
+            path.display()
+        );
+        let verify_profile = verify_map.remove(&name).with_context(|| {
+            format!("missing verify profile in HERDR_VERIFY_PROFILES for workspace: {name}")
+        })?;
         out.insert(
             name,
             tools::WorkspaceConfig {
@@ -85,7 +107,10 @@ fn parse_workspaces(
             },
         );
     }
-    anyhow::ensure!(!out.is_empty(), "HERDR_ALLOWED_WORKSPACES must list at least one workspace");
+    anyhow::ensure!(
+        !out.is_empty(),
+        "HERDR_ALLOWED_WORKSPACES must list at least one workspace"
+    );
     Ok(out)
 }
 
@@ -107,13 +132,18 @@ async fn main() -> anyhow::Result<()> {
     let raw_workspaces = read_required_env("HERDR_ALLOWED_WORKSPACES")?;
     let raw_verify = std::env::var("HERDR_VERIFY_PROFILES").ok();
     let workspaces = parse_workspaces(&raw_workspaces, raw_verify.as_deref())?;
+    let scripts = tools::ScriptPaths {
+        dispatch: read_required_abs_path("HERDR_DISPATCH_SCRIPT")?,
+        signing_ready: read_required_abs_path("FORGEJO_SIGNING_READY_SCRIPT")?,
+    };
 
     let oauth_store = oauth::OAuthStore::load_or_init(state_path)?;
     let state = AppState {
         config: Arc::new(AppConfig {
             public_base_url,
             admin_secret,
-            workspaces: workspaces.clone(),
+            workspaces,
+            scripts,
         }),
         oauth: Arc::new(RwLock::new(oauth_store)),
     };
@@ -134,6 +164,7 @@ fn extract_public_host(public_base_url: &str) -> Option<String> {
 fn build_router(state: AppState) -> Router {
     let ct = CancellationToken::new();
     let workspaces_arc = Arc::new(state.config.workspaces.clone());
+    let scripts_arc = Arc::new(state.config.scripts.clone());
     let mut allowed_hosts = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
@@ -146,7 +177,12 @@ fn build_router(state: AppState) -> Router {
     let mut session_manager = LocalSessionManager::default();
     session_manager.session_config.sse_retry = None;
     let mcp_service = StreamableHttpService::new(
-        move || Ok(tools::HerdrTools::new(workspaces_arc.clone())),
+        move || {
+            Ok(tools::HerdrTools::new(
+                workspaces_arc.clone(),
+                scripts_arc.clone(),
+            ))
+        },
         session_manager.into(),
         StreamableHttpServerConfig::default()
             .with_allowed_hosts(allowed_hosts)
@@ -154,15 +190,29 @@ fn build_router(state: AppState) -> Router {
             .with_cancellation_token(ct.child_token()),
     );
 
-    let mcp_router = Router::new()
-        .nest_service("/mcp", mcp_service)
-        .layer(middleware::from_fn_with_state(state.clone(), require_bearer));
+    let mcp_router =
+        Router::new()
+            .nest_service("/mcp", mcp_service)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                require_bearer,
+            ));
 
     Router::new()
-        .route("/.well-known/oauth-protected-resource", get(oauth::protected_resource_meta))
-        .route("/.well-known/oauth-authorization-server", get(oauth::auth_server_meta))
+        .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(oauth::protected_resource_meta),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(oauth::auth_server_meta),
+        )
         .route("/oauth/register", post(oauth::register_client))
-        .route("/oauth/authorize", get(oauth::authorize_form).post(oauth::authorize_submit))
+        .route(
+            "/oauth/authorize",
+            get(oauth::authorize_form).post(oauth::authorize_submit),
+        )
         .route("/oauth/token", post(oauth::token_exchange))
         .merge(mcp_router)
         .with_state(state)
@@ -234,11 +284,74 @@ mod tests {
                 public_base_url: "https://host.tailnet.ts.net".into(),
                 admin_secret: "test-admin-secret".into(),
                 workspaces,
+                scripts: tools::ScriptPaths {
+                    dispatch: "/nonexistent/dispatch.sh".into(),
+                    signing_ready: "/nonexistent/signing-ready.sh".into(),
+                },
             }),
             oauth: Arc::new(RwLock::new(oauth::OAuthStore::new_ephemeral(
                 dir.join("oauth-state.json"),
             ))),
         }
+    }
+
+    async fn get_form(app: &mut Router, uri: &str, cookie: Option<&str>) -> (String, String) {
+        let mut req = Request::builder().method("GET").uri(uri);
+        if let Some(cookie) = cookie {
+            req = req.header("cookie", cookie);
+        }
+        let res = send(app, req.body(Body::empty()).unwrap()).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let csrf_cookie = res
+            .headers()
+            .get(http::header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let html = axum::body::to_bytes(res.into_body(), 16_384).await.unwrap();
+        (String::from_utf8(html.to_vec()).unwrap(), csrf_cookie)
+    }
+
+    fn code_from(res: &Response) -> String {
+        let location = res
+            .headers()
+            .get(http::header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        location
+            .split("code=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn healthz_is_unauthenticated() {
+        let dir = std::env::temp_dir().join(format!("herdr-mcp-healthz-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = build_router(test_state(&dir));
+        let res = send(
+            &mut app,
+            Request::builder()
+                .uri("/healthz")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            &axum::body::to_bytes(res.into_body(), 64).await.unwrap()[..],
+            b"ok"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -286,62 +399,120 @@ mod tests {
             .unwrap();
         let reg_res = send(&mut app, reg_req).await;
         assert_eq!(reg_res.status(), StatusCode::CREATED);
-        let reg_bytes = axum::body::to_bytes(reg_res.into_body(), 16_384).await.unwrap();
+        let reg_bytes = axum::body::to_bytes(reg_res.into_body(), 16_384)
+            .await
+            .unwrap();
         let reg_json: serde_json::Value = serde_json::from_slice(&reg_bytes).unwrap();
         let client_id = reg_json["client_id"].as_str().unwrap().to_string();
 
         let verifier = "pkce-verifier-value-with-sufficient-entropy-0123456789";
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-
-        let form_body = format!(
-            "client_id={}&redirect_uri={}&state=xyz&code_challenge={}&secret=wrong",
+        let authorize_query = format!(
+            "/oauth/authorize?client_id={}&redirect_uri={}&state=xyz&code_challenge={}&code_challenge_method=S256",
             urlencoding::encode(&client_id),
             urlencoding::encode(redirect_uri),
             urlencoding::encode(&challenge),
         );
-        let bad_auth = send(
-            &mut app,
+        let submit = |csrf: &str, cookies: String, secret: Option<&str>| {
+            let mut body = format!(
+                "client_id={}&redirect_uri={}&state=xyz&code_challenge={}&csrf_token={}",
+                urlencoding::encode(&client_id),
+                urlencoding::encode(redirect_uri),
+                urlencoding::encode(&challenge),
+                urlencoding::encode(csrf),
+            );
+            if let Some(secret) = secret {
+                body.push_str(&format!("&secret={}", urlencoding::encode(secret)));
+            }
             Request::builder()
                 .method("POST")
                 .uri("/oauth/authorize")
                 .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from(form_body))
-                .unwrap(),
+                .header("cookie", cookies)
+                .body(Body::from(body))
+                .unwrap()
+        };
+
+        let (form_html, csrf_cookie) = get_form(&mut app, &authorize_query, None).await;
+        assert!(form_html.contains(r#"name="secret""#));
+        let csrf = csrf_cookie.split_once('=').unwrap().1.to_string();
+        assert!(form_html.contains(&format!(r#"name="csrf_token" value="{csrf}""#)));
+
+        let bad_secret = send(&mut app, submit(&csrf, csrf_cookie.clone(), Some("wrong"))).await;
+        assert_eq!(bad_secret.status(), StatusCode::FORBIDDEN);
+
+        let csrf_mismatch = send(
+            &mut app,
+            submit(
+                "forged-token",
+                csrf_cookie.clone(),
+                Some("test-admin-secret"),
+            ),
         )
         .await;
-        assert_eq!(bad_auth.status(), StatusCode::FORBIDDEN);
+        assert_eq!(csrf_mismatch.status(), StatusCode::FORBIDDEN);
 
-        let ok_body = format!(
-            "client_id={}&redirect_uri={}&state=xyz&code_challenge={}&secret=test-admin-secret",
-            urlencoding::encode(&client_id),
-            urlencoding::encode(redirect_uri),
-            urlencoding::encode(&challenge),
-        );
+        let no_csrf_cookie = send(
+            &mut app,
+            submit(&csrf, String::new(), Some("test-admin-secret")),
+        )
+        .await;
+        assert_eq!(no_csrf_cookie.status(), StatusCode::FORBIDDEN);
+
         let ok_auth = send(
             &mut app,
-            Request::builder()
-                .method("POST")
-                .uri("/oauth/authorize")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from(ok_body))
-                .unwrap(),
+            submit(&csrf, csrf_cookie.clone(), Some("test-admin-secret")),
         )
         .await;
         assert_eq!(ok_auth.status(), StatusCode::SEE_OTHER);
-        let location = ok_auth
+        let owner_set_cookie = ok_auth
             .headers()
-            .get(http::header::LOCATION)
+            .get(http::header::SET_COOKIE)
             .unwrap()
             .to_str()
-            .unwrap();
-        let code = location
-            .split("code=")
-            .nth(1)
-            .unwrap()
-            .split('&')
-            .next()
             .unwrap()
             .to_string();
+        for attr in ["HttpOnly", "Secure", "SameSite=Lax"] {
+            assert!(
+                owner_set_cookie.contains(attr),
+                "owner cookie lacks {attr}: {owner_set_cookie}"
+            );
+        }
+        let owner_cookie = owner_set_cookie.split(';').next().unwrap().to_string();
+        let _ = code_from(&ok_auth);
+
+        let (one_click_html, csrf_cookie) =
+            get_form(&mut app, &authorize_query, Some(&owner_cookie)).await;
+        assert!(!one_click_html.contains(r#"name="secret""#));
+        let csrf = csrf_cookie.split_once('=').unwrap().1.to_string();
+
+        let one_click_forged = send(
+            &mut app,
+            submit(
+                "forged-token",
+                format!("{owner_cookie}; {csrf_cookie}"),
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(one_click_forged.status(), StatusCode::FORBIDDEN);
+
+        let tampered_owner = format!("{}x", owner_cookie);
+        let tampered = send(
+            &mut app,
+            submit(&csrf, format!("{tampered_owner}; {csrf_cookie}"), None),
+        )
+        .await;
+        assert_eq!(tampered.status(), StatusCode::FORBIDDEN);
+
+        let one_click = send(
+            &mut app,
+            submit(&csrf, format!("{owner_cookie}; {csrf_cookie}"), None),
+        )
+        .await;
+        assert_eq!(one_click.status(), StatusCode::SEE_OTHER);
+        assert!(one_click.headers().get(http::header::SET_COOKIE).is_none());
+        let code = code_from(&one_click);
 
         let tok_body = format!(
             "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
@@ -361,9 +532,54 @@ mod tests {
         )
         .await;
         assert_eq!(tok_res.status(), StatusCode::OK);
-        let tok_bytes = axum::body::to_bytes(tok_res.into_body(), 16_384).await.unwrap();
+        let tok_bytes = axum::body::to_bytes(tok_res.into_body(), 16_384)
+            .await
+            .unwrap();
         let tok_json: serde_json::Value = serde_json::from_slice(&tok_bytes).unwrap();
         let access_token = tok_json["access_token"].as_str().unwrap().to_string();
+        let refresh_token = tok_json["refresh_token"].as_str().unwrap().to_string();
+        assert_eq!(tok_json["expires_in"], 30 * 86_400);
+
+        for _ in 0..2 {
+            let refreshed = send(
+                &mut app,
+                Request::builder()
+                    .method("POST")
+                    .uri("/oauth/token")
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(format!(
+                        "grant_type=refresh_token&refresh_token={}&client_id={}",
+                        urlencoding::encode(&refresh_token),
+                        urlencoding::encode(&client_id),
+                    )))
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(refreshed.status(), StatusCode::OK);
+            let json: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(refreshed.into_body(), 16_384)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(json["refresh_token"], refresh_token.as_str());
+            assert_ne!(json["access_token"], access_token.as_str());
+        }
+
+        let wrong_client_refresh = send(
+            &mut app,
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "grant_type=refresh_token&refresh_token={}&client_id=other",
+                    urlencoding::encode(&refresh_token),
+                )))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(wrong_client_refresh.status(), StatusCode::UNAUTHORIZED);
 
         let mcp_res = send(
             &mut app,
@@ -391,7 +607,9 @@ mod tests {
         )
         .await;
         let mcp_status = mcp_res.status();
-        let mcp_body = axum::body::to_bytes(mcp_res.into_body(), 16_384).await.unwrap();
+        let mcp_body = axum::body::to_bytes(mcp_res.into_body(), 16_384)
+            .await
+            .unwrap();
         assert_ne!(mcp_status, StatusCode::UNAUTHORIZED);
         assert!(
             mcp_status.is_success(),
