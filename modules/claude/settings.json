@@ -353,7 +353,8 @@
       }
     }
   },
-  "effortLevel": "high",
+  "model": "claude-opus-5-5",
+  "effortLevel": "medium",
   "tui": "fullscreen",
   "preferredNotifChannel": "notifications_disabled",
   "autoMode": {
