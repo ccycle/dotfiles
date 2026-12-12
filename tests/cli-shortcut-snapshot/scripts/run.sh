@@ -4,6 +4,8 @@
 # Modes:
 #   run.sh [tape]          Record .webm for human review (default)
 #   run.sh --check [tape]  Run tape, assert structural markers from .assertions file
+#   run.sh --check --video <path> [--frame <path>] [tape]
+#                          Same, and keep the recording (format by extension) and the last text frame
 #
 # See ../design.md for the full rationale.
 set -euo pipefail
@@ -13,17 +15,35 @@ SUITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SUITE_DIR/../.." && pwd)"
 
 MODE="record"
-case "${1:-}" in
---check)
-  MODE="check"
-  shift
-  ;;
-esac
+VIDEO_OUT=""
+FRAME_OUT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --check)
+    MODE="check"
+    shift
+    ;;
+  --video | --frame)
+    [ $# -ge 2 ] || {
+      echo "$1 requires a path" >&2
+      exit 1
+    }
+    out="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+    if [ "$1" = "--video" ]; then VIDEO_OUT="$out"; else FRAME_OUT="$out"; fi
+    shift 2
+    ;;
+  *) break ;;
+  esac
+done
+if [ -n "$VIDEO_OUT$FRAME_OUT" ] && [ "$MODE" != "check" ]; then
+  echo "--video and --frame require --check" >&2
+  exit 1
+fi
 
 TAPE="${1:-$SUITE_DIR/tapes/herdr-reviewr-toggle.tape}"
 if [ ! -f "$TAPE" ]; then
   echo "Tape not found: $TAPE" >&2
-  echo "Usage: $0 [--check] [path/to/*.tape]" >&2
+  echo "Usage: $0 [--check [--video <path>] [--frame <path>]] [path/to/*.tape]" >&2
   exit 1
 fi
 TAPE_NAME="$(basename "$TAPE" .tape)"
@@ -72,6 +92,7 @@ check)
     echo "Output \"$OUT_TXT\""
     cat "$TAPE"
   } >"$EFFECTIVE_TAPE"
+  [ -z "$VIDEO_OUT" ] || VHS_ARGS+=(-o "$VIDEO_OUT")
   ;;
 esac
 
@@ -86,6 +107,7 @@ fi
 
 FRAME="$WORK_DIR/last-frame.txt"
 "$SCRIPT_DIR/extract-last-frame.sh" "$OUT_TXT" >"$FRAME"
+[ -z "$FRAME_OUT" ] || cp "$FRAME" "$FRAME_OUT"
 
 if [ ! -f "$ASSERTIONS_FILE" ]; then
   echo "FAIL: no assertions file for ${TAPE_NAME}" >&2
@@ -97,7 +119,7 @@ failed=0
 while IFS= read -r pattern; do
   [[ $pattern =~ ^[[:space:]]*# ]] && continue
   [[ -z ${pattern// /} ]] && continue
-  if ! grep -qE "$pattern" "$FRAME"; then
+  if ! grep -qE -- "$pattern" "$FRAME"; then
     echo "FAIL: pattern not found: $pattern" >&2
     failed=1
   fi

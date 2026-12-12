@@ -6,14 +6,17 @@ description: VHS-based CLI shortcut test and recording. --check mode runs struct
 # CLI Shortcut Snapshot
 
 Tests and records a CLI's configured shortcut actually firing, using VHS
-tape files. Two modes:
+tape files. Three modes:
 
 - **`--check`** (automated): runs the tape, extracts the last text frame,
   and asserts structural markers from a `.assertions` file (e.g. "reviewr
-  panel opened", "sidebar rendered"). Replaces the former pytest-based
+  panel opened", "header rendered"). Replaces the former pytest-based
   Tier B.
 - **default** (visual): records a `.webm` video and publishes it for human
   review.
+- **`gallery.sh`** (standing catalog): checks every tape, then publishes all
+  recordings as one browsable page of demos of the operations this repo
+  expects.
 
 See [tests/cli-shortcut-snapshot/design.md](../../../tests/cli-shortcut-snapshot/design.md) for the full rationale,
 including why the target CLI must be launched as its own foreground process.
@@ -26,7 +29,13 @@ including why the target CLI must be launched as its own foreground process.
 
 # Visual recording for human review
 .agents/skills/cli-shortcut-snapshot/scripts/run.sh [path/to/*.tape]
+
+# Publish every tape as the gallery (checks first; replaces gallery/ only if all pass)
+tests/cli-shortcut-snapshot/scripts/gallery.sh
 ```
+
+The gallery logic (failure leaves the published gallery untouched, escaping, stale files) is covered by
+[gallery.test.sh](../../../tests/cli-shortcut-snapshot/scripts/gallery.test.sh), which stubs VHS and publishes to a temp directory (`GALLERY_DIR`).
 
 Defaults to `tests/cli-shortcut-snapshot/tapes/herdr-reviewr-toggle.tape`.
 
@@ -37,7 +46,11 @@ Defaults to `tests/cli-shortcut-snapshot/tapes/herdr-reviewr-toggle.tape`.
 2. Write a `.assertions` file next to it (same basename) with one
    extended-regex pattern per line — every pattern must appear in the
    last rendered text frame for the test to pass.
-3. Run `--check` to verify.
+3. Write a `.about` file next to it with a `title:` line, a `description:`
+   line, and a `transcript: yes` or `transcript: no` line (whether the card
+   shows the last text frame as collapsed text; use `no` for box-drawing TUIs).
+   `gallery.sh` refuses a tape without them.
+4. Run `--check` to verify.
 
 ## What --check Does
 
