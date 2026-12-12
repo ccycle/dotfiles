@@ -850,10 +850,17 @@ fn forgejo_host_repo(remote_url: &str) -> Option<(String, String)> {
         .then(|| (host.to_string(), format!("{owner}/{repo}")))
 }
 
+// fj formats messages with fluent-bundle, which wraps placeables in Unicode isolation marks by default: https://docs.rs/fluent-bundle/latest/fluent_bundle/bundle/struct.FluentBundle.html#method.set_use_isolating
+const FLUENT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
+
 fn created_pr_number(fj_output: &str) -> Option<u64> {
     let rest =
         &fj_output[fj_output.find("created pull request #")? + "created pull request #".len()..];
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let digits: String = rest
+        .trim_start_matches(FLUENT_ISOLATES)
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
     digits.parse().ok()
 }
 
@@ -1376,6 +1383,10 @@ mod tests {
         ] {
             assert_eq!(forgejo_host_repo(bad), None, "{bad}");
         }
+        assert_eq!(
+            created_pr_number("created pull request #\u{2068}360\u{2069}: \u{2068}Do x\u{2069}\n"),
+            Some(360)
+        );
         assert_eq!(
             created_pr_number("created pull request #412: Do x\n"),
             Some(412)
