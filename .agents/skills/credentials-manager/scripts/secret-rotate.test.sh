@@ -22,36 +22,11 @@ check() {
 
 repo="$(mktemp -d)"
 trap 'rm -rf "$repo"' EXIT
-mkdir -p "$repo/bin" "$repo/modules/sops" "$repo/modules/demo" "$repo/.agents/skills/credentials-manager/scripts" "$repo/modules/agents/skills/bws/scripts"
-for f in secret-common.sh secret-rotate.sh sops-with-rbw check-recipients.sh; do
-  cp "$src/.agents/skills/credentials-manager/scripts/$f" "$repo/.agents/skills/credentials-manager/scripts/"
-done
-cp "$src/modules/agents/skills/bws/scripts/bws-agent" "$repo/modules/agents/skills/bws/scripts/"
-cp "$src/flake.nix" "$src/flake.lock" "$repo/"
-
-key="$repo/bin/dummy-age-key.txt"
-age-keygen -o "$key" 2>/dev/null
-pub="$(age-keygen -y "$key")"
-cat >"$repo/bin/rbw" <<EOF
-#!/usr/bin/env bash
-if [ "\$1 \$2" = "get dummy-age-key" ]; then exec cat "$key"; fi
-exec "$real_rbw" "\$@"
-EOF
-chmod +x "$repo/bin/rbw"
-cat >"$repo/modules/sops/age-keys.nix" <<EOF
-{ hosts.demo = "$pub"; transitionKeys = [ ]; rules = [ { path_regex = "modules/demo/secrets.yaml\$"; hosts = [ "demo" ]; } ]; }
-EOF
 file=modules/demo/secrets.yaml
-printf 'rotated: DUMMY-OLD-7f3a\nother: DUMMY-OTHER-c41e\nnested:\n  inner: DUMMY-NESTED-02bd\n' >"$repo/$file"
-(cd "$repo" && SOPS_AGE_KEY_FILE="$key" sops -e -i --age "$pub" "$file") || exit 1
-git -C "$repo" init -q
-git -C "$repo" config user.name test
-git -C "$repo" config user.email test@invalid
-git -C "$repo" config commit.gpgsign false
-git -C "$repo" add -A
-git -C "$repo" commit -qm init
-
-export PATH="$repo/bin:$PATH" RBW_ITEM_NAME=dummy-age-key
+exports="$(printf 'rotated: DUMMY-OLD-7f3a\nother: DUMMY-OTHER-c41e\nnested:\n  inner: DUMMY-NESTED-02bd\n' |
+  "$src/.agents/skills/credentials-manager/scripts/make-fixture-repo.sh" "$repo" "$file")" || exit 1
+eval "$exports"
+key="$FIXTURE_AGE_KEY_FILE"
 rotate="$repo/.agents/skills/credentials-manager/scripts/secret-rotate.sh"
 decrypt() { SOPS_AGE_KEY_FILE="$key" sops -d --extract "$1" "$repo/$file"; }
 leaks() { grep -qE 'DUMMY-(OLD|OTHER|NESTED|NEW)' <<<"$1"; }
