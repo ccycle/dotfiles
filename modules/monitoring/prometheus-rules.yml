@@ -42,6 +42,16 @@ groups:
         annotations:
           summary: "Container {{ $labels.name }} restarted more than twice in 30m"
 
+      - alert: CadvisorSeesNoContainers
+        expr: >-
+          up{job="cadvisor"} == 1
+          unless on (job, instance) container_last_seen{container_label_com_docker_compose_project!=""}
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "cAdvisor is up but exports no compose container, so ContainerRestarting and per-container panels match nothing; check the cadvisor service in modules/monitoring/compose.yaml (cgroup: host, containerd socket, /var/lib/docker mount)"
+
       - alert: TextfileCollectorParseError
         expr: node_textfile_scrape_error == 1
         for: 15m

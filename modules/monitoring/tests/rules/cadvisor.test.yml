@@ -1,0 +1,40 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: cAdvisor in a private cgroup namespace exports only its root cgroup
+    interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor",instance="cadvisor:8080"}'
+        values: "1x30"
+      - series: 'container_last_seen{job="cadvisor",instance="cadvisor:8080",id="/"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CadvisorSeesNoContainers
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CadvisorSeesNoContainers
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: cadvisor
+              instance: cadvisor:8080
+            exp_annotations:
+              summary: "cAdvisor is up but exports no compose container, so ContainerRestarting and per-container panels match nothing; check the cadvisor service in modules/monitoring/compose.yaml (cgroup: host, containerd socket, /var/lib/docker mount)"
+
+  - name: cAdvisor with the host cgroup view exports labeled containers
+    interval: 1m
+    input_series:
+      - series: 'up{job="cadvisor",instance="cadvisor:8080"}'
+        values: "1x30"
+      - series: 'container_last_seen{job="cadvisor",instance="cadvisor:8080",id="/"}'
+        values: "0+60x30"
+      - series: 'container_last_seen{job="cadvisor",instance="cadvisor:8080",name="monitoring-prometheus-1",container_label_com_docker_compose_project="monitoring"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CadvisorSeesNoContainers
+        exp_alerts: []
