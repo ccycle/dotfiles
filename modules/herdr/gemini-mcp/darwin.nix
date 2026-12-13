@@ -61,6 +61,7 @@ in
         export HOME=${escapeShellArg home}
         export MCP_ENABLE_SHELL_TOOL=${if cfg.enableShellTool then "1" else "0"}
         export MCP_STATE_PATH="${home}/.local/state/herdr-gemini-mcp/oauth-state.json"
+        export MCP_SESSION_STORE_PATH="${home}/.local/state/herdr-gemini-mcp/mcp-sessions.json"
         export HERDR_ALLOWED_WORKSPACES=${escapeShellArg allowedWorkspacesEnv}
         export HERDR_VERIFY_PROFILES=${escapeShellArg verifyProfilesEnv}
         export HERDR_DISPATCH_SCRIPT="${home}/.claude/skills/herdr-worktree/scripts/dispatch.sh"

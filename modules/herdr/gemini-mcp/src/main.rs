@@ -1,4 +1,5 @@
 mod oauth;
+mod session_store;
 mod tools;
 
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc};
@@ -31,6 +32,7 @@ pub struct AppConfig {
 pub struct AppState {
     pub config: Arc<AppConfig>,
     pub oauth: Arc<RwLock<oauth::OAuthStore>>,
+    pub sessions: Arc<session_store::FileSessionStore>,
 }
 
 fn read_required_env(name: &str) -> anyhow::Result<String> {
@@ -138,6 +140,7 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .context("invalid MCP_BIND_ADDR socket address")?;
     let state_path = PathBuf::from(read_required_env("MCP_STATE_PATH")?);
+    let session_store_path = read_required_abs_path("MCP_SESSION_STORE_PATH")?;
     let raw_workspaces = read_required_env("HERDR_ALLOWED_WORKSPACES")?;
     let raw_verify = std::env::var("HERDR_VERIFY_PROFILES").ok();
     let workspaces = parse_workspaces(&raw_workspaces, raw_verify.as_deref())?;
@@ -160,6 +163,9 @@ async fn main() -> anyhow::Result<()> {
             shell,
         }),
         oauth: Arc::new(RwLock::new(oauth_store)),
+        sessions: Arc::new(session_store::FileSessionStore::load_or_init(
+            session_store_path,
+        )?),
     };
 
     let app = build_router(state);
@@ -195,6 +201,12 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
         allowed_hosts.push(public_host);
     }
 
+    let mut mcp_config = StreamableHttpServerConfig::default()
+        .with_allowed_hosts(allowed_hosts)
+        .with_sse_retry(None)
+        .with_cancellation_token(ct.child_token());
+    mcp_config.session_store = Some(state.sessions.clone());
+
     let mut session_manager = LocalSessionManager::default();
     session_manager.session_config.sse_retry = None;
     let mcp_service = StreamableHttpService::new(
@@ -206,10 +218,7 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
             ))
         },
         session_manager.into(),
-        StreamableHttpServerConfig::default()
-            .with_allowed_hosts(allowed_hosts)
-            .with_sse_retry(None)
-            .with_cancellation_token(ct.child_token()),
+        mcp_config,
     );
 
     let mcp_router =
@@ -368,6 +377,9 @@ mod tests {
             oauth: Arc::new(RwLock::new(oauth::OAuthStore::new_ephemeral(
                 dir.join("oauth-state.json"),
             ))),
+            sessions: Arc::new(
+                session_store::FileSessionStore::load_or_init(dir.join("sessions.json")).unwrap(),
+            ),
         }
     }
 
@@ -818,6 +830,86 @@ mod tests {
             .collect()
     }
 
+    fn mcp_post(access_token: &str, session: Option<&str>, body: serde_json::Value) -> Request {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .header("host", "host.tailnet.ts.net")
+            .header("authorization", format!("Bearer {access_token}"))
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-11-25");
+        if let Some(session) = session {
+            req = req.header("mcp-session-id", session);
+        }
+        req.body(Body::from(body.to_string())).unwrap()
+    }
+
+    fn initialize_body() -> serde_json::Value {
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": { "name": "mcp", "version": "0.1" }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn session_survives_server_restart() {
+        let dir = std::env::temp_dir().join(format!("herdr-mcp-restart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let access_token = "test-access-token";
+        let start_server = || async {
+            let state = test_state(&dir);
+            state.oauth.write().await.insert_access_token(access_token);
+            build_router(state)
+        };
+
+        let mut app = start_server().await;
+        let init = send(&mut app, mcp_post(access_token, None, initialize_body())).await;
+        assert_eq!(init.status(), StatusCode::OK);
+        let session = init.headers()["mcp-session-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        let initialized = send(
+            &mut app,
+            mcp_post(
+                access_token,
+                Some(&session),
+                serde_json::json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            ),
+        )
+        .await;
+        assert_eq!(initialized.status(), StatusCode::ACCEPTED);
+        drop(app);
+
+        let mut restarted = start_server().await;
+        let list = send(
+            &mut restarted,
+            mcp_post(
+                access_token,
+                Some(&session),
+                serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+            ),
+        )
+        .await;
+        let status = list.status();
+        let body = axum::body::to_bytes(list.into_body(), 262_144)
+            .await
+            .unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let msgs = sse_json_messages(std::str::from_utf8(&body).unwrap());
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert_eq!(msgs[0]["result"]["tools"].as_array().unwrap().len(), 9);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn tools_list_over_http_is_gemini_compatible() {
         let dir = std::env::temp_dir().join(format!("herdr-mcp-toolslist-{}", std::process::id()));
@@ -827,38 +919,9 @@ mod tests {
         state.oauth.write().await.insert_access_token(access_token);
         let mut app = build_router(state);
 
-        let mcp_post = |session: Option<&str>, body: serde_json::Value| {
-            let mut req = Request::builder()
-                .method("POST")
-                .uri("/mcp")
-                .header("host", "host.tailnet.ts.net")
-                .header("authorization", format!("Bearer {access_token}"))
-                .header("content-type", "application/json")
-                .header("accept", "application/json, text/event-stream")
-                .header("mcp-protocol-version", "2025-11-25");
-            if let Some(session) = session {
-                req = req.header("mcp-session-id", session);
-            }
-            req.body(Body::from(body.to_string())).unwrap()
-        };
+        let mcp_post = |session: Option<&str>, body| mcp_post(access_token, session, body);
 
-        let init = send(
-            &mut app,
-            mcp_post(
-                None,
-                serde_json::json!({
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {},
-                        "clientInfo": { "name": "mcp", "version": "0.1" }
-                    }
-                }),
-            ),
-        )
-        .await;
+        let init = send(&mut app, mcp_post(None, initialize_body())).await;
         assert_eq!(init.status(), StatusCode::OK);
         let session = init
             .headers()

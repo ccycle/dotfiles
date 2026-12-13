@@ -116,13 +116,7 @@ impl OAuthStore {
         prune_expired(&mut self.persisted, now);
         self.auth_codes.retain(|_, entry| entry.expires_at > now);
 
-        if let Some(parent) = self.state_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp_path = self.state_path.with_extension("json.tmp");
-        let body = serde_json::to_vec(&self.persisted)?;
-        write_secret_file(&tmp_path, &body)?;
-        fs::rename(&tmp_path, &self.state_path)?;
+        write_state_file(&self.state_path, &serde_json::to_vec(&self.persisted)?)?;
         Ok(())
     }
 
@@ -135,6 +129,15 @@ impl OAuthStore {
     fn record_failure(&mut self) {
         self.failed_attempts.push(Instant::now());
     }
+}
+
+pub(crate) fn write_state_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp_path = path.with_extension("json.tmp");
+    write_secret_file(&tmp_path, bytes)?;
+    fs::rename(&tmp_path, path)
 }
 
 fn write_secret_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {

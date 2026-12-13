@@ -53,6 +53,17 @@ The log exists because a rejected `tools/list` or an `406` on a missing `Accept`
 - POST requests answer `406` unless `Accept` lists both `application/json` and `text/event-stream`, as the MCP transport spec requires of clients.
   The access log records `Accept` so a client that omits one shows up as a `406` line.
 
+## Sessions Survive Restarts
+
+Every deploy restarts the launchd agent, and `LocalSessionManager` keeps sessions only in memory.
+After the 2026-12-13 restart, Web Gemini kept sending its old `Mcp-Session-Id` even after a fresh OAuth flow, got `404` from rmcp, and never sent a new `initialize`, so the connector fell back to "not connected" with no error shown.
+`StreamableHttpServerConfig::session_store` therefore points at a `0600` JSON file next to the OAuth state, holding each session's `initialize` parameters; on an unknown session ID rmcp replays `initialize` from it instead of answering `404`.
+
+- A JSON file instead of SQLite, for the same reason as the OAuth state.
+- Entries idle for 30 days (the access-token lifetime) are pruned, and the store keeps at most 256 sessions, dropping the least recently used, so a client that never sends `DELETE` cannot grow the file forever.
+- An unparseable file is discarded with a warning instead of stopping the server: the worst case is the old behavior (clients see `404`), while a crash loop would take the OAuth endpoints down too.
+- The `initialize` replay restores the handshake only; a tool call in flight during the restart is lost, and the client retries it.
+
 ## OAuth 2.1 (PKCE + DCR) and Persistence
 
 Web Gemini connects as a public OAuth 2.1 client using Dynamic Client Registration (`/oauth/register`) and PKCE (`S256`).
@@ -83,7 +94,7 @@ A token bound only to the OAuth parameters was rejected because an attacker can 
 ### Emergency revocation
 
 1. Stop the agent: `launchctl bootout gui/$(id -u)/org.nixos.herdr-gemini-mcp`.
-2. Delete `~/.local/state/herdr-gemini-mcp/oauth-state.json`, which drops every client, access token, and refresh token.
+2. Delete `~/.local/state/herdr-gemini-mcp/oauth-state.json` and `mcp-sessions.json`, which drops every client, access token, refresh token, and MCP session.
 3. To also invalidate owner cookies, rotate `herdr_gemini_mcp_admin_secret` and run `darwin-rebuild`; otherwise bootstrap the agent again with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.nixos.herdr-gemini-mcp.plist`.
 4. Remove and re-add the connector in Web Gemini.
 
