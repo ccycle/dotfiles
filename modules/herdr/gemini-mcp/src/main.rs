@@ -251,12 +251,13 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
 }
 
 const MAX_LOGGED_ACCEPT_CHARS: usize = 200;
+const LOGGED_SESSION_ID_PREFIX_CHARS: usize = 8;
 
 struct AccessLogEntry {
     method: String,
     path: String,
     has_authorization: bool,
-    has_session_id: bool,
+    session_id_prefix: Option<String>,
     accept: Option<String>,
 }
 
@@ -267,7 +268,7 @@ impl AccessLogEntry {
             method: req.method().to_string(),
             path: req.uri().path().to_string(),
             has_authorization: headers.contains_key(http::header::AUTHORIZATION),
-            has_session_id: headers.contains_key("mcp-session-id"),
+            session_id_prefix: session_id_prefix(headers),
             accept: headers.get(http::header::ACCEPT).map(|v| {
                 String::from_utf8_lossy(v.as_bytes())
                     .chars()
@@ -279,23 +280,35 @@ impl AccessLogEntry {
 }
 
 impl AccessLogEntry {
-    fn line(&self, status: StatusCode) -> String {
+    fn line(&self, res: &Response) -> String {
         format!(
-            "http access method={} path={:?} authorization_present={} session_id_present={} accept={:?} status={}",
+            "http access method={} path={:?} authorization_present={} session_id_present={} session_id_prefix={:?} accept={:?} status={}",
             self.method,
             self.path,
             self.has_authorization,
-            self.has_session_id,
+            self.session_id_prefix.is_some(),
+            self.session_id_prefix
+                .clone()
+                .or_else(|| session_id_prefix(res.headers())),
             self.accept,
-            status.as_u16()
+            res.status().as_u16()
         )
     }
+}
+
+fn session_id_prefix(headers: &HeaderMap) -> Option<String> {
+    headers.get("mcp-session-id").map(|v| {
+        String::from_utf8_lossy(v.as_bytes())
+            .chars()
+            .take(LOGGED_SESSION_ID_PREFIX_CHARS)
+            .collect()
+    })
 }
 
 async fn log_http_access(State(sink): State<AccessLogSink>, req: Request, next: Next) -> Response {
     let entry = AccessLogEntry::from_request(&req);
     let res = next.run(req).await;
-    sink(entry.line(res.status()));
+    sink(entry.line(&res));
     res
 }
 
@@ -798,6 +811,7 @@ mod tests {
                 && lines[0].contains("path=\"/mcp\"")
                 && lines[0].contains("authorization_present=false")
                 && lines[0].contains("session_id_present=false")
+                && lines[0].contains("session_id_prefix=None")
                 && lines[0].contains("accept=Some(\"application/json, text/event-stream\")")
                 && lines[0].contains("status=401"),
             "{}",
@@ -813,9 +827,44 @@ mod tests {
             lines[3].contains("method=DELETE")
                 && lines[3].contains("authorization_present=true")
                 && lines[3].contains("session_id_present=true")
+                && lines[3].contains("session_id_prefix=Some(\"LEAK-SES\")")
                 && lines[3].contains("status=401"),
             "{}",
             lines[3]
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn access_log_names_the_session_issued_by_initialize() {
+        let captured = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink_target = captured.clone();
+        let dir = std::env::temp_dir().join(format!("herdr-mcp-initlog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(&dir);
+        let access_token = "test-access-token";
+        state.oauth.write().await.insert_access_token(access_token);
+        let mut app = build_router_with_access_log(
+            state,
+            Arc::new(move |line| sink_target.lock().unwrap().push(line)),
+        );
+
+        let init = send(&mut app, mcp_post(access_token, None, initialize_body())).await;
+        assert_eq!(init.status(), StatusCode::OK);
+        let session = init.headers()["mcp-session-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        let lines = captured.lock().unwrap().clone();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].contains("session_id_present=false")
+                && lines[0].contains(&format!("session_id_prefix=Some(\"{}\")", &session[..8]))
+                && !lines[0].contains(&session),
+            "{}",
+            lines[0]
         );
 
         let _ = std::fs::remove_dir_all(dir);

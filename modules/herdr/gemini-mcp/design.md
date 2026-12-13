@@ -37,8 +37,10 @@ The rewrite panics on a recursive `$ref` instead of emitting a schema Gemini wou
 
 ## HTTP Access Log
 
-Every HTTP request logs method, path, the presence (never the value) of `Authorization` and `Mcp-Session-Id`, `Accept`, and the response status.
-The log has no query string, request header values, or body, because `/oauth/authorize` carries `code` and `state` in the query and `/oauth/token` carries secrets in a form body.
+Every HTTP request logs method, path, the presence (never the value) of `Authorization`, the first 8 characters of `Mcp-Session-Id` (from the request, or from the response for the `initialize` that issues it), `Accept`, and the response status.
+The prefix lets a `404` be matched to the `initialize` that issued its session, which shows whether the client replayed an ID from before a restart.
+rmcp session IDs are UUIDv4, so 8 hex characters leave 90 random bits unknown, and `/mcp` still requires the Bearer token.
+The log has no query string, other header values, or body, because `/oauth/authorize` carries `code` and `state` in the query and `/oauth/token` carries secrets in a form body.
 A test sends sentinel secrets through every credential-bearing channel and fails if any appears in the log.
 The log exists because a rejected `tools/list` or an `406` on a missing `Accept` media type otherwise leaves no trace in the rmcp session lines.
 
