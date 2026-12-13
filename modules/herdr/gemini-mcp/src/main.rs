@@ -162,6 +162,12 @@ fn extract_public_host(public_base_url: &str) -> Option<String> {
 }
 
 fn build_router(state: AppState) -> Router {
+    build_router_with_access_log(state, Arc::new(|line| tracing::info!("{line}")))
+}
+
+type AccessLogSink = Arc<dyn Fn(String) + Send + Sync>;
+
+fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> Router {
     let ct = CancellationToken::new();
     let workspaces_arc = Arc::new(state.config.workspaces.clone());
     let scripts_arc = Arc::new(state.config.scripts.clone());
@@ -216,6 +222,56 @@ fn build_router(state: AppState) -> Router {
         .route("/oauth/token", post(oauth::token_exchange))
         .merge(mcp_router)
         .with_state(state)
+        .layer(middleware::from_fn_with_state(access_log, log_http_access))
+}
+
+const MAX_LOGGED_ACCEPT_CHARS: usize = 200;
+
+struct AccessLogEntry {
+    method: String,
+    path: String,
+    has_authorization: bool,
+    has_session_id: bool,
+    accept: Option<String>,
+}
+
+impl AccessLogEntry {
+    fn from_request(req: &Request) -> Self {
+        let headers = req.headers();
+        Self {
+            method: req.method().to_string(),
+            path: req.uri().path().to_string(),
+            has_authorization: headers.contains_key(http::header::AUTHORIZATION),
+            has_session_id: headers.contains_key("mcp-session-id"),
+            accept: headers.get(http::header::ACCEPT).map(|v| {
+                String::from_utf8_lossy(v.as_bytes())
+                    .chars()
+                    .take(MAX_LOGGED_ACCEPT_CHARS)
+                    .collect()
+            }),
+        }
+    }
+}
+
+impl AccessLogEntry {
+    fn line(&self, status: StatusCode) -> String {
+        format!(
+            "http access method={} path={:?} authorization_present={} session_id_present={} accept={:?} status={}",
+            self.method,
+            self.path,
+            self.has_authorization,
+            self.has_session_id,
+            self.accept,
+            status.as_u16()
+        )
+    }
+}
+
+async fn log_http_access(State(sink): State<AccessLogSink>, req: Request, next: Next) -> Response {
+    let entry = AccessLogEntry::from_request(&req);
+    let res = next.run(req).await;
+    sink(entry.line(res.status()));
+    res
 }
 
 fn unauthorized_response(public_base_url: &str) -> Response {
@@ -631,6 +687,104 @@ mod tests {
         )
         .await;
         assert_eq!(bad_host_res.status(), StatusCode::FORBIDDEN);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn access_log_records_request_shape_without_secrets() {
+        let captured = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let sink_target = captured.clone();
+        let dir = std::env::temp_dir().join(format!("herdr-mcp-accesslog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = build_router_with_access_log(
+            test_state(&dir),
+            Arc::new(move |line| sink_target.lock().unwrap().push(line)),
+        );
+
+        let unauth = send(
+            &mut app,
+            Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("accept", "application/json, text/event-stream")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        send(
+            &mut app,
+            Request::builder()
+                .method("GET")
+                .uri("/oauth/authorize?client_id=c&code=LEAK-CODE&state=LEAK-STATE")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        send(
+            &mut app,
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "grant_type=refresh_token&refresh_token=LEAK-REFRESH&secret=LEAK-FORM-SECRET",
+                ))
+                .unwrap(),
+        )
+        .await;
+        send(
+            &mut app,
+            Request::builder()
+                .method("DELETE")
+                .uri("/mcp")
+                .header("authorization", "Bearer LEAK-BEARER")
+                .header("mcp-session-id", "LEAK-SESSION")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+
+        let lines = captured.lock().unwrap().clone();
+        let log = lines.join("\n");
+        for secret in [
+            "LEAK-CODE",
+            "LEAK-STATE",
+            "LEAK-REFRESH",
+            "LEAK-FORM-SECRET",
+            "LEAK-BEARER",
+            "LEAK-SESSION",
+            "client_id",
+        ] {
+            assert!(!log.contains(secret), "access log leaked {secret}: {log}");
+        }
+        assert_eq!(lines.len(), 4, "{log}");
+        assert!(
+            lines[0].contains("method=POST")
+                && lines[0].contains("path=\"/mcp\"")
+                && lines[0].contains("authorization_present=false")
+                && lines[0].contains("session_id_present=false")
+                && lines[0].contains("accept=Some(\"application/json, text/event-stream\")")
+                && lines[0].contains("status=401"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains("path=\"/oauth/authorize\"") && lines[1].contains("accept=None"),
+            "{}",
+            lines[1]
+        );
+        assert!(lines[2].contains("path=\"/oauth/token\""), "{}", lines[2]);
+        assert!(
+            lines[3].contains("method=DELETE")
+                && lines[3].contains("authorization_present=true")
+                && lines[3].contains("session_id_present=true")
+                && lines[3].contains("status=401"),
+            "{}",
+            lines[3]
+        );
 
         let _ = std::fs::remove_dir_all(dir);
     }

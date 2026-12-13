@@ -24,6 +24,13 @@ A packet capture of Web Gemini's connector on 2026-12-12 showed it completing OA
 Both `StreamableHttpServerConfig::sse_retry` and `LocalSessionManager`'s `session_config.sse_retry` are therefore `None`.
 The cost is that a client cannot resume a dropped stream with `Last-Event-ID`; every tool call here returns one response, so a dropped call is retried rather than resumed.
 
+## HTTP Access Log
+
+Every HTTP request logs method, path, the presence (never the value) of `Authorization` and `Mcp-Session-Id`, `Accept`, and the response status.
+The log has no query string, request header values, or body, because `/oauth/authorize` carries `code` and `state` in the query and `/oauth/token` carries secrets in a form body.
+A test sends sentinel secrets through every credential-bearing channel and fails if any appears in the log.
+The log exists because a rejected `tools/list` or an `406` on a missing `Accept` media type otherwise leaves no trace in the rmcp session lines.
+
 ## OAuth 2.1 (PKCE + DCR) and Persistence
 
 Web Gemini connects as a public OAuth 2.1 client using Dynamic Client Registration (`/oauth/register`) and PKCE (`S256`).
