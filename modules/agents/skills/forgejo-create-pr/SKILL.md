@@ -28,12 +28,12 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 4. **Rebase onto the Base Branch**
    - Run `git fetch origin <base>` to get the latest base branch.
-   - Run `git rebase origin/<base>` to rebase the current branch.
+   - Record `git rev-parse HEAD`, then run `git rebase origin/<base>` to rebase the current branch.
    - If conflicts occur, resolve them and continue the rebase (`git rebase --continue`).
    - This keeps the PR branch up to date and avoids merge conflicts in the PR.
 
 5. **Push the Branch**
-   - Before the first push, run the repository's local verification (for example the `verify-change` skill when the repo has one) and fix what it reports, so CI-only failures such as formatter diffs surface locally instead of costing a push and a CI wait.
+   - Before the first push, run the repository's local verification (for example the `verify-change` skill when the repo has one) on the current HEAD and fix what it reports. A run from before the step-4 rebase counts only when `git rev-parse HEAD` is unchanged by the rebase; when the rebase moved HEAD, run verification again, because commits from the base can break tests that passed before. Verifying locally surfaces CI-only failures such as formatter diffs instead of costing a push and a CI wait.
    - Run `git push -u origin HEAD` (or the remote pointing at Forgejo).
    - If the branch was pushed before, the rebase rewrote its history and a plain push is rejected. Push with `git push --force-with-lease origin HEAD` instead (see the `force-push` skill). If the remote branch is protected and rejects the force push, stop and hand over to the user.
 
