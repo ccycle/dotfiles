@@ -37,6 +37,12 @@ function check_untracked_files() {
   echo ""
 }
 
+function check_tracing_capture() {
+  echo "=== 🔇 Checking Rust tests for thread-local tracing capture ==="
+  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-tracing-capture.sh")
+  echo ""
+}
+
 function check_unreferenced_scripts() {
   echo "=== 🧹 Checking skill scripts for callers ==="
   (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh")
@@ -396,6 +402,8 @@ check_md_links
 
 # 2.52. Skill scripts nothing calls
 check_unreferenced_scripts
+
+check_tracing_capture
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
