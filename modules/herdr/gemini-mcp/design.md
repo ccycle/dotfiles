@@ -115,6 +115,12 @@ Commit signing ([git-ssh-sign-rbw](../../git/user/git-ssh-sign-rbw.sh)) and the 
 The PR tool checks `rbw unlocked` and runs [signing-ready.sh](../../agents/skills/forgejo-create-pr/scripts/signing-ready.sh) before touching the worktree, and returns an error telling the owner to run `rbw unlock` locally.
 Every external command also has a timeout, so a prompt that slips through ends the call instead of hanging it.
 
+## Local Tests
+
+Run the crate's tests with [cargo-test.sh](cargo-test.sh) instead of plain `cargo test`.
+Outside the Nix build, the linker has no `libiconv` on its search path, so the script resolves it from the flake's pinned nixpkgs at run time rather than a hard-coded store path.
+It also runs `git` without the user's global or system config, as the Nix check phase does, because an agent sandbox may deny reading the included gitconfig files and the tests then panic.
+
 ## Deployment Checklist
 
 1. Rotate `herdr_gemini_mcp_admin_secret` in [secrets-mac-mini-m4-pro.yaml](secrets-mac-mini-m4-pro.yaml) via `secret-rotate.sh --key herdr_gemini_mcp_admin_secret --from-prompt` so you have a memorable passphrase for the `/oauth/authorize` form.
