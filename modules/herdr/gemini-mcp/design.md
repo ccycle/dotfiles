@@ -129,7 +129,7 @@ Investigation, benchmarks, and verification scripts need arbitrary commands, whi
   The hint is only honest because the sandbox enforces it.
 - `run_readonly_shell` denies every file write except `/dev/null`, `/dev/tty`, and `/dev/dtracehelper`.
   `run_shell` allows writes except under `/Volumes`, so external and backup volumes stay out of reach.
-- Both deny reads and writes of credential stores: `~/.ssh`, `~/.config/sops`, both rbw data directories, `~/.gnupg`, `~/.aws`, this server's OAuth state directory, and `/run/secrets.d`, where sops-nix places the admin secret file readable by the owner.
+- Both deny reads and writes of credential stores: `~/.ssh`, `~/.config/sops`, both rbw data directories, `~/.gnupg`, `~/.aws`, this server's state directory (OAuth state and MCP sessions), and `/run/secrets.d`, where sops-nix places the admin secret file readable by the owner.
   Seatbelt matches real paths, so each path is listed both as configured and canonicalized.
 - The profile starts from `(allow default)` rather than deny-by-default: a deny-by-default profile has to enumerate every system path that zsh, git, cargo, and nix read, and breaks on each toolchain change.
   The consequence is that "read-only" means no file writes only. Network access, Unix-socket IPC (such as `herdr` or `launchctl` commands), and signals to the owner's processes stay allowed.
