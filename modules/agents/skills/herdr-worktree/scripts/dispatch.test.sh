@@ -21,6 +21,8 @@ case "$1 $2" in
 "worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"}]}}' ;;
 "agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"}]}}' ;;
 "agent prompt") echo "$4" >>"$HERDR_LOG" ;;
+"worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"}}}' ;;
+"agent start") ;;
 *) exit 1 ;;
 esac
 SH
@@ -40,5 +42,18 @@ check "sent prompt names the commit its evidence was read at" \
 mkdir -p "$tmp/not-a-repo"
 check "dispatch outside a git checkout is refused" \
   bash -c "cd $tmp/not-a-repo && ! GIT_CEILING_DIRECTORIES=$tmp $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt 2>/dev/null"
+
+repo="$tmp/repo"
+git init -q -b main "$repo"
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m old
+git -C "$repo" branch old
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m evidence
+check "--base missing the evidence commit is refused with the fix" \
+  bash -c "cd $repo && ! $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt 2>$tmp/err >/dev/null &&
+    grep -q 'does not contain evidence commit' $tmp/err"
+check "--base containing the evidence commit dispatches" \
+  bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt >/dev/null"
+check "sent prompt tells the agent to check HEAD contains the evidence" \
+  bash -c "grep -q \"is-ancestor \$(git -C $repo rev-parse --short HEAD) HEAD\" $tmp/log"
 
 exit "$failures"

@@ -12,7 +12,8 @@ prompt in <path>. Does not wait for the agent.
 
 The prompt ends with a note naming this checkout's HEAD, the commit the
 prompt's evidence was read at, and asks the agent to check the cited paths
-for later commits before implementing.
+for later commits before implementing. A --base that does not contain that
+commit is refused.
 
   --into <branch>  Send the prompt to the agent already running in the existing
                    worktree of <branch> instead of creating a worktree. Fails if
@@ -60,7 +61,7 @@ evidence_commit=$(git rev-parse --short HEAD) ||
 prompt=$(cat "$prompt_file")
 prompt+="
 
-Evidence in this prompt was read at commit $evidence_commit. Before implementing, run \`git log --oneline $evidence_commit..HEAD -- <paths this prompt cites>\`; if it lists commits, re-check the finding against HEAD first."
+Evidence in this prompt was read at commit $evidence_commit. Before implementing, run \`git merge-base --is-ancestor $evidence_commit HEAD\`; if it fails, HEAD lacks that evidence: rebase onto a ref that contains $evidence_commit first. Then run \`git log --oneline $evidence_commit..HEAD -- <paths this prompt cites>\`; if it lists commits, re-check the finding against HEAD first."
 
 if [ -n "$into" ]; then
   for v in name base kind model summary; do
@@ -87,6 +88,8 @@ done
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+git -C "$main_checkout" merge-base --is-ancestor "$evidence_commit" "$base" ||
+  die "--base $base does not contain evidence commit $evidence_commit; pass a --base that contains it (push or fetch it first), or dispatch from a checkout of $base"
 created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
   --branch "$name" --no-focus --json)
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
