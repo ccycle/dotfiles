@@ -1,4 +1,4 @@
-: "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}" "${LOCAL_HOST:?}"
+: "${DISABLED_FLAG:?}" "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}" "${LOCAL_HOST:?}"
 : "${PEER_HOSTS?}"
 : "${NTFY_TOPIC:?}" "${NTFY_MESSAGE:?}"
 
@@ -26,6 +26,12 @@ while IFS= read -r line; do
 done <<<"$NTFY_MESSAGE"
 emit
 [ "${#pairs[@]}" -gt 0 ] || exit 0
+
+if [ -e "$DISABLED_FLAG" ]; then
+  skipped=$(printf '%s, ' "${pairs[@]}")
+  echo "$(date -u +%FT%TZ) herdr-ntfy-trigger: paused ($DISABLED_FLAG exists); not starting an agent for: ${skipped%, }" >&2
+  exit 0
+fi
 
 new=()
 while read -r host alert; do

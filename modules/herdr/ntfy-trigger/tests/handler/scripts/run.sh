@@ -23,6 +23,7 @@ chmod +x "$scratch/dispatch"
 export EXPECTED_TOPIC=alerts DISPATCH="$scratch/dispatch" REPO_DIR="$scratch/repo"
 export LOCAL_HOST=mac-mini-m4-pro PEER_HOSTS=mac-mini-m4
 export STATE_DIR="$scratch/state" DEDUPE_SECONDS=3600 PROMPT_TEMPLATE="$TRIGGER_DIR/prompt.md"
+export DISABLED_FLAG="$scratch/herdr-ntfy-trigger.disabled"
 export DISPATCH_LOG="$scratch/log" DISPATCH_PROMPT="$scratch/prompt" DISPATCH_FAIL="$scratch/fail"
 : >"$DISPATCH_LOG"
 
@@ -132,3 +133,15 @@ fi
 rm "$scratch/fail"
 fire alerts $'Status: Firing\nAlert: Flaky'
 expect_dispatches "failed dispatch does not suppress the retry" 5
+
+touch "$DISABLED_FLAG"
+fire alerts $'Status: Firing\nAlert: DuringLiveTest' 2>"$scratch/stderr"
+expect_dispatches "paused trigger starts no agent" 5
+grep -q 'paused .*not starting an agent for: unknown DuringLiveTest' "$scratch/stderr" || {
+  echo "FAIL paused trigger did not log the skip: $(cat "$scratch/stderr")" >&2
+  exit 1
+}
+echo "ok paused trigger logs the skipped alert"
+rm "$DISABLED_FLAG"
+fire alerts $'Status: Firing\nAlert: DuringLiveTest'
+expect_dispatches "resumed trigger starts an agent for an alert skipped while paused" 6

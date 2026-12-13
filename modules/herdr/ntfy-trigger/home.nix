@@ -2,6 +2,7 @@
   config,
   herdrPackage,
   lib,
+  osConfig,
   pkgs,
   ...
 }:
@@ -43,6 +44,7 @@ in
         ];
         EnvironmentVariables = {
           HERDR_ENV = "1";
+          DISABLED_FLAG = osConfig.services.scheduledJobs.jobs.herdr-ntfy-trigger.disabledFlag;
           EXPECTED_TOPIC = cfg.topic;
           DISPATCH = "${config.home.homeDirectory}/.claude/skills/herdr-worktree/scripts/dispatch.sh";
           REPO_DIR = config.custom.dotfiles.dir;

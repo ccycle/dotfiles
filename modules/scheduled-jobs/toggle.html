@@ -111,7 +111,10 @@
   <body>
     <main>
       <h1>定期実行ジョブ</h1>
-      <p class="lead">無効にしたジョブは、次の実行時刻になっても何もせずに終了します。</p>
+      <p class="lead">
+        無効にしたジョブは、次に起動されても何もせずに終了します。アラート対応エージェントを止めても、ntfy
+        の通知は届きます。
+      </p>
       <ul id="jobs"></ul>
       <div id="error" role="alert"></div>
     </main>
@@ -125,6 +128,7 @@
       }
 
       function schedule(job) {
+        if (job.trigger) return job.trigger;
         if (job.calendar) {
           return job.calendar
             .map((c) => {

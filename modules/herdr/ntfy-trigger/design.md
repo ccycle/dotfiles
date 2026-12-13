@@ -31,6 +31,8 @@ The subscriber connects through the tailnet URL of the ntfy server, not its loop
   The host is part of the key because the same rule (`ScrapeTargetDown`) fires independently on each host.
   Each host and name that starts an agent leaves a stamp file in the state directory; one with a stamp younger than `dedupeSeconds` is skipped.
   A failed dispatch removes its stamps, so the next repeat retries.
+- **Pausing from the jobs page** ([scheduled-jobs](../../scheduled-jobs/design.md)) skips only the agent launch: the subscriber keeps running and the phone notification comes from ntfy itself, not from this handler.
+  The check runs after parsing, so the log line names the skipped alerts, and before the dedupe stamps, so a repeat after resuming still starts an agent.
 - The number of agents is bounded by the number of alert rules per `dedupeSeconds`. There is no global cap.
 
 ## Which Prometheus the Agent Queries

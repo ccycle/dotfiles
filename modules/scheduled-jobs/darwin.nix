@@ -39,7 +39,7 @@ let
         in
         {
           inherit name;
-          inherit (job) description;
+          inherit (job) description trigger;
           calendar = sc.StartCalendarInterval or null;
           interval = sc.StartInterval or null;
         }
@@ -66,6 +66,11 @@ in
               description = mkOption {
                 type = types.str;
                 description = "One line shown next to the toggle.";
+              };
+              trigger = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                description = "What starts a job that has no launchd schedule, shown in place of the schedule. Null for a scheduled job.";
               };
               disabledFlag = mkOption {
                 type = types.str;
@@ -95,9 +100,9 @@ in
 
   config = mkMerge [
     {
-      assertions = mapAttrsToList (name: _: {
-        assertion = isScheduled (launchdScheduleOf name);
-        message = "services.scheduledJobs.jobs.${name}: no launchd.daemons, launchd.user.agents, or home-manager launchd.agents entry named ${name} with StartCalendarInterval or StartInterval.";
+      assertions = mapAttrsToList (name: job: {
+        assertion = (job.trigger != null) != isScheduled (launchdScheduleOf name);
+        message = "services.scheduledJobs.jobs.${name}: set trigger only when no launchd.daemons, launchd.user.agents, or home-manager launchd.agents entry named ${name} has StartCalendarInterval or StartInterval, and set it when none does.";
       }) cfg.jobs;
     }
 
