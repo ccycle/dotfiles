@@ -8,12 +8,19 @@ use std::{
 
 use anyhow::Context;
 use rmcp::{
-    ErrorData as McpError, ServerHandler,
+    ErrorData as McpError, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
-    schemars, tool, tool_handler, tool_router,
+    model::{
+        CacheScope, CallToolResult, ContentBlock, JsonObject, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ResultType, ServerCapabilities, ServerConfig,
+        Tool,
+    },
+    schemars,
+    service::RequestContext,
+    tool, tool_handler, tool_router,
 };
 use serde::Deserialize;
+use serde_json::Value;
 use tokio::{io::AsyncWriteExt, process::Command};
 
 const MAX_READ_FILES: usize = 10;
@@ -693,6 +700,171 @@ impl ServerHandler for HerdrTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
     }
+
+    async fn list_tools(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        rmcp::handler::server::common::reject_cursor(request.as_ref())?;
+        let supports_cache_hints = context
+            .protocol_version()
+            .is_some_and(|version| version >= ProtocolVersion::V_2026_07_28);
+        Ok(ListToolsResult {
+            result_type: Some(ResultType::COMPLETE),
+            tools: self.gemini_compatible_tools(),
+            meta: None,
+            next_cursor: None,
+            ttl_ms: supports_cache_hints.then_some(0),
+            cache_scope: supports_cache_hints.then_some(CacheScope::Public),
+        })
+    }
+
+    fn get_tool(&self, name: &str) -> Option<Tool> {
+        self.tool_router
+            .get(name)
+            .cloned()
+            .map(gemini_compatible_tool)
+    }
+}
+
+impl HerdrTools {
+    fn gemini_compatible_tools(&self) -> Vec<Tool> {
+        self.tool_router
+            .list_all()
+            .into_iter()
+            .map(gemini_compatible_tool)
+            .collect()
+    }
+}
+
+const MAX_SCHEMA_REF_DEPTH: usize = 8;
+const GEMINI_SUPPORTED_FORMATS: [&str; 6] =
+    ["int32", "int64", "float", "double", "enum", "date-time"];
+
+fn gemini_compatible_tool(mut tool: Tool) -> Tool {
+    tool.input_schema = Arc::new(gemini_compatible_schema(&tool.input_schema));
+    tool.output_schema = tool
+        .output_schema
+        .map(|schema| Arc::new(gemini_compatible_schema(&schema)));
+    tool
+}
+
+fn gemini_compatible_schema(schema: &JsonObject) -> JsonObject {
+    let defs = ["$defs", "definitions"]
+        .iter()
+        .filter_map(|key| schema.get(*key).and_then(Value::as_object))
+        .flatten()
+        .map(|(name, def)| (name.clone(), def.clone()))
+        .collect::<JsonObject>();
+    let mut out = normalize_schema_node(schema.clone(), &defs, 0);
+    out.entry("type")
+        .or_insert_with(|| Value::String("object".into()));
+    out.entry("properties")
+        .or_insert_with(|| Value::Object(JsonObject::new()));
+    out
+}
+
+fn normalize_schema_node(mut node: JsonObject, defs: &JsonObject, depth: usize) -> JsonObject {
+    assert!(
+        depth <= MAX_SCHEMA_REF_DEPTH,
+        "schema $ref nesting exceeds {MAX_SCHEMA_REF_DEPTH}; recursive types cannot be inlined for Gemini"
+    );
+
+    if let Some(Value::String(reference)) = node.remove("$ref") {
+        let name = reference
+            .strip_prefix("#/$defs/")
+            .or_else(|| reference.strip_prefix("#/definitions/"))
+            .unwrap_or_else(|| panic!("unsupported schema $ref target: {reference}"));
+        let target = defs
+            .get(name)
+            .and_then(Value::as_object)
+            .unwrap_or_else(|| panic!("schema $ref to unknown definition: {reference}"))
+            .clone();
+        let mut inlined = normalize_schema_node(target, defs, depth + 1);
+        inlined.extend(node);
+        node = inlined;
+    }
+
+    for key in ["$schema", "$defs", "definitions"] {
+        node.remove(key);
+    }
+    if node
+        .get("additionalProperties")
+        .is_some_and(Value::is_boolean)
+    {
+        node.remove("additionalProperties");
+    }
+
+    if let Some(Value::String(format)) = node.get("format")
+        && !GEMINI_SUPPORTED_FORMATS.contains(&format.as_str())
+    {
+        node.remove("format");
+    }
+
+    match node.remove("type") {
+        Some(Value::Array(types)) => {
+            let mut non_null = types.into_iter().filter(|t| t.as_str() != Some("null"));
+            if let (Some(only), None) = (non_null.next(), non_null.next()) {
+                node.insert("type".into(), only);
+            }
+        }
+        Some(Value::String(t)) => {
+            node.insert("type".into(), Value::String(t));
+        }
+        _ => {}
+    }
+
+    if let Some(Value::Array(values)) = node.get_mut("enum") {
+        values.retain(|v| !v.is_null());
+    }
+
+    for key in ["properties", "patternProperties"] {
+        if let Some(Value::Object(props)) = node.remove(key) {
+            let normalized = props
+                .into_iter()
+                .map(|(name, prop)| (name, normalize_schema_value(prop, defs, depth)))
+                .collect();
+            node.insert(key.into(), Value::Object(normalized));
+        }
+    }
+    for key in ["items", "additionalProperties", "not"] {
+        if let Some(child) = node.remove(key) {
+            node.insert(key.into(), normalize_schema_value(child, defs, depth));
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf", "prefixItems"] {
+        if let Some(Value::Array(variants)) = node.remove(key) {
+            let mut variants: Vec<Value> = variants
+                .into_iter()
+                .map(|variant| normalize_schema_value(variant, defs, depth))
+                .filter(|variant| !is_null_schema(variant))
+                .collect();
+            if variants.len() == 1 && key != "prefixItems" {
+                if let Value::Object(only) = variants.remove(0) {
+                    for (k, v) in only {
+                        node.entry(k).or_insert(v);
+                    }
+                }
+            } else {
+                node.insert(key.into(), Value::Array(variants));
+            }
+        }
+    }
+    node
+}
+
+fn normalize_schema_value(value: Value, defs: &JsonObject, depth: usize) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(normalize_schema_node(map, defs, depth)),
+        other => other,
+    }
+}
+
+fn is_null_schema(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|o| o.get("type").and_then(Value::as_str) == Some("null"))
 }
 
 fn validate_branch_name(field: &str, name: &str) -> Result<(), McpError> {

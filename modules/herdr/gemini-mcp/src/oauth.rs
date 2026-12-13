@@ -93,6 +93,16 @@ impl OAuthStore {
         }
     }
 
+    #[cfg(test)]
+    pub fn insert_access_token(&mut self, token: &str) {
+        self.persisted.access_tokens.insert(
+            token.to_string(),
+            TokenMeta {
+                expires_at: now_unix() + ACCESS_TOKEN_TTL_SECS,
+            },
+        );
+    }
+
     pub fn is_valid_access_token(&self, token: &str) -> bool {
         let now = now_unix();
         self.persisted

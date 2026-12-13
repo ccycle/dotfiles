@@ -788,4 +788,141 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    fn sse_json_messages(body: &str) -> Vec<serde_json::Value> {
+        body.lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(str::trim)
+            .filter(|data| !data.is_empty())
+            .map(|data| serde_json::from_str(data).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tools_list_over_http_is_gemini_compatible() {
+        let dir = std::env::temp_dir().join(format!("herdr-mcp-toolslist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = test_state(&dir);
+        let access_token = "test-access-token";
+        state.oauth.write().await.insert_access_token(access_token);
+        let mut app = build_router(state);
+
+        let mcp_post = |session: Option<&str>, body: serde_json::Value| {
+            let mut req = Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("host", "host.tailnet.ts.net")
+                .header("authorization", format!("Bearer {access_token}"))
+                .header("content-type", "application/json")
+                .header("accept", "application/json, text/event-stream")
+                .header("mcp-protocol-version", "2025-11-25");
+            if let Some(session) = session {
+                req = req.header("mcp-session-id", session);
+            }
+            req.body(Body::from(body.to_string())).unwrap()
+        };
+
+        let init = send(
+            &mut app,
+            mcp_post(
+                None,
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": { "name": "mcp", "version": "0.1" }
+                    }
+                }),
+            ),
+        )
+        .await;
+        assert_eq!(init.status(), StatusCode::OK);
+        let session = init
+            .headers()
+            .get("mcp-session-id")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        let init_body = axum::body::to_bytes(init.into_body(), 65_536)
+            .await
+            .unwrap();
+        let init_msgs = sse_json_messages(std::str::from_utf8(&init_body).unwrap());
+        assert_eq!(init_msgs.len(), 1, "{init_msgs:?}");
+        assert!(init_msgs[0]["result"]["capabilities"]["tools"].is_object());
+
+        let initialized = send(
+            &mut app,
+            mcp_post(
+                Some(&session),
+                serde_json::json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            ),
+        )
+        .await;
+        assert_eq!(initialized.status(), StatusCode::ACCEPTED);
+
+        let list = send(
+            &mut app,
+            mcp_post(
+                Some(&session),
+                serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+            ),
+        )
+        .await;
+        assert_eq!(list.status(), StatusCode::OK);
+        let list_body = axum::body::to_bytes(list.into_body(), 262_144)
+            .await
+            .unwrap();
+        let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
+        assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
+        let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 9);
+
+        let schemas = serde_json::Value::Array(tools.clone()).to_string();
+        for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
+            assert!(
+                !schemas.contains(banned),
+                "tools/list contains {banned}: {schemas}"
+            );
+        }
+        for tool in tools {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["type"], "object", "{tool}");
+            assert!(schema["properties"].is_object(), "{tool}");
+            assert_no_array_types(schema);
+        }
+        let by_name = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap();
+        let apply = &by_name("apply_patch_and_verify")["inputSchema"];
+        assert_eq!(
+            apply["properties"]["verify"]["enum"],
+            serde_json::json!(["none", "check", "test"])
+        );
+        assert_eq!(apply["properties"]["verify"]["type"], "string");
+        assert_eq!(
+            apply["required"],
+            serde_json::json!(["workspace", "unified_diff", "verify"])
+        );
+        let handoff = &by_name("get_workspace_handoff")["inputSchema"];
+        assert_eq!(handoff["properties"]["lines"]["type"], "integer");
+        assert_eq!(handoff["properties"]["worktree"]["type"], "string");
+        assert_eq!(handoff["required"], serde_json::json!(["workspace"]));
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn assert_no_array_types(value: &serde_json::Value) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(t) = map.get("type") {
+                    assert!(t.is_string(), "non-string type {t} in {value}");
+                }
+                map.values().for_each(assert_no_array_types);
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(assert_no_array_types),
+            _ => {}
+        }
+    }
 }

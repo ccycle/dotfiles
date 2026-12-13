@@ -24,12 +24,34 @@ A packet capture of Web Gemini's connector on 2026-12-12 showed it completing OA
 Both `StreamableHttpServerConfig::sse_retry` and `LocalSessionManager`'s `session_config.sse_retry` are therefore `None`.
 The cost is that a client cannot resume a dropped stream with `Last-Event-ID`; every tool call here returns one response, so a dropped call is retried rather than resumed.
 
+## Gemini-Compatible Tool Schemas
+
+Web Gemini converts each MCP `inputSchema` into a Gemini function declaration, which accepts only an OpenAPI-style subset of JSON Schema.
+`schemars` emits constructs outside that subset: `"type": ["string", "null"]` for `Option<T>`, `$defs` / `$ref` for enums such as `VerifyCmd`, `anyOf` with a null branch for optional enums, `format: "uint32"` for `u32`, and `additionalProperties: false` for `deny_unknown_fields`.
+Gemini's connector reports any rejected declaration as the generic "We had trouble connecting to this server" after `initialize` succeeded, so the failure is invisible on the server.
+
+`HerdrTools` therefore overrides `list_tools` and `get_tool` and rewrites every schema before it leaves the server: refs are inlined, null branches and `$schema` / `$defs` are dropped, and unsupported `format` values and boolean `additionalProperties` are removed.
+Optional fields stay out of `required`, so they remain optional.
+Request deserialization is unchanged and still rejects unknown fields; only the advertised schema loses that hint.
+The rewrite panics on a recursive `$ref` instead of emitting a schema Gemini would reject, and a test fails on any `$ref`, `anyOf`, or non-string `type` in the `tools/list` HTTP response.
+
 ## HTTP Access Log
 
 Every HTTP request logs method, path, the presence (never the value) of `Authorization` and `Mcp-Session-Id`, `Accept`, and the response status.
 The log has no query string, request header values, or body, because `/oauth/authorize` carries `code` and `state` in the query and `/oauth/token` carries secrets in a form body.
 A test sends sentinel secrets through every credential-bearing channel and fails if any appears in the log.
 The log exists because a rejected `tools/list` or an `406` on a missing `Accept` media type otherwise leaves no trace in the rmcp session lines.
+
+## Streamable HTTP Settings
+
+`StreamableHttpServerConfig` keeps `legacy_session_mode: true` and `json_response: false`.
+
+- `json_response` takes effect only when `legacy_session_mode` is `false` (documented on `StreamableHttpServerConfig::json_response` in rmcp 3.13), so setting it alone would change nothing.
+- `legacy_session_mode: false` serves every request statelessly: no `Mcp-Session-Id`, and `GET /mcp` and `DELETE /mcp` answer `405`.
+  A `2025-11-25` client that opens a standalone SSE stream or deletes its session on close would see errors, and no Web Gemini behavior shows that stateless mode is needed.
+  It is the fallback to try if the access log shows Gemini failing on the session or on SSE responses after the schema fix.
+- POST requests answer `406` unless `Accept` lists both `application/json` and `text/event-stream`, as the MCP transport spec requires of clients.
+  The access log records `Accept` so a client that omits one shows up as a `406` line.
 
 ## OAuth 2.1 (PKCE + DCR) and Persistence
 
