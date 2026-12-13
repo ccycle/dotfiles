@@ -162,7 +162,7 @@ for agent-driven investigation.
 - **Every `services.caddy.portalEntries` URL is probed, and that list is the only probe configuration.**
   Smoke-test skills only run when someone runs them, and scrape jobs only see services that export metrics: on 2026-11-29 immich, opencloud, and pocket-id on `mac-mini-m4` had answered 502 or nothing for about a week, and navidrome, pocket-id, dnsmasq, static-reports, and llm-server were not scraped at all.
   Portal entries already exist per enabled service per host, so a service gets a health check by being on the portal, with no per-service probe code; this is the shared health-check design that one-off per-service probes were deferred for.
-  `alwaysOn` has no default so that every service states whether it may legitimately be down; mtplx is started on demand and would otherwise alert whenever it is dormant.
+  `alwaysOn` has no default so that every service states whether it may legitimately be down; a service started on demand would otherwise alert whenever it is dormant.
   The blackbox exporter runs natively on the host, like node_exporter.
   Redirects are not followed, so a down Pocket ID raises one alert for `auth.*` instead of one for every service behind it.
   Any status below 500 that proves the backend answered counts as reachable: on 2026-11-29 every healthy `mac-mini-m4-pro` endpoint answered an anonymous probe with 200 or, behind oauth2-proxy, 302.

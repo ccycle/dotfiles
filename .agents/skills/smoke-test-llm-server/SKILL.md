@@ -24,9 +24,12 @@ Run from the repository root:
 
 ## Throughput Benchmark (optional)
 
-[mtplx-bench.py](scripts/mtplx-bench.py) measures
-tokens/sec against a fixed prompt (`--base`, `--n`, `--max-tokens`). Use it to
-compare model or server-config changes; it is not a pass/fail smoke test.
+[agent-bench.py](scripts/agent-bench.py) replays a coding-agent turn pair
+(`--model`, `--base`, `--runs`): a ~9k-token first turn with tool definitions,
+then a short follow-up on the same prefix, reporting TTFT, prefill and decode
+tok/s for each. A follow-up TTFT under a second means the prompt cache was
+reused. Use it to compare model or server-config changes; it is not a
+pass/fail smoke test.
 
 ## When to Use
 

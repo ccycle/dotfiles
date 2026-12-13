@@ -27,7 +27,6 @@
     ./pi-web/darwin.nix
     ./lm-studio/darwin.nix
     ./monitoring/darwin.nix
-    ./mtplx/darwin.nix
     ./navidrome/darwin.nix
     ./navidrome/darwin.nix
     ./nh/darwin.nix

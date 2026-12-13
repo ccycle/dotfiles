@@ -10,6 +10,11 @@
       "contextLength": 131072,
       "thinking": true
     },
+    "qwen4:35b-a3b-nvfp4": {
+      "name": "Qwen 4 35B A3B (MLX)",
+      "contextLength": 262144,
+      "thinking": true
+    },
     "gemma4:26b-mlx": {
       "name": "Gemma 4 26B A4B (MLX)",
       "contextLength": 131072

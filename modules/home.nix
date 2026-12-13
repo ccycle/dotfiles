@@ -38,7 +38,6 @@ let
     ./lazygit/home.nix
     ./opencode-web/home.nix
     ./mosh/home.nix
-    ./mtplx/home.nix
     ./nh/home.nix
     ./nix/home.nix
     ./nodejs/home.nix

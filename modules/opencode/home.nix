@@ -3,7 +3,6 @@
 let
   catalogs = [
     (builtins.fromJSON (builtins.readFile ../llm-server/catalog.json))
-    (builtins.fromJSON (builtins.readFile ../mtplx/catalog.json))
   ];
 
   providerFromCatalog = catalog: {

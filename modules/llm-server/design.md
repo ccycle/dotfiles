@@ -22,6 +22,28 @@ engine and format, but it is the engine/format pair actually available
 on each side. A 1.6–2.1× decode speedup outweighs everything llama-swap
 offered on top.
 
+## Model Choice for Coding Agents
+
+Measured on 2026-12-14 with a two-turn agent workload (~9k-token system
+prompt with code context and tool definitions, then a short follow-up on
+the same prefix; thinking off; medians of the warm runs):
+
+| Runtime / model                              | Prefill tok/s | Decode tok/s | Second client interleaved |
+| -------------------------------------------- | ------------- | ------------ | ------------------------- |
+| Ollama 0.40.16 `qwen3.6:35b-mlx`             | 905           | 85.8         | prefix still cached       |
+| Ollama 0.40.22 `qwen4:35b-a3b-nvfp4`         | 770           | 62.6         | prefix still cached       |
+| Ollama 0.40.22 `qwen4:35b-a3b-dflash2-nvfp4` | 805           | 54.8         | prefix still cached       |
+| MTPLX 3.0.1 Qwen4-35B-A3B Optimized-Speed    | 746           | 74.5         | full re-prefill each turn |
+| Strata 0.2.29 Qwen4-35B-A3B Balanced         | 146           | 57.6         | prefix still cached       |
+
+`qwen3.6:35b-mlx` stays the default because it is the fastest.
+`qwen4:35b-a3b-nvfp4` is the catalog's Qwen4 because it is the only
+Qwen4 build that both fits beside this host's other services (about
+47 GB used with it loaded) and keeps every client's prefix cached.
+Its manifest requires Ollama 0.40.21 or later.
+The DFlash2 variant is left out: its draft is accepted 60–100% of the
+time, yet decode is slower than without it.
+
 The earlier objection to Ollama — that its model registry is an
 imperative store — is handled by treating the registry as a cache that
 `catalog.json` fills: the `llm-server-models` agent pulls (or imports)
@@ -127,3 +149,11 @@ WireGuard encryption makes HTTP safe on the tailnet.
   length. See [modules/lm-studio/design.md](../lm-studio/design.md).
 - **Ollama.app** — same engine, but installed and updated outside Nix.
 - **vLLM** — overkill for single-user serving; no macOS Metal support.
+- **MTPLX** (formerly a sibling module) — its fastest Qwen4 decode does
+  not pay for the rest: it keeps one session's KV cache, so two agent
+  sessions taking turns re-prefill their whole context every turn, and
+  the model stays resident with no idle unload. It also needed an
+  imperative DMG install outside Nix.
+- **Strata** — on the M4 Pro most expert matmuls run on the CPU, so
+  prefill is about 6× slower than Ollama's (a 9k-token first turn waits
+  about 60 s).

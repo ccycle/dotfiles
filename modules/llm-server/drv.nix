@@ -7,10 +7,10 @@
 # back to the llama.cpp engine on Apple Silicon.
 pkgs.stdenvNoCC.mkDerivation rec {
   pname = "ollama";
-  version = "0.40.16";
+  version = "0.40.22";
   src = pkgs.fetchurl {
     url = "https://github.com/ollama/ollama/releases/download/v${version}/ollama-darwin.tgz";
-    sha256 = "a743717494315da7cd352982b805f6b992d4b4452ca117fd5fbf86c4ee46fca0";
+    sha256 = "52d17a0e4611b998c30aab437361a93503e0a9d0c9dc89e8f7eec21794aaa042";
   };
   # The tarball has no top-level directory, so it is extracted straight into
   # place. The binary locates its runners (llama-server, mlx_metal_v*/) next

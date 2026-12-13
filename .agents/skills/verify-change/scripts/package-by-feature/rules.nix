@@ -54,7 +54,6 @@
     "modules/git/user/id_ed25519_signing.pub" # SSH signing key read by comin for commit verification
     "modules/monitoring/ca" # peers' public Caddy root certificates, trusted by the restic-backup sender
     "modules/llm-server/catalog.json" # model catalog read by opencode and pi
-    "modules/mtplx/catalog.json" # model catalog read by opencode
     "modules/nodejs/node-tools" # npm lockfile reused by opencode-web and pi-web
     "modules/pocket-id/tests/lib" # passkey login helper imported by every pocket-id-fronted e2e suite
     "modules/static-reports/tests/lib" # e2e report publish and prune helper sourced by every e2e suite
