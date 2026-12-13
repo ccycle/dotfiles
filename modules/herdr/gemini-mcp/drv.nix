@@ -23,4 +23,8 @@ rustPlatform.buildRustPackage {
 
   buildInputs = lib.optionals stdenv.isDarwin [ libiconv ];
   nativeCheckInputs = [ git ];
+  checkFlags = [
+    "--skip"
+    "sandbox_"
+  ];
 }

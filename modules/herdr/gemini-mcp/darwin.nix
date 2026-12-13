@@ -58,6 +58,8 @@ in
         export PUBLIC_BASE_URL=${escapeShellArg cfg.publicBaseUrl}
         export MCP_BIND_ADDR="127.0.0.1:${toString cfg.port}"
         export MCP_ADMIN_SECRET_FILE=${escapeShellArg config.sops.secrets.herdr_gemini_mcp_admin_secret.path}
+        export HOME=${escapeShellArg home}
+        export MCP_ENABLE_SHELL_TOOL=${if cfg.enableShellTool then "1" else "0"}
         export MCP_STATE_PATH="${home}/.local/state/herdr-gemini-mcp/oauth-state.json"
         export HERDR_ALLOWED_WORKSPACES=${escapeShellArg allowedWorkspacesEnv}
         export HERDR_VERIFY_PROFILES=${escapeShellArg verifyProfilesEnv}

@@ -100,7 +100,7 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 
 ### Input boundaries
 
-Every tool takes typed fields and runs fixed argument vectors without a shell, so no input becomes a flag or a command string.
+Every tool except the two shell tools takes typed fields and runs fixed argument vectors without a shell, so no input becomes a flag or a command string.
 
 - Branch names (`name`, `into`, `branch`, `worktree`) must match `dispatch.sh`'s own rule, which also excludes a leading `-`, `/`, and `..`.
 - `base` is limited to characters and shapes that `git check-ref-format` accepts and that cannot read as an option.
@@ -108,6 +108,29 @@ Every tool takes typed fields and runs fixed argument vectors without a shell, s
 - A `worktree` argument resolves only to a linked worktree listed by `git worktree list` for the registered workspace, never to the main checkout. The resolved path becomes the boundary for path checks, and `verify_profile` comes from the parent workspace.
 - The PR tool reads host and repository from the `origin` URL, as [api-url.sh](../../agents/skills/forgejo-create-pr/scripts/api-url.sh) does, and accepts no host or URL from the caller.
 - The prompt for `dispatch_worktree` goes through a `0600` temporary file that is deleted after `dispatch.sh` returns.
+
+### Shell tools behind Seatbelt
+
+Investigation, benchmarks, and verification scripts need arbitrary commands, which the typed tools above cannot cover without one tool per command.
+`run_readonly_shell` and `run_shell` accept a zsh script and run it as `sandbox-exec -p <profile> /bin/zsh -lc <script>` in the resolved workspace or worktree.
+
+- Two tools instead of one with a mode flag, so the MCP annotations differ: `run_readonly_shell` is `readOnlyHint: true`, so a client that confirms write-capable calls can treat it differently from `run_shell` (`destructiveHint: true`).
+  The hint is only honest because the sandbox enforces it.
+- `run_readonly_shell` denies every file write except `/dev/null`, `/dev/tty`, and `/dev/dtracehelper`.
+  `run_shell` allows writes except under `/Volumes`, so external and backup volumes stay out of reach.
+- Both deny reads and writes of credential stores: `~/.ssh`, `~/.config/sops`, both rbw data directories, `~/.gnupg`, `~/.aws`, this server's OAuth state directory, and `/run/secrets.d`, where sops-nix places the admin secret file readable by the owner.
+  Seatbelt matches real paths, so each path is listed both as configured and canonicalized.
+- The profile starts from `(allow default)` rather than deny-by-default: a deny-by-default profile has to enumerate every system path that zsh, git, cargo, and nix read, and breaks on each toolchain change.
+  The consequence is that "read-only" means no file writes only. Network access, Unix-socket IPC (such as `herdr` or `launchctl` commands), and signals to the owner's processes stay allowed.
+- Variables whose names start with `MCP_` are removed from the child environment, so the script cannot learn the admin secret's location or the state path from it.
+- The child runs in its own process group, which is killed when the call ends or times out (default 60 s, max 300 s), so a benchmark's helper processes do not outlive the call. A process that calls `setsid` escapes this.
+  stdout and stderr share one pipe so their order is kept, and only the first 128 KiB is returned while the rest is drained and counted.
+- Every call logs tool, workspace, worktree, exit status, elapsed time, and the script's first line, so the owner can audit what Gemini ran.
+
+Tests that run `sandbox-exec` are named `sandbox_*` and skipped by the Nix build's `checkPhase` ([drv.nix](drv.nix)): the darwin builder already runs inside a Seatbelt sandbox, and macOS refuses a nested `sandbox_apply` with `EPERM` (observed as exit 71 on 2026-12-14).
+They run with a plain `cargo test` in this directory, and their assertions match the denied command's own error so that a refused `sandbox_apply` fails them instead of passing as a denial.
+
+`services.herdrGeminiMcp.enableShellTool` defaults to `false`; when false, both tools stay advertised but refuse every call with an error naming the option, so a host without it fails loudly instead of the tools silently vanishing.
 
 ### rbw must already be unlocked
 

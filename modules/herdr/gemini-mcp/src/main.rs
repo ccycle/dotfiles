@@ -24,6 +24,7 @@ pub struct AppConfig {
     pub admin_secret: String,
     pub workspaces: HashMap<String, tools::WorkspaceConfig>,
     pub scripts: tools::ScriptPaths,
+    pub shell: tools::ShellConfig,
 }
 
 #[derive(Clone)]
@@ -47,6 +48,14 @@ fn read_required_abs_path(name: &str) -> anyhow::Result<PathBuf> {
         path.display()
     );
     Ok(path)
+}
+
+fn read_required_bool(name: &str) -> anyhow::Result<bool> {
+    match read_required_env(name)?.as_str() {
+        "1" => Ok(true),
+        "0" => Ok(false),
+        other => anyhow::bail!("env var {name} must be 0 or 1: {other}"),
+    }
 }
 
 fn read_admin_secret() -> anyhow::Result<String> {
@@ -136,6 +145,10 @@ async fn main() -> anyhow::Result<()> {
         dispatch: read_required_abs_path("HERDR_DISPATCH_SCRIPT")?,
         signing_ready: read_required_abs_path("FORGEJO_SIGNING_READY_SCRIPT")?,
     };
+    let shell = tools::ShellConfig::new(
+        read_required_bool("MCP_ENABLE_SHELL_TOOL")?,
+        &read_required_abs_path("HOME")?,
+    );
 
     let oauth_store = oauth::OAuthStore::load_or_init(state_path)?;
     let state = AppState {
@@ -144,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
             admin_secret,
             workspaces,
             scripts,
+            shell,
         }),
         oauth: Arc::new(RwLock::new(oauth_store)),
     };
@@ -171,6 +185,7 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
     let ct = CancellationToken::new();
     let workspaces_arc = Arc::new(state.config.workspaces.clone());
     let scripts_arc = Arc::new(state.config.scripts.clone());
+    let shell_arc = Arc::new(state.config.shell.clone());
     let mut allowed_hosts = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
@@ -187,6 +202,7 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
             Ok(tools::HerdrTools::new(
                 workspaces_arc.clone(),
                 scripts_arc.clone(),
+                shell_arc.clone(),
             ))
         },
         session_manager.into(),
@@ -343,6 +359,10 @@ mod tests {
                 scripts: tools::ScriptPaths {
                     dispatch: "/nonexistent/dispatch.sh".into(),
                     signing_ready: "/nonexistent/signing-ready.sh".into(),
+                },
+                shell: tools::ShellConfig {
+                    enabled: false,
+                    denied_paths: Vec::new(),
                 },
             }),
             oauth: Arc::new(RwLock::new(oauth::OAuthStore::new_ephemeral(
@@ -879,7 +899,7 @@ mod tests {
         let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
         assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
         let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 11);
 
         let schemas = serde_json::Value::Array(tools.clone()).to_string();
         for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
@@ -909,6 +929,26 @@ mod tests {
         assert_eq!(handoff["properties"]["lines"]["type"], "integer");
         assert_eq!(handoff["properties"]["worktree"]["type"], "string");
         assert_eq!(handoff["required"], serde_json::json!(["workspace"]));
+        let readonly = by_name("run_readonly_shell");
+        assert_eq!(
+            readonly["annotations"],
+            serde_json::json!({
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            })
+        );
+        assert_eq!(
+            readonly["inputSchema"]["required"],
+            serde_json::json!(["workspace", "script"])
+        );
+        assert_eq!(
+            readonly["inputSchema"]["properties"]["timeout_secs"]["type"],
+            "integer"
+        );
+        assert_eq!(by_name("run_shell")["annotations"]["destructiveHint"], true);
+        assert_eq!(by_name("run_shell")["annotations"]["readOnlyHint"], false);
 
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context;
@@ -21,11 +21,28 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+};
 
 const MAX_READ_FILES: usize = 10;
 const MAX_FILE_BYTES: usize = 64 * 1024;
 const PROTECTED_BRANCHES: [&str; 2] = ["main", "master"];
+const MAX_SHELL_OUTPUT_BYTES: usize = 128 * 1024;
+const DEFAULT_SHELL_TIMEOUT_SECS: u32 = 60;
+const MAX_SHELL_TIMEOUT_SECS: u32 = 300;
+const SERVER_ENV_PREFIX: &str = "MCP_";
+const SECRET_HOME_PATHS: [&str; 7] = [
+    ".ssh",
+    ".config/sops",
+    ".local/share/rbw",
+    "Library/Application Support/rbw",
+    ".local/state/herdr-gemini-mcp",
+    ".gnupg",
+    ".aws",
+];
+const SECRET_SYSTEM_PATHS: [&str; 1] = ["/run/secrets.d"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerifyProfile {
@@ -59,10 +76,39 @@ pub struct ScriptPaths {
     pub signing_ready: PathBuf,
 }
 
+#[derive(Clone, Debug)]
+pub struct ShellConfig {
+    pub enabled: bool,
+    pub denied_paths: Vec<PathBuf>,
+}
+
+impl ShellConfig {
+    pub fn new(enabled: bool, home: &Path) -> Self {
+        let configured = SECRET_HOME_PATHS
+            .iter()
+            .map(|rel| home.join(rel))
+            .chain(SECRET_SYSTEM_PATHS.iter().map(PathBuf::from));
+        let mut denied_paths = Vec::new();
+        for path in configured {
+            if let Ok(real) = std::fs::canonicalize(&path)
+                && real != path
+            {
+                denied_paths.push(real);
+            }
+            denied_paths.push(path);
+        }
+        Self {
+            enabled,
+            denied_paths,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct HerdrTools {
     workspaces: Arc<HashMap<String, WorkspaceConfig>>,
     scripts: Arc<ScriptPaths>,
+    shell: Arc<ShellConfig>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -156,6 +202,21 @@ pub struct SaveHandoffReq {
     summary_md: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShellReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
+    #[schemars(
+        description = "zsh script run as `zsh -lc` with the workspace (or worktree) as cwd"
+    )]
+    script: String,
+    #[schemars(description = "Timeout in seconds (default: 60, max: 300)")]
+    timeout_secs: Option<u32>,
+}
+
 const WORKTREE_DESC: &str =
     "Optional branch of a linked git worktree of the workspace; omit to use the main checkout";
 
@@ -213,10 +274,12 @@ impl HerdrTools {
     pub fn new(
         workspaces: Arc<HashMap<String, WorkspaceConfig>>,
         scripts: Arc<ScriptPaths>,
+        shell: Arc<ShellConfig>,
     ) -> Self {
         Self {
             workspaces,
             scripts,
+            shell,
             tool_router: Self::tool_router(),
         }
     }
@@ -693,6 +756,209 @@ impl HerdrTools {
             "Created PR #{number}: {url}\n{contents}\n\n{report}"
         ))]))
     }
+
+    #[tool(
+        description = "Run a zsh script for investigation or measurement inside a Seatbelt sandbox that denies every file write (except /dev/null) and reads of credential directories. Its process group is killed when the call ends.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn run_readonly_shell(
+        &self,
+        Parameters(req): Parameters<ShellReq>,
+    ) -> Result<CallToolResult, McpError> {
+        self.run_sandboxed_shell("run_readonly_shell", ShellMode::ReadOnly, req)
+            .await
+    }
+
+    #[tool(
+        description = "Run a zsh script that may modify files or start temporary processes, inside a Seatbelt sandbox that denies reads of credential directories and writes under /Volumes. Its process group is killed when the call ends. Prefer run_readonly_shell for investigation.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
+    async fn run_shell(
+        &self,
+        Parameters(req): Parameters<ShellReq>,
+    ) -> Result<CallToolResult, McpError> {
+        self.run_sandboxed_shell("run_shell", ShellMode::Mutating, req)
+            .await
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ShellMode {
+    ReadOnly,
+    Mutating,
+}
+
+impl HerdrTools {
+    async fn run_sandboxed_shell(
+        &self,
+        tool: &'static str,
+        mode: ShellMode,
+        req: ShellReq,
+    ) -> Result<CallToolResult, McpError> {
+        if !self.shell.enabled {
+            return Err(McpError::invalid_request(
+                format!(
+                    "{tool} is disabled on this host: set services.herdrGeminiMcp.enableShellTool = true"
+                ),
+                None,
+            ));
+        }
+        if req.script.trim().is_empty() {
+            return Err(McpError::invalid_params("script must not be empty", None));
+        }
+        let timeout_secs = req
+            .timeout_secs
+            .unwrap_or(DEFAULT_SHELL_TIMEOUT_SECS)
+            .clamp(1, MAX_SHELL_TIMEOUT_SECS);
+        let (root, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
+        let profile = seatbelt_profile(mode, &self.shell.denied_paths);
+        let started = Instant::now();
+        let run = run_in_sandbox(
+            &root,
+            &profile,
+            &req.script,
+            Duration::from_secs(timeout_secs.into()),
+        )
+        .await
+        .map_err(|e| McpError::internal_error(format!("{tool} failed to run: {e}"), None))?;
+        let elapsed_ms = started.elapsed().as_millis();
+        tracing::info!(
+            tool,
+            workspace = %req.workspace,
+            worktree = ?req.worktree,
+            exit = %run.status,
+            timed_out = run.timed_out,
+            elapsed_ms,
+            script = %script_summary(&req.script),
+            "shell tool call"
+        );
+        let mut text = format!("{}\nelapsed_ms: {elapsed_ms}\n", run.status);
+        if run.timed_out {
+            text.push_str(&format!(
+                "timed out after {timeout_secs}s; process group killed\n"
+            ));
+        }
+        text.push('\n');
+        text.push_str(&String::from_utf8_lossy(&run.output));
+        if run.total_bytes > run.output.len() {
+            text.push_str(&format!(
+                "\n...(truncated: {} of {} output bytes shown)",
+                run.output.len(),
+                run.total_bytes
+            ));
+        }
+        Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+    }
+}
+
+fn seatbelt_profile(mode: ShellMode, denied_paths: &[PathBuf]) -> String {
+    let mut profile = String::from("(version 1)\n(allow default)\n");
+    match mode {
+        ShellMode::ReadOnly => profile.push_str(
+            "(deny file-write*)\n(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (literal \"/dev/dtracehelper\"))\n",
+        ),
+        ShellMode::Mutating => profile.push_str("(deny file-write* (subpath \"/Volumes\"))\n"),
+    }
+    if !denied_paths.is_empty() {
+        profile.push_str("(deny file-read* file-write*");
+        for path in denied_paths {
+            profile.push_str(&format!(" (subpath {})", seatbelt_string(path)));
+        }
+        profile.push_str(")\n");
+    }
+    profile
+}
+
+fn seatbelt_string(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    format!("\"{}\"", raw.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn script_summary(script: &str) -> String {
+    let first = script.trim().lines().next().unwrap_or_default();
+    let mut summary: String = first.chars().take(80).collect();
+    if summary.len() < script.trim().len() {
+        summary.push('…');
+    }
+    summary
+}
+
+struct SandboxRun {
+    status: std::process::ExitStatus,
+    timed_out: bool,
+    output: Vec<u8>,
+    total_bytes: usize,
+}
+
+async fn run_in_sandbox(
+    cwd: &Path,
+    profile: &str,
+    script: &str,
+    timeout: Duration,
+) -> std::io::Result<SandboxRun> {
+    let (pipe_tx, mut pipe_rx) = tokio::net::unix::pipe::pipe()?;
+    let stdout_fd = pipe_tx.into_blocking_fd()?;
+    let stderr_fd = stdout_fd.try_clone()?;
+    let mut cmd = command(
+        cwd,
+        "/usr/bin/sandbox-exec",
+        ["-p", profile, "/bin/zsh", "-lc", script],
+    );
+    cmd.stdout(stdout_fd).stderr(stderr_fd).process_group(0);
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with(SERVER_ENV_PREFIX) {
+            cmd.env_remove(key);
+        }
+    }
+    let mut child = cmd.spawn()?;
+    drop(cmd);
+    let pgid = child.id();
+
+    let mut output = Vec::new();
+    let mut total_bytes = 0;
+    let read = tokio::time::timeout(timeout, async {
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = pipe_rx.read(&mut buf).await?;
+            if n == 0 {
+                return Ok::<_, std::io::Error>(());
+            }
+            total_bytes += n;
+            let room = MAX_SHELL_OUTPUT_BYTES.saturating_sub(output.len());
+            output.extend_from_slice(&buf[..n.min(room)]);
+        }
+    })
+    .await;
+    if let Some(pgid) = pgid {
+        let _ = Command::new("/bin/kill")
+            .args(["-KILL", "--", &format!("-{pgid}")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+    let status = child.wait().await?;
+    let timed_out = match read {
+        Ok(result) => {
+            result?;
+            false
+        }
+        Err(_) => true,
+    };
+    Ok(SandboxRun {
+        status,
+        timed_out,
+        output,
+        total_bytes,
+    })
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -1257,9 +1523,13 @@ mod tests {
             dispatch: "/nonexistent/dispatch.sh".into(),
             signing_ready: "/nonexistent/signing-ready.sh".into(),
         };
+        let shell = ShellConfig {
+            enabled: true,
+            denied_paths: vec![std::fs::canonicalize(&base).unwrap().join("secret.txt")],
+        };
         Fixture {
             base,
-            tools: HerdrTools::new(Arc::new(map), Arc::new(scripts)),
+            tools: HerdrTools::new(Arc::new(map), Arc::new(scripts), Arc::new(shell)),
         }
     }
 
@@ -1578,5 +1848,136 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello");
         drop(file);
         assert!(!path.exists());
+    }
+
+    async fn shell(
+        tools: &HerdrTools,
+        mode: ShellMode,
+        script: &str,
+        timeout_secs: Option<u32>,
+    ) -> Result<String, McpError> {
+        let req = ShellReq {
+            workspace: "demo".into(),
+            worktree: None,
+            script: script.into(),
+            timeout_secs,
+        };
+        let res = match mode {
+            ShellMode::ReadOnly => tools.run_readonly_shell(Parameters(req)).await,
+            ShellMode::Mutating => tools.run_shell(Parameters(req)).await,
+        };
+        res.map(|res| res.content[0].as_text().unwrap().text.clone())
+    }
+
+    #[tokio::test]
+    async fn sandbox_readonly_shell_reads_but_cannot_write() {
+        let fx = fixture("ro-shell");
+        let out = shell(
+            &fx.tools,
+            ShellMode::ReadOnly,
+            "cat ok.txt; echo x >/dev/null",
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(out.starts_with("exit status: 0\n"), "{out}");
+        assert!(out.contains("main-checkout"), "{out}");
+
+        let out = shell(&fx.tools, ShellMode::ReadOnly, "touch made.txt", None)
+            .await
+            .unwrap();
+        assert!(
+            out.contains("made.txt") && out.contains("Operation not permitted"),
+            "{out}"
+        );
+        assert!(!fx.base.join("repo/made.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn sandbox_shells_deny_secret_paths() {
+        let fx = fixture("secret-shell");
+        for mode in [ShellMode::ReadOnly, ShellMode::Mutating] {
+            let out = shell(&fx.tools, mode, "cat ../secret.txt", None)
+                .await
+                .unwrap();
+            assert!(
+                out.contains("secret.txt: Operation not permitted"),
+                "{mode:?}: {out}"
+            );
+            assert!(!out.contains("top-secret"), "{mode:?}: {out}");
+        }
+        let home = fx.base.join("home");
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        let config = ShellConfig::new(true, &home);
+        assert!(config.denied_paths.contains(&home.join(".ssh")));
+        assert!(
+            config
+                .denied_paths
+                .contains(&std::fs::canonicalize(home.join(".ssh")).unwrap())
+        );
+    }
+
+    #[tokio::test]
+    async fn sandbox_run_shell_writes_inside_workspace() {
+        let fx = fixture("rw-shell");
+        let out = shell(&fx.tools, ShellMode::Mutating, "echo made > made.txt", None)
+            .await
+            .unwrap();
+        assert!(out.starts_with("exit status: 0\n"), "{out}");
+        assert_eq!(
+            std::fs::read_to_string(fx.base.join("repo/made.txt")).unwrap(),
+            "made\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn sandbox_shell_times_out_and_truncates() {
+        let fx = fixture("limits-shell");
+        let started = Instant::now();
+        let out = shell(&fx.tools, ShellMode::ReadOnly, "sleep 5 & wait", Some(1))
+            .await
+            .unwrap();
+        assert!(out.contains("timed out after 1s"), "{out}");
+        assert!(started.elapsed() < Duration::from_secs(4));
+
+        let out = shell(&fx.tools, ShellMode::ReadOnly, "yes | head -c 200000", None)
+            .await
+            .unwrap();
+        assert!(
+            out.contains("truncated: 131072 of 200000"),
+            "{}",
+            &out[out.len() - 100..]
+        );
+    }
+
+    #[tokio::test]
+    async fn shell_tools_refuse_when_disabled() {
+        let fx = fixture("off-shell");
+        let tools = HerdrTools {
+            shell: Arc::new(ShellConfig {
+                enabled: false,
+                denied_paths: Vec::new(),
+            }),
+            ..fx.tools.clone()
+        };
+        for mode in [ShellMode::ReadOnly, ShellMode::Mutating] {
+            let err = shell(&tools, mode, "touch made.txt", None)
+                .await
+                .unwrap_err();
+            assert!(err.message.contains("enableShellTool"), "{}", err.message);
+        }
+        assert!(!fx.base.join("repo/made.txt").exists());
+        assert!(
+            serde_json::from_value::<ShellReq>(
+                serde_json::json!({ "workspace": "demo", "script": "id", "env": {} })
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn seatbelt_profile_escapes_paths() {
+        let profile = seatbelt_profile(ShellMode::Mutating, &[PathBuf::from("/a\"b\\c")]);
+        assert!(profile.contains(r#"(subpath "/a\"b\\c")"#), "{profile}");
     }
 }

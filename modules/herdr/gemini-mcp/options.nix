@@ -16,6 +16,12 @@ with lib;
       description = "Public HTTPS base URL exposed via Tailscale Funnel (no trailing slash).";
     };
 
+    enableShellTool = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Expose the Seatbelt-sandboxed run_readonly_shell and run_shell tools; when false both refuse every call.";
+    };
+
     allowedWorkspaces = mkOption {
       type = types.attrsOf (
         types.submodule {
