@@ -97,7 +97,8 @@ ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 
 if command -v herdr-contents >/dev/null 2>&1 && [ -n "$ws_id" ]; then
   if [ -z "$summary" ]; then
-    summary=$(grep -Ev '^[[:space:]]*($|#|Read ~/.claude/|Bar:|Use the skill:)' "$prompt_file" | head -n 1 | cut -c1-140 || true)
+    summary=$(sed -n 's/^# //p' "$prompt_file" | head -n 1 | cut -c1-140)
+    [ -n "$summary" ] || summary=$(grep -Ev '^[[:space:]]*($|#|Read ~/.claude/|Bar:|Use the skill:)' "$prompt_file" | head -n 1 | cut -c1-140 || true)
   fi
   if [ -n "$summary" ]; then
     herdr-contents set-summary --workspace "$ws_id" "$summary" >/dev/null 2>&1 || true

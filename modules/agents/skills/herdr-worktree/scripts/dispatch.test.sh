@@ -21,13 +21,15 @@ case "$1 $2" in
 "worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"}]}}' ;;
 "agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"}]}}' ;;
 "agent prompt") echo "$4" >>"$HERDR_LOG" ;;
-"worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"}}}' ;;
+"worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
 "agent start") ;;
 *) exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/herdr"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log"
+printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n' >"$tmp/bin/herdr-contents"
+chmod +x "$tmp/bin/herdr-contents"
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary"
 echo "do the thing" >"$tmp/prompt"
 
 check "idle agent in existing worktree receives the prompt" \
@@ -55,5 +57,11 @@ check "--base containing the evidence commit dispatches" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt >/dev/null"
 check "sent prompt tells the agent to check HEAD contains the evidence" \
   bash -c "grep -q \"is-ancestor \$(git -C $repo rev-parse --short HEAD) HEAD\" $tmp/log"
+printf '# Title here\nbody line\n' >"$tmp/titled"
+printf '\nfirst body line\n' >"$tmp/untitled"
+check "heading becomes the summary" \
+  bash -c "cd $repo && : >$tmp/summary && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/titled >/dev/null && [ \"\$(cat $tmp/summary)\" = 'Title here' ]"
+check "no heading falls back to first body line" \
+  bash -c "cd $repo && : >$tmp/summary && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/untitled >/dev/null && [ \"\$(cat $tmp/summary)\" = 'first body line' ]"
 
 exit "$failures"
