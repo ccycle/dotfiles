@@ -39,8 +39,6 @@ check "ci-state.sh rejects a missing sha" "$?" 2
 check "ci-state.sh rejects a non-numeric timeout" "$?" 2
 "$here/merge.sh" >/dev/null 2>&1
 check "merge.sh rejects a missing PR number" "$?" 1
-check "merge.sh refuses an already merged PR before reading the token" \
-  "$("$here/merge.sh" 104 2>&1)" "refusing to merge #104: already merged"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -78,6 +76,7 @@ echo 200
 STUB
 cat >"$tmp/stub/curl" <<'STUB'
 #!/usr/bin/env bash
+echo "$*" >>"$CURL_LOG"
 merged=false
 [ -e "$MERGED_MARK" ] && merged=true
 echo "{\"merged\":$merged,\"state\":\"open\",\"head\":{\"sha\":\"$HEAD_SHA\"}}"
@@ -106,9 +105,16 @@ run_merge() {
   : >"$tmp/fetch.log"
   git -C "$tmp/remote.git" update-ref refs/heads/main "$base_head"
   (cd "$tmp/landing" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" REMOTE="$tmp/remote.git" HEAD_SHA="$landing_head" \
-    MERGED_MARK="$tmp/merged.mark" FETCH_LOG="$tmp/fetch.log" LAND="$1" FETCH_FAILS="$2" "$tmp/skills/triage-prs/scripts/merge.sh" 7 2>&1)
+    MERGED_MARK="$tmp/merged.mark" CURL_LOG="$tmp/curl.log" FETCH_LOG="$tmp/fetch.log" LAND="$1" FETCH_FAILS="$2" "$tmp/skills/triage-prs/scripts/merge.sh" 7 2>&1)
 }
 fetch_calls() { wc -l <"$tmp/fetch.log" | tr -d ' '; }
+
+touch "$tmp/already-merged.mark"
+check "merge.sh refuses an already merged PR before reading the token" \
+  "$(PATH="$tmp/stub:$PATH" MERGED_MARK="$tmp/already-merged.mark" CURL_LOG="$tmp/curl.log" HEAD_SHA="$landing_head" \
+    "$tmp/skills/triage-prs/scripts/merge.sh" 104 2>&1)" "refusing to merge #104: already merged"
+check "merge.sh asked the curl stub, not Forgejo, for PR #104" \
+  "$(cat "$tmp/curl.log")" "-fsS https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles/pulls/104"
 
 out="$(run_merge 0 0)"
 code=$?
