@@ -116,6 +116,9 @@ Registering the handler also needs an AppleScript applet and an explicit `lsregi
 Plugin versions are no longer declared or pinned in the repository.
 A fresh machine has no plugins until the install script runs, and each host can drift to whatever upstream version it last updated to.
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
+The exception is `herdr.auto-title`, installed at its `stable` ref: the default branch builds from source and needs a Go toolchain, while `stable` is the latest release with a prebuilt binary, and `herdr plugin update` stays on the installed ref.
+
+`ui.prompt_new_tab_name` is off because the auto-title plugin treats a name typed at that prompt as manual and never renames the tab.
 
 The config and scripts are out-of-store symlinks into the main checkout (`custom.dotfiles.dir`), not into the worktree being edited.
 Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.

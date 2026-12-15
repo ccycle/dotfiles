@@ -5,6 +5,7 @@ plugins=(
   "persiyanov.reviewr persiyanov/herdr-reviewr"
   "herdr-file-viewer smarzban/herdr-file-viewer"
   "herdr-omni mmjang/herdr-omni"
+  "herdr.auto-title kryptamine/herdr-auto-title stable"
 )
 
 missing=()
@@ -19,13 +20,13 @@ fi
 installed_ids=$(herdr plugin list --json | jq -r '.result.plugins[].plugin_id')
 
 for entry in "${plugins[@]}"; do
-  read -r id repo <<<"$entry"
+  read -r id repo ref <<<"$entry"
   if grep -qxF "$id" <<<"$installed_ids"; then
     echo "==> updating $id"
     herdr plugin update "$id" -y
   else
     echo "==> installing $id from $repo"
-    herdr plugin install "$repo" -y
+    herdr plugin install "$repo" ${ref:+--ref "$ref"} -y
   fi
 done
 
