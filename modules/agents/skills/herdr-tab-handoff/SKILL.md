@@ -94,6 +94,10 @@ Fall back to the `!`-prefix suggestion from
    ~/.claude/skills/herdr-tab-handoff/scripts/wait-handoff.sh "$pane" --line '<exact command>' --timeout 600
    ```
 
+   Run it as the background command itself, with nothing chained after it
+   (no `; echo exit=$?`): the task notification reports the last command's exit
+   status, and you act on that status.
+
    Act on its exit status:
    - `0` (ran, shell back at its prompt): go to step 6.
    - `3` (still running at the timeout): tell the user in one line that it is
