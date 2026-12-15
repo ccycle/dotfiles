@@ -254,6 +254,7 @@ for agent-driven investigation.
 - Root launchd daemons cannot read the external `/Volumes/WD_BLACK_*` volumes: macOS privacy protection (TCC) answers `Operation not permitted`, even for root.
   `data-dir-size` therefore runs `du` for a dataDir under `/Volumes` in an OrbStack container with the dir bind-mounted read-only, and keeps host `du` for the rest, because OrbStack resolves a `/var/...` mount source to its own VM.
   A target whose `du` fails is omitted instead of reported as a partial or zero size.
+  On a host with no `data-dir-size` target, `node-exporter` deletes the file that daemon last wrote, because removing a daemon leaves its output to age into `TextfileMetricStale`.
 - Host log files are tailed from their end when Alloy has no saved position for them, so a newly visible file contributes only lines written after that point, not its whole backlog.
 - Every port published by a service stack must be unique across all stacks,
   because they all land on the host's 127.0.0.1. Check existing mappings

@@ -311,6 +311,9 @@ in
         # modules/token-usage writes its .prom file in here as the
         # regular user, not root, on a single-user trusted home server.
         chmod 777 ${nodeExporterTextfileDir}
+        ${lib.optionalString (
+          dataDirTargets == [ ]
+        ) "rm -f ${nodeExporterTextfileDir}/data_dir_size_bytes.prom"}
         exec ${pkgs.prometheus-node-exporter}/bin/node_exporter \
           --web.listen-address=127.0.0.1:9100 \
           --collector.textfile.directory=${nodeExporterTextfileDir}
