@@ -19,9 +19,7 @@ in
   config = mkIf (dotfilesDir != "") {
     custom.dotfiles.dir = dotfilesDir;
     xdg.configFile."git/dotfiles/gitconfig".text = ''
-      [includeIf "gitdir:${dotfilesDir}/.git"]
-          path = ${dotfilesDir}/modules/dotfiles/gitconfig
-      [includeIf "gitdir:${dotfilesDir}/.git/"]
+      [includeIf "gitdir:${dotfilesDir}/"]
           path = ${dotfilesDir}/modules/dotfiles/gitconfig
     '';
   };

@@ -2,4 +2,4 @@
 	hooksPath = hooks
 [hook "ff-main-checkout"]
 	event = reference-transaction
-	command = [ \"$1\" = committed ] && grep -q \" refs/remotes/origin/main$\" && wt=$(git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} $0==\"branch refs/heads/main\"{print p}') && [ -n \"$wt\" ] && env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE git -C \"$wt\" merge -q --ff-only origin/main || true
+	command = [ \"$1\" = committed ] && grep -q \" refs/remotes/origin/main$\" && wt=$(git worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} $0==\"branch refs/heads/main\"{print p}') && [ -n \"$wt\" ] && env -u GIT_DIR git -C \"$wt\" merge -q --ff-only origin/main || true
