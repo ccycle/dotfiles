@@ -47,8 +47,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Approximate spend, last 30d (by agent)",
-      "description": "Sum of per-session agent:cost_usd. approx=\"true\" series (priced from list rates: agy, opencode Zen free-tier) are included as a rough market-equivalent estimate; see modules/token-usage/design.md.",
+      "title": "API-price equivalent of token use, last 30d (by agent)",
+      "description": "Sum of per-session agent:cost_usd: what the tokens would cost at API list prices. Not a bill: Claude Code (Pro/Max plan) and agy are flat subscriptions limited by quota, and approx=\"true\" series (agy, opencode Zen free-tier) are priced by us from prices.json; see modules/token-usage/design.md.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 5, "w": 12, "x": 0, "y": 7 },
       "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
@@ -64,7 +64,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Real spend only (approx=\"false\"), last 30d",
+      "title": "Cost reported by the agent itself (approx=\"false\"), last 30d",
+      "description": "The agent's own figure (Claude Code OTel, opencode/pi session cost). Only pay-as-you-go providers in opencode/pi are actually billed per token; Claude Code on a subscription plan is an estimate.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 5, "w": 12, "x": 12, "y": 7 },
       "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
@@ -80,7 +81,7 @@
     {
       "id": 3,
       "type": "bargauge",
-      "title": "Cost by model, last 30d",
+      "title": "API-price equivalent by model, last 30d",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 12 },
       "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
@@ -96,7 +97,7 @@
     {
       "id": 4,
       "type": "table",
-      "title": "Top chats by cost, last 30d",
+      "title": "Top sessions by API-price equivalent, last 30d",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 21 },
       "targets": [
