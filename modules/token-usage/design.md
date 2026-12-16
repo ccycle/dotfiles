@@ -2,9 +2,8 @@
 
 ## Purpose
 
-Give per-chat visibility into Claude Code and opencode token spend, with an
-approximate USD cost, without depending on either tool's own dashboard or a
-third-party monitoring project.
+Give per-session visibility into the token spend of every coding agent in use (Claude Code, opencode, pi, agy), with an approximate USD cost, and expose each agent's remaining subscription quota so dispatch can route work to the agent that still has quota.
+None of this depends on an agent's own dashboard or a third-party monitoring project.
 
 ## Why This Structure
 
@@ -21,16 +20,21 @@ third-party monitoring project.
   agy has no statusLine, and the call starts no session and spends no tokens.
 - **Both quota writers emit the same metric families** (`agent_quota_remaining_ratio`, `agent_quota_resets_at_seconds`, labels `agent`/`group`/`window`) and share [one HELP/TYPE header](quota-header.prom): node_exporter merges a family across textfiles only when the help text matches.
   Claude's `used_percentage` is converted to a remaining fraction at write time so every consumer reads one direction.
+- **Agents are unified at the Prometheus metric-name layer, not at ingestion.**
+  Each agent is ingested by its cheapest path (OTLP for Claude Code, a textfile from `aggregate.py` for the rest), and the `agent-usage` recording rules in [the Prometheus rules](../monitoring/prometheus-rules.yml) map both to `agent:tokens`, `agent:cost_usd` and `agent:quota_remaining_ratio` with common labels.
+  Dashboards and routing read only the `agent:*` names, so changing how one agent is ingested touches one rule.
+- **The Claude Code rules read `last_over_time(...[30d])`**, because OTLP-pushed series go stale five minutes after a session stops sending, while textfile gauges are re-scraped for 30 days.
+  `last_over_time` gives a finished session the same 30-day lifetime as a textfile one.
+  Its ceiling: a session resumed in a new Claude Code process restarts its counter under the same labels, so the rule then reports only the latest process; switch to a `sum` of per-process `increase` if resumed sessions turn out to matter.
 - **Runs as a user LaunchAgent (`launchd.user.agents`), not a root
-  daemon.** It only ever reads this user's own `~/.claude/projects` and
-  `~/.local/share/opencode/opencode.db`, and writes into a world-writable
+  daemon.** It only ever reads this user's own agent state (opencode's SQLite db, pi's and agy's session files, `agy usage`), and writes into a world-writable
   textfile dir - none of that needs root, unlike `modules/monitoring`'s
   node-exporter/textfile-collector daemons, which touch root-owned system
   paths.
-- **Claude Code usage is computed from the raw JSONL transcripts**, summed
-  per (session, model) from the Anthropic Messages API `usage` block on each
-  assistant message, then priced from the static table in `prices.json`.
-  Claude Code's transcripts carry no cost field of their own.
+- **pi usage is summed from its session JSONL** (`message.usage`, per session and model), and its own `usage.cost.total` is used as real spend when non-zero, the same way opencode's `session.cost` is.
+- **agy usage is summed from each conversation's `transcript.jsonl`**, keyed by the model id with its effort suffix (`-low` ... `-xhigh`) stripped, so `gemini-4-hydrogen-high` prices as `gemini-4-hydrogen`.
+  agy's `input_tokens` excludes cache reads (in 2259 of 2435 steps measured on 2026-12-16, `cache_read_tokens` exceeded `input_tokens`), so the two are priced separately.
+  agy records no cost and is billed by subscription, so its cost is computed from list prices and labeled `approx="true"`.
 - **opencode usage is read from its own SQLite `session` table**, not its
   JSONL-equivalent, because opencode already computes and stores
   `cost`/`tokens_input`/`tokens_output`/etc. per session there (confirmed
@@ -50,16 +54,12 @@ third-party monitoring project.
   from a live price list (there is no published price for a $0 free tier).
   `prices.json` documents this in its own `_comment` field so the ambiguity
   travels with the data, not just this doc.
-- **Anthropic prices came from the `claude-api` skill's cached pricing
-  table**, confirmed live for base input/output; cache read/write rates are
-  derived from Anthropic's documented cache-pricing ratios (5-minute cache
-  write = 1.25x input, cache read = 0.1x input) rather than independently
-  sourced per model, except `claude-fable-5-1`'s cache read rate, which the
-  skill states directly ($0.25/MTok).
+- **`prices.json` prices only what agy runs** (Gemini and the Claude models agy offers) plus the Zen free-tier approximations; Claude Code reports its own cost over OTel.
+  The Anthropic and Gemini rates are copied from the providers' official pricing pages named in its `_comment`.
 - **Per-chat label cardinality is bounded by a 30-day active window**, not
   by any Prometheus-side relabeling. Both aggregators skip
   sessions/transcripts untouched in the last 30 days before they're even
-  parsed (Claude Code: file mtime; opencode: `session.time_updated`), so the
+  parsed (pi and agy: file mtime; opencode: `session.time_updated`; Claude Code: the rules' 30-day range), so the
   number of distinct `session` label values in flight at any time roughly
   tracks Prometheus's own 30-day retention (`prometheus.yml`) instead of
   growing without bound as chat history accumulates.
@@ -68,6 +68,10 @@ third-party monitoring project.
   The directory is `chmod 777` (see [modules/monitoring/options.nix](../monitoring/options.nix)) so this unprivileged agent can write into it, the same trust tradeoff already made for `$MONITORING_DATA_DIR` on a single-user, tailnet-only home server.
 
 ## Rejected Alternatives
+
+- **Keeping the Claude Code JSONL aggregation next to OTel** - rejected; two sources for one agent would double-count unless every query picked one.
+  Accepted cost: 30-day Claude Code panels under-report until OTel has 30 days of history.
+- **opencode's `experimental.openTelemetry`** - rejected as a usage source; its config schema describes it as "OpenTelemetry spans for AI SDK calls", i.e. traces, not metrics, so the SQLite `session` table stays the source.
 
 - **Pushing the `.prom` file over SSH (scp to `remoteHost`)** - the original design, removed on 2026-11-28.
   It never delivered a sample: the Nix `openssh` rejected the Apple-only `UseKeychain` line in `~/.ssh/config`, and this host has no `authorized_keys` for a same-host login anyway, while the script exited 0 so launchd showed success.

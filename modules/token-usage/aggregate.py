@@ -1,26 +1,7 @@
 #!/usr/bin/env python3
-"""Aggregates Claude Code and opencode token usage into a Prometheus
-textfile, per chat/session, priced from a static local table.
-
-Claude Code: reads ~/.claude/projects/**/*.jsonl transcripts (one file
-per session/chat) and sums the Anthropic Messages API `usage` fields on
-each assistant message, by model.
-
-opencode: reads its own SQLite state db's `session` table directly -
-opencode already tracks per-session cost/tokens/model there, so real
-spend (session.cost) is used as-is. Zen free-tier sessions (provider
-"opencode", model id ending "-free") have real cost 0; those additionally
-get an approximate market-equivalent cost from the price table, labeled
-approx="true" so it's never mistaken for real spend. Self-hosted local
-inference (ollama/llamaswap/mtplx/mlx-server providers) has no meaningful market
-price and is skipped for cost - only its token volume is reported.
-
-Only chats active within RETENTION_DAYS are emitted, so the per-chat
-label cardinality is naturally bounded by roughly Prometheus's own
-scrape-config retention window instead of growing forever.
-"""
 import argparse
 import json
+import re
 import sqlite3
 import subprocess
 import time
@@ -28,77 +9,52 @@ from datetime import datetime
 from pathlib import Path
 
 RETENTION_DAYS = 30
-USD_PER_TOKEN_KEYS = ("input", "output", "cache_write", "cache_read")
-
-
-def load_prices(path):
-    return json.loads(Path(path).read_text())
+TOKEN_TYPES = ("input", "output", "cache_write", "cache_read")
+AGY_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh)$")
 
 
 def price_cost(price_table, key, tokens):
     rates = price_table.get(key)
     if not rates:
         return None
-    cost = 0.0
-    for k in USD_PER_TOKEN_KEYS:
-        rate = rates.get(k)
-        if rate is not None:
-            cost += tokens.get(k, 0) / 1_000_000 * rate
-    return cost
+    return sum(tokens.get(k, 0) / 1_000_000 * rates.get(k, 0) for k in TOKEN_TYPES)
 
 
-def claude_code_usage(projects_dir, cutoff_ts):
-    """Yields (session_id, model, tokens_dict) - one per (session, model) pair."""
-    root = Path(projects_dir)
+def zero_tokens():
+    return dict.fromkeys(TOKEN_TYPES, 0)
+
+
+def read_jsonl(path):
+    with path.open() as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+
+def recent_files(pattern_root, pattern, cutoff_ts):
+    root = Path(pattern_root)
     if not root.is_dir():
         return
-    for jsonl in root.glob("*/*.jsonl"):
+    for path in root.glob(pattern):
         try:
-            if jsonl.stat().st_mtime < cutoff_ts:
-                continue
+            if path.stat().st_mtime >= cutoff_ts:
+                yield path
         except OSError:
             continue
-        session_id = jsonl.stem
-        totals = {}
-        with jsonl.open() as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                msg = entry.get("message")
-                if not isinstance(msg, dict):
-                    continue
-                usage = msg.get("usage")
-                model = msg.get("model")
-                if not usage or not model:
-                    continue
-                t = totals.setdefault(
-                    model, {"input": 0, "output": 0, "cache_write": 0, "cache_read": 0}
-                )
-                t["input"] += usage.get("input_tokens", 0)
-                t["output"] += usage.get("output_tokens", 0)
-                t["cache_write"] += usage.get("cache_creation_input_tokens", 0)
-                t["cache_read"] += usage.get("cache_read_input_tokens", 0)
-        for model, tokens in totals.items():
-            yield session_id, model, tokens
 
 
 def opencode_usage(db_path, cutoff_ts):
-    """Yields (session_id, provider, model_id, real_cost, tokens_dict) per session."""
     if not Path(db_path).exists():
         return
-    cutoff_ms = int(cutoff_ts * 1000)
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         rows = conn.execute(
             "SELECT id, model, cost, tokens_input, tokens_output, "
             "tokens_cache_read, tokens_cache_write "
             "FROM session WHERE model IS NOT NULL AND time_updated >= ?",
-            (cutoff_ms,),
+            (int(cutoff_ts * 1000),),
         ).fetchall()
     finally:
         conn.close()
@@ -107,17 +63,46 @@ def opencode_usage(db_path, cutoff_ts):
             model = json.loads(model_json)
         except (json.JSONDecodeError, TypeError):
             continue
-        tokens = {
-            "input": ti or 0,
-            "output": to or 0,
-            "cache_read": tcr or 0,
-            "cache_write": tcw or 0,
-        }
+        tokens = {"input": ti or 0, "output": to or 0, "cache_read": tcr or 0, "cache_write": tcw or 0}
         yield session_id, model.get("providerID", "unknown"), model.get("id", "unknown"), cost or 0.0, tokens
 
 
+def pi_usage(sessions_dir, cutoff_ts):
+    for path in recent_files(sessions_dir, "*/*.jsonl", cutoff_ts):
+        session_id = path.stem
+        totals = {}
+        for entry in read_jsonl(path):
+            if entry.get("type") == "session":
+                session_id = entry.get("id", session_id)
+            msg = entry.get("message")
+            if not isinstance(msg, dict) or not msg.get("usage") or not msg.get("model"):
+                continue
+            u = msg["usage"]
+            t = totals.setdefault(msg["model"], {"cost": 0.0, **zero_tokens()})
+            t["input"] += u.get("input", 0)
+            t["output"] += u.get("output", 0)
+            t["cache_read"] += u.get("cacheRead", 0)
+            t["cache_write"] += u.get("cacheWrite", 0)
+            t["cost"] += (u.get("cost") or {}).get("total", 0)
+        for model, t in totals.items():
+            yield session_id, model, t.pop("cost"), t
+
+
+def agy_usage(brain_dir, cutoff_ts):
+    for path in recent_files(brain_dir, "*/.system_generated/logs/transcript.jsonl", cutoff_ts):
+        totals = {}
+        for entry in read_jsonl(path):
+            if not isinstance(entry, dict) or not entry.get("model") or "input_tokens" not in entry:
+                continue
+            t = totals.setdefault(AGY_EFFORT_SUFFIX.sub("", entry["model"]), zero_tokens())
+            t["input"] += entry.get("input_tokens") or 0
+            t["output"] += entry.get("output_tokens") or 0
+            t["cache_read"] += entry.get("cache_read_tokens") or 0
+        for model, tokens in totals.items():
+            yield path.parents[2].name, model, tokens
+
+
 def agy_quota(agy):
-    """Yields (group, window, remaining_fraction, reset_epoch_or_None) per `agy usage` bucket."""
     out = subprocess.run(
         [agy, "usage", "--json"], capture_output=True, text=True, check=True, timeout=120
     ).stdout
@@ -140,68 +125,63 @@ def prom_escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+class Metrics:
+    def __init__(self):
+        self.cost = [
+            '# HELP token_usage_cost_usd USD cost of a session\'s token usage per model: approx="false" is the agent\'s own figure, approx="true" is priced from prices.json list rates.',
+            "# TYPE token_usage_cost_usd gauge",
+        ]
+        self.tokens = [
+            "# HELP token_usage_tokens_total Token count of a session per model and token type.",
+            "# TYPE token_usage_tokens_total gauge",
+        ]
+
+    def add(self, agent, session, model, tokens, cost=None, approx=False):
+        labels = f'agent="{agent}",session="{prom_escape(session)}",model="{prom_escape(model)}"'
+        for k in TOKEN_TYPES:
+            self.tokens.append(f'token_usage_tokens_total{{{labels},type="{k}"}} {tokens[k]}')
+        if cost is not None:
+            self.cost.append(
+                f'token_usage_cost_usd{{{labels},approx="{str(approx).lower()}"}} {cost:.6f}'
+            )
+
+    def text(self):
+        return "\n".join(self.cost + self.tokens) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prices", required=True)
-    ap.add_argument("--claude-projects-dir", required=True)
     ap.add_argument("--opencode-db", required=True)
+    ap.add_argument("--pi-sessions-dir", required=True)
+    ap.add_argument("--agy-brain-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--agy", required=True)
     ap.add_argument("--quota-header", required=True)
     ap.add_argument("--agy-quota-out", required=True)
     args = ap.parse_args()
 
-    prices = load_prices(args.prices)
-    anthropic_prices = prices.get("anthropic", {})
-    zen_approx_prices = prices.get("opencode_zen_free_approx", {})
+    prices = json.loads(Path(args.prices).read_text())
+    agy_prices = {**prices["anthropic"], **prices["gemini"]}
     cutoff_ts = time.time() - RETENTION_DAYS * 86400
+    m = Metrics()
 
-    cost_lines = [
-        '# HELP token_usage_cost_usd Approximate USD cost of a chat/session\'s token usage, from a static local price table (approx="true" for opencode Zen free-tier sessions, which have no real cost).',
-        "# TYPE token_usage_cost_usd gauge",
-    ]
-    token_lines = [
-        "# HELP token_usage_tokens_total Input+output token count for a chat/session.",
-        "# TYPE token_usage_tokens_total gauge",
-    ]
-
-    for session_id, model, tokens in claude_code_usage(args.claude_projects_dir, cutoff_ts):
-        session_label = prom_escape(session_id)
-        model_label = prom_escape(model)
-        total_tokens = tokens["input"] + tokens["output"]
-        token_lines.append(
-            f'token_usage_tokens_total{{tool="claude-code",session="{session_label}",model="{model_label}"}} {total_tokens}'
-        )
-        cost = price_cost(anthropic_prices, model, tokens)
-        if cost is not None:
-            cost_lines.append(
-                f'token_usage_cost_usd{{tool="claude-code",session="{session_label}",model="{model_label}",approx="false"}} {cost:.6f}'
-            )
-
-    for session_id, provider, model_id, real_cost, tokens in opencode_usage(
-        args.opencode_db, cutoff_ts
-    ):
-        session_label = prom_escape(session_id)
-        model_label = prom_escape(model_id)
-        total_tokens = tokens["input"] + tokens["output"]
-        token_lines.append(
-            f'token_usage_tokens_total{{tool="opencode",session="{session_label}",model="{model_label}"}} {total_tokens}'
-        )
+    for session_id, provider, model_id, real_cost, tokens in opencode_usage(args.opencode_db, cutoff_ts):
         if real_cost > 0:
-            cost_lines.append(
-                f'token_usage_cost_usd{{tool="opencode",session="{session_label}",model="{model_label}",approx="false"}} {real_cost:.6f}'
-            )
+            m.add("opencode", session_id, model_id, tokens, real_cost)
         elif provider == "opencode" and model_id.endswith("-free"):
-            approx = price_cost(zen_approx_prices, model_id, tokens)
-            if approx is not None:
-                cost_lines.append(
-                    f'token_usage_cost_usd{{tool="opencode",session="{session_label}",model="{model_label}",approx="true"}} {approx:.6f}'
-                )
-        # Other zero-cost sessions (self-hosted ollama/llamaswap/mtplx/mlx-server
-        # providers) have no meaningful market price - cost intentionally
-        # omitted, token volume above still counts them.
+            m.add("opencode", session_id, model_id, tokens,
+                  price_cost(prices["opencode_zen_free_approx"], model_id, tokens), approx=True)
+        else:
+            m.add("opencode", session_id, model_id, tokens)
 
-    write_atomic(args.out, "\n".join(cost_lines + token_lines) + "\n")
+    for session_id, model, real_cost, tokens in pi_usage(args.pi_sessions_dir, cutoff_ts):
+        m.add("pi", session_id, model, tokens, real_cost if real_cost > 0 else None)
+
+    for session_id, model, tokens in agy_usage(args.agy_brain_dir, cutoff_ts):
+        m.add("agy", session_id, model, tokens, price_cost(agy_prices, model, tokens), approx=True)
+
+    write_atomic(args.out, m.text())
 
     quota_lines = [Path(args.quota_header).read_text().rstrip("\n")]
     for group, window, remaining, reset in agy_quota(args.agy):

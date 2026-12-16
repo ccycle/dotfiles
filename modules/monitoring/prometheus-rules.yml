@@ -396,3 +396,40 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $value | humanizePercentage }} of the commits comin deployed in the last 7 days failed to deploy"
+
+  - name: agent-usage
+    interval: 1m
+    rules:
+      - record: agent:tokens
+        expr: sum by (agent, model, type, session) (token_usage_tokens_total)
+      - record: agent:tokens
+        expr: >-
+          sum by (agent, model, type, session) (
+            label_replace(label_replace(label_replace(label_replace(
+              last_over_time(claude_code_token_usage_tokens_total[30d]),
+            "agent", "claude-code", "", ""),
+            "session", "$1", "session_id", "(.*)"),
+            "type", "cache_read", "type", "cacheRead"),
+            "type", "cache_write", "type", "cacheCreation")
+          )
+
+      - record: agent:cost_usd
+        expr: sum by (agent, model, session, approx) (token_usage_cost_usd)
+      - record: agent:cost_usd
+        expr: >-
+          sum by (agent, model, session, approx) (
+            label_replace(label_replace(label_replace(
+              last_over_time(claude_code_cost_usage_USD_total[30d]),
+            "agent", "claude-code", "", ""),
+            "session", "$1", "session_id", "(.*)"),
+            "approx", "false", "", "")
+          )
+
+      - record: agent:quota_resets_at_seconds
+        expr: max by (agent, group, window) (agent_quota_resets_at_seconds)
+      - record: agent:quota_remaining_ratio
+        expr: >-
+          max by (agent, group, window) (agent_quota_remaining_ratio)
+            unless on (agent, group, window) (agent_quota_resets_at_seconds < time())
+          or
+          max by (agent, group, window) (agent_quota_resets_at_seconds < time()) * 0 + 1

@@ -10,16 +10,16 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Approximate spend, last 30d (by tool)",
-      "description": "Sum of per-chat token_usage_cost_usd. approx=\"true\" series (opencode Zen free-tier - real cost is $0) are included here as a rough market-equivalent estimate; see modules/token-usage/design.md.",
+      "title": "Approximate spend, last 30d (by agent)",
+      "description": "Sum of per-session agent:cost_usd. approx=\"true\" series (priced from list rates: agy, opencode Zen free-tier) are included as a rough market-equivalent estimate; see modules/token-usage/design.md.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 5, "w": 12, "x": 0, "y": 0 },
       "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool) (token_usage_cost_usd)",
-          "legendFormat": "{{tool}}",
+          "expr": "sum by (agent) (agent:cost_usd)",
+          "legendFormat": "{{agent}}",
           "instant": true
         }
       ]
@@ -34,8 +34,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool) (token_usage_cost_usd{approx=\"false\"})",
-          "legendFormat": "{{tool}}",
+          "expr": "sum by (agent) (agent:cost_usd{approx=\"false\"})",
+          "legendFormat": "{{agent}}",
           "instant": true
         }
       ]
@@ -50,7 +50,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (model, approx) (token_usage_cost_usd)",
+          "expr": "sum by (model, approx) (agent:cost_usd)",
           "legendFormat": "{{model}} (approx={{approx}})",
           "instant": true
         }
@@ -65,7 +65,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(20, token_usage_cost_usd)",
+          "expr": "topk(20, agent:cost_usd)",
           "format": "table",
           "instant": true
         }
@@ -74,15 +74,15 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Tokens (input+output), last 30d, by tool",
+      "title": "Tokens (input+output), last 30d, by agent",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool) (token_usage_tokens_total)",
-          "legendFormat": "{{tool}}"
+          "expr": "sum by (agent) (agent:tokens{type=~\"input|output\"})",
+          "legendFormat": "{{agent}}"
         }
       ]
     },
@@ -97,7 +97,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (model) (token_usage_tokens_total)",
+          "expr": "sum by (model) (agent:tokens{type=~\"input|output\"})",
           "legendFormat": "{{model}}"
         }
       ]

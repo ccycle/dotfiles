@@ -20,7 +20,7 @@ let
 in
 {
   options.services.tokenUsage = {
-    enable = mkEnableOption "Claude Code / opencode / agy token-usage, cost and quota aggregation into this host's node-exporter textfile dir";
+    enable = mkEnableOption "coding-agent token usage, cost and quota collection on this host";
 
     textfileDir = mkOption {
       type = types.str;
@@ -57,8 +57,7 @@ in
       }
     ];
 
-    services.scheduledJobs.jobs.token-usage.description =
-      "Claude Code / opencode / agy のトークン使用量、コスト、残りクォータを集計する";
+    services.scheduledJobs.jobs.token-usage.description = "コーディングエージェントのトークン使用量、コスト、残りクォータを集計する";
 
     launchd.user.agents.token-usage = {
       serviceConfig = {
@@ -72,8 +71,9 @@ in
         set -euo pipefail
         ${pkgs.python3}/bin/python3 ${aggregateScript} \
           --prices ${pricesFile} \
-          --claude-projects-dir "$HOME/.claude/projects" \
           --opencode-db "$HOME/.local/share/opencode/opencode.db" \
+          --pi-sessions-dir "$HOME/.pi/agent/sessions" \
+          --agy-brain-dir "$HOME/.gemini/antigravity-cli/brain" \
           --out "${cfg.textfileDir}/token_usage.prom" \
           --agy /etc/profiles/per-user/${config.system.primaryUser}/bin/agy \
           --quota-header ${quotaHeader} \

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd -P)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir -p "$tmp/pi/proj" "$tmp/brain/conv1/.system_generated/logs"
+cat >"$tmp/pi/proj/s.jsonl" <<'EOF'
+{"type":"session","id":"pi-1"}
+{"type":"message","message":{"role":"assistant","model":"m1","usage":{"input":10,"output":2,"cacheRead":100,"cacheWrite":0,"cost":{"total":0.5}}}}
+{"type":"message","message":{"role":"assistant","model":"m1","usage":{"input":5,"output":1,"cacheRead":0,"cacheWrite":3,"cost":{"total":0.25}}}}
+EOF
+cat >"$tmp/brain/conv1/.system_generated/logs/transcript.jsonl" <<'EOF'
+{"type":"USER_INPUT","content":"hi"}
+{"model":"gemini-4-hydrogen-high","input_tokens":1000000,"output_tokens":0,"cache_read_tokens":1000000}
+{"model":"gemini-4-hydrogen-low","input_tokens":0,"output_tokens":1000000,"cache_read_tokens":0}
+EOF
+cat >"$tmp/agy" <<'EOF'
+#!/bin/sh
+echo '{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.25,"reset_time":"2026-12-16T15:51:10Z"},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}'
+EOF
+chmod +x "$tmp/agy"
+
+python3 -I "$here/aggregate.py" --prices "$here/prices.json" --opencode-db "$tmp/none.db" \
+  --pi-sessions-dir "$tmp/pi" --agy-brain-dir "$tmp/brain" --out "$tmp/out.prom" \
+  --agy "$tmp/agy" --quota-header "$here/quota-header.prom" --agy-quota-out "$tmp/quota.prom"
+
+expect() {
+  grep -qxF "$1" "$2" || {
+    echo "FAIL: missing line: $1" >&2
+    cat "$2" >&2
+    exit 1
+  }
+}
+expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="input"} 15' "$tmp/out.prom"
+expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="cache_write"} 3' "$tmp/out.prom"
+expect 'token_usage_cost_usd{agent="pi",session="pi-1",model="m1",approx="false"} 0.750000' "$tmp/out.prom"
+expect 'token_usage_tokens_total{agent="agy",session="conv1",model="gemini-4-hydrogen",type="cache_read"} 1000000' "$tmp/out.prom"
+expect 'token_usage_cost_usd{agent="agy",session="conv1",model="gemini-4-hydrogen",approx="true"} 9.075000' "$tmp/out.prom"
+expect 'agent_quota_remaining_ratio{agent="agy",group="gemini",window="weekly"} 0.25' "$tmp/quota.prom"
+expect 'agent_quota_resets_at_seconds{agent="agy",group="gemini",window="weekly"} 1797436270' "$tmp/quota.prom"
+expect 'agent_quota_remaining_ratio{agent="agy",group="3p",window="5h"} 1' "$tmp/quota.prom"
+if grep -q 'agent_quota_resets_at_seconds{agent="agy",group="3p"' "$tmp/quota.prom"; then
+  echo "FAIL: bucket without reset_time must not emit resets_at" >&2
+  exit 1
+fi
+echo ok
