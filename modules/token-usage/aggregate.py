@@ -22,7 +22,9 @@ scrape-config retention window instead of growing forever.
 import argparse
 import json
 import sqlite3
+import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 RETENTION_DAYS = 30
@@ -114,6 +116,26 @@ def opencode_usage(db_path, cutoff_ts):
         yield session_id, model.get("providerID", "unknown"), model.get("id", "unknown"), cost or 0.0, tokens
 
 
+def agy_quota(agy):
+    """Yields (group, window, remaining_fraction, reset_epoch_or_None) per `agy usage` bucket."""
+    out = subprocess.run(
+        [agy, "usage", "--json"], capture_output=True, text=True, check=True, timeout=120
+    ).stdout
+    for group in json.loads(out)["command"]["data"]["groups"]:
+        for bucket in group["buckets"]:
+            group_id, window = bucket["id"].rsplit("-", 1)
+            reset = bucket.get("reset_time")
+            yield group_id, window, bucket["remaining_fraction"], (
+                datetime.fromisoformat(reset).timestamp() if reset else None
+            )
+
+
+def write_atomic(path, text):
+    tmp = path + ".tmp"
+    Path(tmp).write_text(text)
+    Path(tmp).rename(path)
+
+
 def prom_escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -124,6 +146,9 @@ def main():
     ap.add_argument("--claude-projects-dir", required=True)
     ap.add_argument("--opencode-db", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--agy", required=True)
+    ap.add_argument("--quota-header", required=True)
+    ap.add_argument("--agy-quota-out", required=True)
     args = ap.parse_args()
 
     prices = load_prices(args.prices)
@@ -176,10 +201,15 @@ def main():
         # providers) have no meaningful market price - cost intentionally
         # omitted, token volume above still counts them.
 
-    out = "\n".join(cost_lines + token_lines) + "\n"
-    tmp = args.out + ".tmp"
-    Path(tmp).write_text(out)
-    Path(tmp).rename(args.out)
+    write_atomic(args.out, "\n".join(cost_lines + token_lines) + "\n")
+
+    quota_lines = [Path(args.quota_header).read_text().rstrip("\n")]
+    for group, window, remaining, reset in agy_quota(args.agy):
+        labels = f'agent="agy",group="{prom_escape(group)}",window="{prom_escape(window)}"'
+        quota_lines.append(f"agent_quota_remaining_ratio{{{labels}}} {remaining}")
+        if reset is not None:
+            quota_lines.append(f"agent_quota_resets_at_seconds{{{labels}}} {reset:.0f}")
+    write_atomic(args.agy_quota_out, "\n".join(quota_lines) + "\n")
 
 
 if __name__ == "__main__":

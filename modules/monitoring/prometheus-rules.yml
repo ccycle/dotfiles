@@ -61,7 +61,7 @@ groups:
           summary: "node_exporter cannot parse a .prom file in its textfile dir; see /var/log/node-exporter.log"
 
       - alert: TextfileMetricStale
-        expr: time() - node_textfile_mtime_seconds{file!~".*/(kiac_resume|self_healing_heartbeat|restic_prune)\\.prom"} > 172800
+        expr: time() - node_textfile_mtime_seconds{file!~".*/(kiac_resume|self_healing_heartbeat|restic_prune|claude_code_quota)\\.prom"} > 172800
         labels:
           severity: warning
         annotations:

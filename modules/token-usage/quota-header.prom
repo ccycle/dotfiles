@@ -1,0 +1,4 @@
+# HELP agent_quota_remaining_ratio Remaining fraction (0-1) of a coding agent's subscription quota window.
+# TYPE agent_quota_remaining_ratio gauge
+# HELP agent_quota_resets_at_seconds Unix time at which a coding agent's quota window resets.
+# TYPE agent_quota_resets_at_seconds gauge

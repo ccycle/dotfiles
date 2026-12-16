@@ -14,6 +14,13 @@ third-party monitoring project.
 - **The OTel env reaches Claude Code through the Nix-built `--settings` file**, merged from `services.tokenUsage.claudeSettings` only on hosts that enable this module.
   The repo-wide [Claude settings](../claude/settings.json) is shared by every host, and only the monitoring host has a Prometheus to send to.
   A `--settings` file's `env` does enable the exporter (measured 2026-12-16 against a throwaway Prometheus).
+- **Claude Code subscription quota comes from a statusLine script**, because the statusLine stdin JSON (`rate_limits`) is the only place Claude Code exposes it; OTel has no rate-limit metric.
+  The script rewrites `claude_code_quota.prom` on every render, so the file is as fresh as the last interactive Claude session.
+  It is exempt from `TextfileMetricStale`: days without Claude use are normal, and a stale value is harmless because consumers treat a window whose `resets_at` has passed as fully remaining.
+- **agy quota is polled with `agy usage --json` from this LaunchAgent**, which now runs every 5 minutes instead of daily so routing decisions see a quota at most 5 minutes old.
+  agy has no statusLine, and the call starts no session and spends no tokens.
+- **Both quota writers emit the same metric families** (`agent_quota_remaining_ratio`, `agent_quota_resets_at_seconds`, labels `agent`/`group`/`window`) and share [one HELP/TYPE header](quota-header.prom): node_exporter merges a family across textfiles only when the help text matches.
+  Claude's `used_percentage` is converted to a remaining fraction at write time so every consumer reads one direction.
 - **Runs as a user LaunchAgent (`launchd.user.agents`), not a root
   daemon.** It only ever reads this user's own `~/.claude/projects` and
   `~/.local/share/opencode/opencode.db`, and writes into a world-writable

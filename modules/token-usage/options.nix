@@ -11,10 +11,16 @@ let
   cfg = config.services.tokenUsage;
   pricesFile = ./prices.json;
   aggregateScript = ./aggregate.py;
+  quotaHeader = ./quota-header.prom;
+  claudeStatusline = pkgs.writeShellApplication {
+    name = "claude-statusline";
+    runtimeInputs = [ pkgs.jq ];
+    text = builtins.readFile ./claude-statusline.sh;
+  };
 in
 {
   options.services.tokenUsage = {
-    enable = mkEnableOption "Daily Claude Code / opencode token-usage & cost aggregation into this host's node-exporter textfile dir";
+    enable = mkEnableOption "Claude Code / opencode / agy token-usage, cost and quota aggregation into this host's node-exporter textfile dir";
 
     textfileDir = mkOption {
       type = types.str;
@@ -38,6 +44,10 @@ in
         OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://127.0.0.1:9090/api/v1/otlp/v1/metrics";
         OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE = "cumulative";
       };
+      statusLine = {
+        type = "command";
+        command = "${claudeStatusline}/bin/claude-statusline ${cfg.textfileDir} ${quotaHeader}";
+      };
     };
 
     assertions = [
@@ -47,12 +57,13 @@ in
       }
     ];
 
-    services.scheduledJobs.jobs.token-usage.description = "Claude Code / opencode のトークン使用量とコストを集計する";
+    services.scheduledJobs.jobs.token-usage.description =
+      "Claude Code / opencode / agy のトークン使用量、コスト、残りクォータを集計する";
 
     launchd.user.agents.token-usage = {
       serviceConfig = {
         RunAtLoad = true;
-        StartInterval = 86400;
+        StartInterval = 300;
         StandardOutPath = "/var/tmp/token-usage.log";
         StandardErrorPath = "/var/tmp/token-usage.log";
       };
@@ -63,7 +74,10 @@ in
           --prices ${pricesFile} \
           --claude-projects-dir "$HOME/.claude/projects" \
           --opencode-db "$HOME/.local/share/opencode/opencode.db" \
-          --out "${cfg.textfileDir}/token_usage.prom"
+          --out "${cfg.textfileDir}/token_usage.prom" \
+          --agy /etc/profiles/per-user/${config.system.primaryUser}/bin/agy \
+          --quota-header ${quotaHeader} \
+          --agy-quota-out "${cfg.textfileDir}/agy_quota.prom"
       '';
     };
   };
