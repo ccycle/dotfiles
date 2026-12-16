@@ -118,6 +118,8 @@ if command -v herdr-contents >/dev/null 2>&1 && [ -n "$ws_id" ]; then
   if [ -n "$summary" ]; then
     herdr-contents set-summary --workspace "$ws_id" "$summary" >/dev/null 2>&1 || true
   fi
+  dispatched_note="$(date +%F): dispatched --kind $kind${model:+ --model $model}"
+  herdr-contents note --workspace "$ws_id" --append "$dispatched_note" >/dev/null 2>&1 || true
   while IFS= read -r ref_url; do
     [ -n "$ref_url" ] && herdr-contents add --workspace "$ws_id" --added-by dispatch "$ref_url" >/dev/null 2>&1 || true
   done < <(grep -oE 'https?://[^[:space:]>)\]"'\'']+/(pulls?|issues)/[0-9]+[^[:space:]>)\]"'\'']*' "$prompt_file" | head -n 5 || true)

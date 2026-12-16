@@ -27,7 +27,7 @@ case "$1 $2" in
 esac
 SH
 chmod +x "$tmp/bin/herdr"
-printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n' >"$tmp/bin/herdr-contents"
+printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-contents"
 chmod +x "$tmp/bin/herdr-contents"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
@@ -37,7 +37,7 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/bin/curl"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start"
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note"
 echo "do the thing" >"$tmp/prompt"
 
 check "idle agent in existing worktree receives the prompt" \
@@ -76,5 +76,7 @@ check "--weight starts the routed kind and model" \
     grep -qx 'agent start x --kind claude --pane p9 -- --model sonnet' $tmp/start"
 check "--weight with --kind is refused" \
   bash -c "cd $repo && ! $here/dispatch.sh --name x --base main --weight light --kind claude --prompt-file $tmp/prompt 2>/dev/null"
+check "worktree creation appends a note naming the kind and model" \
+  bash -c "cd $repo && : >$tmp/note && $here/dispatch.sh --name x --base main --kind claude --model sonnet --prompt-file $tmp/prompt >/dev/null && grep -q '^--append .*: dispatched --kind claude --model sonnet$' $tmp/note"
 
 exit "$failures"
