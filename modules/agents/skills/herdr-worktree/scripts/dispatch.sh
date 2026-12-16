@@ -4,6 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--summary <text>]
+       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--summary <text>]
        dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
@@ -21,6 +22,9 @@ commit is refused.
                    working or blocked.
   --model <id>     Forwarded to the agent CLI as `--model <id>`.
                    Omit it to use the agent CLI's own default.
+  --weight <w>     Instead of --kind and --model, let route.sh pick both from
+                   the remaining agent quota in the local Prometheus; prints
+                   each candidate's quota to stderr.
   --summary <text> Optional one-line summary recorded in herdr-contents.
 EOF
 }
@@ -30,7 +34,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model='' into='' summary=''
+name='' prompt_file='' base='' kind='' model='' into='' summary='' weight=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -40,6 +44,7 @@ while [ $# -gt 0 ]; do
   --model) model=${2:?--model needs a value} ;;
   --into) into=${2:?--into needs a value} ;;
   --summary) summary=${2:?--summary needs a value} ;;
+  --weight) weight=${2:?--weight needs a value} ;;
   -h | --help)
     usage
     exit 0
@@ -64,7 +69,7 @@ prompt+="
 Evidence in this prompt was read at commit $evidence_commit. Before implementing, run \`git merge-base --is-ancestor $evidence_commit HEAD\`; if it fails, HEAD lacks that evidence: rebase onto a ref that contains $evidence_commit first. Then run \`git log --oneline $evidence_commit..HEAD -- <paths this prompt cites>\`; if it lists commits, re-check the finding against HEAD first."
 
 if [ -n "$into" ]; then
-  for v in name base kind model summary; do
+  for v in name base kind model summary weight; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
   path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
@@ -79,6 +84,16 @@ if [ -n "$into" ]; then
   herdr agent prompt "$target" "$prompt"
   printf 'Sent prompt to existing agent %s (%s, was %s)\n' "$target" "$into" "$status"
   exit 0
+fi
+
+if [ -n "$weight" ]; then
+  [ -z "$kind$model" ] || die "--weight picks --kind and --model itself; pass either --weight or --kind/--model"
+  route=$("$(dirname "${BASH_SOURCE[0]}")/route.sh" --weight "$weight" --prometheus http://127.0.0.1:9090) ||
+    die "route.sh could not read agent quota from Prometheus; pass --kind (and --model) instead"
+  jq -r '.candidates[] | "dispatch: \(.kind) \(.quota // "") \(if .ok then (if .pressured then "pressured" else "ok" end) else "skipped" end): \(.why)"' <<<"$route" >&2
+  kind=$(jq -r '.kind' <<<"$route")
+  model=$(jq -r '.model // empty' <<<"$route")
+  printf 'dispatch: --weight %s chose kind %s, model %s\n' "$weight" "$kind" "${model:-default}" >&2
 fi
 
 for v in name base kind; do

@@ -84,11 +84,11 @@ Only add this instruction if the user explicitly requested it in the task.
 
 **`--kind <kind>`**: Agent kind passed to `herdr agent start --kind` (any value
 `herdr agent start --help` lists, e.g. `claude`, `opencode`, `pi`, `codex`).
-Omitted → `claude`. Applies to every task in the invocation.
+Omitted → `dispatch.sh` picks the kind with `--weight` (see "herdr backend"). Applies to every task in the invocation.
 
 **`--model <id>`**: Model for the spawned agent, forwarded after `--` as
 `--model <id>` (claude, opencode, and pi all accept that flag; for other kinds,
-check `<kind> --help` and use its equivalent). Omitted → pass nothing and let
+check `<kind> --help` and use its equivalent). Omitted together with `--kind` → `dispatch.sh` picks the model with `--weight`; omitted with `--kind` given → pass nothing and let
 the agent CLI use its own default. Never invent a model ID.
 
 **`--base <ref>`**: Ref that the new worktrees branch from, passed to `dispatch.sh
@@ -153,13 +153,18 @@ For each task, after writing the prompt file, run from the current directory:
 
 ```bash
 ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <worktree-name> --prompt-file "$tmpfile" \
-  --base <base> --kind <kind> [--model <id>]
+  --base <base> (--kind <kind> [--model <id>] | --weight light|heavy)
 ```
 
 `<base>` is the ref chosen in "Choosing the base".
 
-`<kind>` is the `--kind` flag's value, or `claude` when it was omitted.
-Pass `--model` only when the user gave one.
+When the user gave `--kind` (and optionally `--model`), pass them.
+Otherwise pass `--weight` and let `dispatch.sh` pick the agent and model from the remaining quota (`route.sh --help` has the rules):
+
+- `light`: doc edits, small scripts with a clear spec, single-file fixes, lint fixes, PR creation.
+- `heavy`: multi-module design, debugging with an unknown cause, judgment across the repository.
+
+Report the choice `dispatch.sh` prints to stderr. If it fails because Prometheus is unreachable (a host without the monitoring stack), rerun with `--kind claude`, adding `--model sonnet` for a light task.
 For a task that belongs to an existing worktree, run instead:
 
 ```bash

@@ -69,7 +69,7 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
   Before writing a claim about what a file or command does, read the file at the cited lines or run the command in this session, and quote what you saw (`path:line` plus the line, or the command plus its output); the conversation's memory of the code is not evidence.
   Then run:
   ```bash
-  ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base main --kind claude
+  ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base main --weight <light|heavy>
   ```
   `--base main`, never the current branch: it is the merged branch, and main may have moved past it.
 

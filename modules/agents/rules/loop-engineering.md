@@ -102,7 +102,7 @@ Applies when `HERDR_ENV=1` and the user gives a new request in a session that is
 A request is independent when it can be done and merged without any unmerged change of the current branch, and the current task does not need its result.
 
 - Do not start an independent request in this session, however small it is.
-  Write a self-contained prompt file (relative paths only, all needed context included), then run `~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base <default-branch> --kind claude`.
+  Write a self-contained prompt file (relative paths only, all needed context included), then run `~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <kebab-name> --prompt-file <file> --base <default-branch> --weight <light|heavy>` (the herdr-worktree skill defines the weights).
   Resolve `<default-branch>` with `git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'`.
   Do not read or investigate the codebase for it; the dispatched agent does that.
 - Before creating a worktree, check whether the request relates to work that already has one.

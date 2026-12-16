@@ -22,14 +22,22 @@ case "$1 $2" in
 "agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"}]}}' ;;
 "agent prompt") echo "$4" >>"$HERDR_LOG" ;;
 "worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
-"agent start") ;;
+"agent start") echo "$*" >>"$START_LOG" ;;
 *) exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/herdr"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n' >"$tmp/bin/herdr-contents"
 chmod +x "$tmp/bin/herdr-contents"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary"
+cat >"$tmp/bin/curl" <<'SH'
+#!/bin/sh
+case "$*" in
+*remaining*) echo '{"data":{"result":[{"metric":{"agent":"claude-code","group":"claude","window":"5h"},"value":[0,"0.95"]}]}}' ;;
+*) echo '{"data":{"result":[]}}' ;;
+esac
+SH
+chmod +x "$tmp/bin/curl"
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start"
 echo "do the thing" >"$tmp/prompt"
 
 check "idle agent in existing worktree receives the prompt" \
@@ -63,5 +71,10 @@ check "heading becomes the summary" \
   bash -c "cd $repo && : >$tmp/summary && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/titled >/dev/null && [ \"\$(cat $tmp/summary)\" = 'Title here' ]"
 check "no heading falls back to first body line" \
   bash -c "cd $repo && : >$tmp/summary && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/untitled >/dev/null && [ \"\$(cat $tmp/summary)\" = 'first body line' ]"
+check "--weight starts the routed kind and model" \
+  bash -c "cd $repo && : >$tmp/start && $here/dispatch.sh --name x --base main --weight light --prompt-file $tmp/prompt >/dev/null 2>&1 &&
+    grep -qx 'agent start x --kind claude --pane p9 -- --model sonnet' $tmp/start"
+check "--weight with --kind is refused" \
+  bash -c "cd $repo && ! $here/dispatch.sh --name x --base main --weight light --kind claude --prompt-file $tmp/prompt 2>/dev/null"
 
 exit "$failures"
