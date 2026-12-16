@@ -79,7 +79,7 @@ cat >"$tmp/stub/curl" <<'STUB'
 echo "$*" >>"$CURL_LOG"
 merged=false
 [ -e "$MERGED_MARK" ] && merged=true
-echo "{\"merged\":$merged,\"state\":\"open\",\"head\":{\"sha\":\"$HEAD_SHA\"}}"
+echo "{\"merged\":$merged,\"state\":\"open\",\"base\":{\"ref\":\"${BASE_REF:-main}\"},\"head\":{\"sha\":\"$HEAD_SHA\"}}"
 STUB
 cat >"$tmp/stub/git" <<'STUB'
 #!/usr/bin/env bash
@@ -115,6 +115,14 @@ check "merge.sh refuses an already merged PR before reading the token" \
     "$tmp/skills/triage-prs/scripts/merge.sh" 104 2>&1)" "refusing to merge #104: already merged"
 check "merge.sh asked the curl stub, not Forgejo, for PR #104" \
   "$(cat "$tmp/curl.log")" "-fsS https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles/pulls/104"
+
+: >"$tmp/curl.log"
+out="$(BASE_REF=agent-cost-routing-p2 run_merge 1 0)"
+code=$?
+check "merge.sh refuses a PR whose base is not main" "$code" 1
+check "merge.sh names the base and the retarget fix" \
+  "$([[ $out == *"base is agent-cost-routing-p2, not main; retarget it"* ]] && echo yes)" yes
+check "merge.sh never POSTed /merge for a non-main base" "$(grep -c -- '-X POST' "$tmp/curl.log" || true)" 0
 
 out="$(run_merge 0 0)"
 code=$?

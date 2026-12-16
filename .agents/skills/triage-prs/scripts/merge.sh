@@ -14,6 +14,8 @@ die() {
 pr="$(curl -fsS "$api/pulls/$n")"
 [ "$(jq -r .merged <<<"$pr")" = false ] || die "already merged"
 [ "$(jq -r .state <<<"$pr")" = open ] || die "not open"
+base="$(jq -r .base.ref <<<"$pr")"
+[ "$base" = main ] || die "base is $base, not main; retarget it (PATCH pulls/$n {\"base\":\"main\"}) after its base PR lands"
 sha="$(jq -r .head.sha <<<"$pr")"
 
 git fetch -q origin
