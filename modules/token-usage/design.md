@@ -8,6 +8,12 @@ third-party monitoring project.
 
 ## Why This Structure
 
+- **Claude Code reports its own usage over OTLP, straight into Prometheus's OTLP receiver** (`/api/v1/otlp`), not through Alloy.
+  Claude Code's OTel metrics label each sample with `query_source` (main or subagent) and `effort`, which the transcript-based aggregation dropped, and Prometheus can ingest OTLP itself, so a metrics pipeline in Alloy would add a hop with nothing to do.
+  Prometheus needs cumulative temporality.
+- **The OTel env reaches Claude Code through the Nix-built `--settings` file**, merged from `services.tokenUsage.claudeSettings` only on hosts that enable this module.
+  The repo-wide [Claude settings](../claude/settings.json) is shared by every host, and only the monitoring host has a Prometheus to send to.
+  A `--settings` file's `env` does enable the exporter (measured 2026-12-16 against a throwaway Prometheus).
 - **Runs as a user LaunchAgent (`launchd.user.agents`), not a root
   daemon.** It only ever reads this user's own `~/.claude/projects` and
   `~/.local/share/opencode/opencode.db`, and writes into a world-writable

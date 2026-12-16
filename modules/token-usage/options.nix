@@ -21,9 +21,25 @@ in
       default = "/var/lib/node-exporter-textfile";
       description = "node-exporter textfile collector directory on this host (see modules/monitoring/options.nix's nodeExporterTextfileDir).";
     };
+
+    claudeSettings = mkOption {
+      type = types.attrs;
+      readOnly = true;
+      description = "Claude Code settings fragment that modules/claude merges into its --settings file on hosts with this module enabled.";
+    };
   };
 
   config = mkIf cfg.enable {
+    services.tokenUsage.claudeSettings = {
+      env = {
+        CLAUDE_CODE_ENABLE_TELEMETRY = "1";
+        OTEL_METRICS_EXPORTER = "otlp";
+        OTEL_EXPORTER_OTLP_METRICS_PROTOCOL = "http/protobuf";
+        OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://127.0.0.1:9090/api/v1/otlp/v1/metrics";
+        OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE = "cumulative";
+      };
+    };
+
     assertions = [
       {
         assertion = config.services.monitoring.enable;
