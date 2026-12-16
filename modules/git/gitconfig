@@ -80,4 +80,5 @@
 [include]
     path = github/gitconfig
     path = ghq/gitconfig
+    path = dotfiles/gitconfig
     path = user/gitconfig
