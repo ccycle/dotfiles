@@ -176,8 +176,31 @@ printf '#!/usr/bin/env bash\nexit 4\n' >"$self/ci-state.sh"
 check "triage.sh reports a cancelled run instead of delegating it" \
   "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 CI cancelled (no run failed)')" 1
 printf '#!/usr/bin/env bash\nexit 1\n' >"$self/ci-state.sh"
-check "triage.sh still delegates a failed run" \
-  "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 CI failed')" 1
+check "triage.sh leaves a failed run to the PR's own agent when that agent runs it" \
+  "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 CI failed on .*, fix it in this pane$')" 1
+cat >"$tmp/stub/herdr" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$HERDR_LOG"
+case "$1 $2" in
+"tab create") echo '{"result":{"root_pane":{"pane_id":"wN:p9"}}}' ;;
+esac
+STUB
+chmod +x "$tmp/stub/herdr"
+export HERDR_LOG="$tmp/herdr.log"
+triage_other_pane() {
+  : >"$HERDR_LOG"
+  printf '#!/usr/bin/env bash\nprintf "5\\tclean\\tHEAD\\tyes\\tfailure\\t%s\\t%s\\n"\n' "$1" "$2" >"$self/prs.sh"
+  HERDR_PANE_ID=wY:p1 PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" "$self/triage.sh" 5 | grep -v '^log:'
+}
+out="$(triage_other_pane wX:p2 idle)"
+check "triage.sh prompts the PR's agent on a failed run" "$out" "#5 CI failed on $(git -C "$tmp/main" rev-parse HEAD), prompted wX:p2"
+check "the prompt goes to the PR's pane and names the PR and the failure" \
+  "$(grep -c '^agent prompt wX:p2 PR #5 (clean) needs a fix' "$HERDR_LOG") $(grep -c '^CI failed on .* investigate-forgejo-ci' "$HERDR_LOG")" "1 1"
+out="$(triage_other_pane none none)"
+check "triage.sh starts an agent in the PR's worktree when it has none" \
+  "$(grep -c "^tab create --cwd .*/clean --label clean --no-focus$" "$HERDR_LOG") $(grep -c '^agent start clean --kind claude --pane wN:p9' "$HERDR_LOG")" "1 1"
+check "triage.sh prompts the agent it started" "${out##*, }" "prompted wN:p9"
+printf '#!/usr/bin/env bash\nprintf "5\\tb\\tHEAD\\tyes\\tsuccess\\twX:p1\\tworking\\n"\n' >"$self/prs.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$self/ci-state.sh"
 check "triage.sh merges a busy agent's PR when that agent itself runs it" \
   "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 merged')" 1

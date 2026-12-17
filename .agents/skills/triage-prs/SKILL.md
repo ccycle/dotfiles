@@ -24,31 +24,16 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
    Only one `triage.sh` runs per repository at a time, across worktrees: another run exits at once and names the holder's pid and herdr workspace.
    Rerun it with `--wait` to start after the holder finishes, against the main it left.
 
-2. For each line that says `delegate to <pane>`, prompt that agent (below), wait for it, then run `triage.sh <pr>` again for that PR alone.
-   The agent finishing its turn does not mean CI passed; `triage.sh` checks CI and signatures itself.
-   A line `CI cancelled (no run failed)` is not a failure: the server or runner stopped the run, so nothing is delegated; push a new commit to rerun it, or wait.
-   For a CI failure, find the cause with the [investigate-forgejo-ci skill](../investigate-forgejo-ci/SKILL.md) first and put it in the prompt.
+2. On a rebase conflict or a CI failure, `triage.sh` prompts the PR's agent itself and moves on to the next PR; it does not wait for the fix.
+   For each line that ends in `prompted <pane>`, run `herdr agent wait <pane> --timeout 3600000`, then `triage.sh <pr>` again for that PR alone (see the [herdr skill](../../../modules/agents/skills/herdr/SKILL.md)).
+   Do not read the agent's screen: the agent finishing its turn does not mean CI passed, and the next `triage.sh` run is the verdict.
    After two failed rounds on one PR, leave it and report it.
+   A line ending in `fix it in this pane` means you are the PR's agent: fix it yourself.
+   A line with `not delegated` or `prompting <pane> failed` names why; report it.
+   A line `CI cancelled (no run failed)` is not a failure: the server or runner stopped the run, so nothing is delegated; push a new commit to rerun it, or wait.
+   `triage.sh` skips a PR whose agent is `working` or `blocked`, unless that agent is the one running it; come back to it later, or report it if it stays blocked.
 
 3. Report: PRs merged (number and head SHA), PRs left open with the reason, and PRs that appeared during the run.
-
-## Delegating a failure
-
-Use the pane from the `triage.sh` line as the target of `herdr agent` (see the [herdr skill](../../../modules/agents/skills/herdr/SKILL.md)); agents are not always named after their branch.
-`triage.sh` skips a PR whose agent is `working` or `blocked`, unless that agent is the one running it; come back to it later, or report it if it stays blocked.
-If the worktree has no agent (`none` in `prs.sh`), run `herdr tab create --cwd <worktree> --label <branch>`, then `herdr agent start <branch> --kind claude --pane <root_pane>`.
-
-Send the prompt with `herdr agent prompt <pane> "<prompt>" --wait --timeout 3600000 >/dev/null`.
-Do not read the agent's screen; the next `triage.sh` run is the verdict.
-Fill in this template:
-
-```text
-PR #<n> (<branch>) needs a fix before it can merge. origin/main is now <origin/main sha>.
-<Rebase conflict in <files>, from <PR or commit that landed>. Rebase onto origin/main and resolve by <keeping both changes | ...>.>
-<CI failed on <head>: <failing context and the error line>. Fix it.>
-Bar: verify-change passes for <affected profile>; every commit is signed (git verify-commit); push with git push --force-with-lease.
-Do not merge the PR. Reply with one line: the new head SHA.
-```
 
 ## Related skills
 

@@ -50,6 +50,33 @@ fi
 log="$(mktemp -t triage-prs.XXXXXX)" || exit 2
 echo "log: $log"
 
+delegate() {
+  local n="$1" branch="$2" pane="$3" wt="$4" line="$5" problem="$6"
+  if [ "$pane" = "${HERDR_PANE_ID-}" ]; then
+    echo "$line, fix it in this pane"
+    return
+  fi
+  [ -n "$wt" ] || {
+    echo "$line, not delegated: no local worktree for $branch"
+    return
+  }
+  if [ "$pane" = none ]; then
+    pane="$(herdr tab create --cwd "$wt" --label "$branch" --no-focus 2>>"$log" | jq -er .result.root_pane.pane_id)" &&
+      herdr agent start "$branch" --kind claude --pane "$pane" >>"$log" 2>&1 || {
+      echo "$line, not delegated: starting an agent in $wt failed; see the log"
+      return
+    }
+  fi
+  herdr agent prompt "$pane" "PR #$n ($branch) needs a fix before it can merge. origin/main is now $(git -C "$here" rev-parse origin/main).
+$problem
+Bar: verify-change passes for the affected profile; every commit is signed (git verify-commit); push with git push --force-with-lease.
+Do not merge the PR. Reply with one line: the new head SHA." --wait --until working --until blocked --timeout 60000 >>"$log" 2>&1 || {
+    echo "$line, prompting $pane failed; see the log"
+    return
+  }
+  echo "$line, prompted $pane"
+}
+
 for n in "$@"; do
   row="$("$here/prs.sh" 2>>"$log" | awk -F'\t' -v n="$n" '$1 == n')"
   [ -n "$row" ] || {
@@ -66,14 +93,15 @@ for n in "$@"; do
     ;;
   esac
   sha="$(git -C "$here" rev-parse "$head")"
+  wt="$(git -C "$here" worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w = substr($0, 10)} $0 == b {print w}')"
   if [ "$on_main" = no ]; then
-    wt="$(git -C "$here" worktree list --porcelain | awk -v b="branch refs/heads/$branch" '/^worktree /{w = substr($0, 10)} $0 == b {print w}')"
     [ -n "$wt" ] || {
       echo "#$n skip: no local worktree for $branch"
       continue
     }
     sha="$("$rebase_push" "$wt" origin main true 2>>"$log")" || {
-      echo "#$n rebase failed, delegate to $pane: $sha"
+      delegate "$n" "$branch" "$pane" "$wt" "#$n rebase failed: $sha" \
+        "Rebase conflict: $sha. Rebase onto origin/main and resolve it, keeping the intent of both sides."
       continue
     }
   fi
@@ -81,7 +109,8 @@ for n in "$@"; do
   case $? in
   0) ;;
   1)
-    echo "#$n CI failed on $sha, delegate to $pane"
+    delegate "$n" "$branch" "$pane" "$wt" "#$n CI failed on $sha" \
+      "CI failed on $sha. Find the cause with the investigate-forgejo-ci skill and fix it."
     continue
     ;;
   4)
