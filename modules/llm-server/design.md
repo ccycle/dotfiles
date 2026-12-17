@@ -143,21 +143,21 @@ Inference uses Metal. Metal access from root daemons is uncertain on
 macOS. A user agent (`launchd.user.agents`) matches the cachix
 watch-store precedent and guarantees Metal works.
 
-## Why modelsDir Defaults to Ollama's Own Store
+## Why Weights and KV Cache Stay on the Internal Disk
 
-`custom.storage.volumes.llm-server` typically points at
-`~/.ollama/models` (Ollama's own default) rather than the shared
-external storage volume used by the other services:
+`custom.storage.volumes.llm-server` (model weights) and `kvCacheDir` (the persistent KV cache) both point under `~/Library/Caches`, in separate directories, instead of the external volume the other services share:
 
-1. **Permissions.** The other services run as root daemons, so
-   `/var/lib/<service>` is writable by them. llm-server runs as a user
-   agent, and `/var/lib` is root-owned. `~/.ollama` is already
-   user-owned.
-2. **Convention.** Matching Ollama's default means the CLI and the
-   server agree on the store without extra configuration.
+1. **TCC.** llm-server is a user agent that reads its files on the host, not through Docker, and macOS denies such jobs access to external volumes (see [the storage design](../storage/design.md)). The host-volume assertion fails evaluation for a `/Volumes` path in either option.
+2. **No speed to gain.** Measured with fio on 2026-12-17 (direct I/O, 16 GiB file, one run each), the internal SSD and the WD_BLACK SN850X over Thunderbolt 5 are in the same class: sequential read 4.5 vs 5.2 GB/s, sequential write 6.2 vs 4.5 GB/s, 4 KiB random read 110k vs 82k IOPS.
+3. **Room.** The internal disk has about 500 GB free; the catalog uses 116 GB and the KV cache is capped at `kvCacheDiskSize`.
 
-Each service in `custom.storage.volumes` is independent, so this does
-not affect where other services store their data.
+## Why a Persistent KV Cache
+
+Ollama 0.40.22 accepts the undocumented `OLLAMA_KV_CACHE_DIR` and `OLLAMA_KV_CACHE_DISK_SIZE` (they appear in its logged server config).
+With them set, prompt prefixes survive a model unload.
+Measured on 2026-12-17 with `qwen3.6:35b-mlx` and a 7.9k-token prompt: cold prefill 9.29 s; the same prompt after unloading and reloading the model (4.6 s load) prefilled in 0.044 s from the disk cache, which used 702 MB.
+One loaded model at a time and an idle `ttl` mean agent sessions regularly lose their in-memory prefix, so this turns most re-prefills into a disk read.
+The cost is write volume on the soldered internal SSD; the size cap bounds space, not writes.
 
 ## Why Both HTTP and HTTPS (ca.caddy Pattern)
 
@@ -188,6 +188,8 @@ WireGuard encryption makes HTTP safe on the tailnet.
 - First chat request per model takes tens of seconds (model load).
 - Port 11434 on 127.0.0.1 must not collide with another Ollama (e.g.
   Ollama.app).
+- The KV cache knobs are undocumented upstream and may change with an
+  Ollama bump; check the "server config" log line after upgrading.
 - The first provisioning run downloads every catalog model; a Hugging
   Face import needs room for its full bf16 checkpoint (~70 GB) inside
   `modelsDir` until quantization finishes.

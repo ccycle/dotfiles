@@ -21,9 +21,6 @@ in
       }
     ];
 
-    # No subpath appended: vol points directly at Ollama's own default
-    # model store (~/.ollama/models), matching upstream convention instead
-    # of inventing a new directory layout.
     services.llm-server.modelsDir = mkDefault vol;
     services.llm-server.mountPoint = mkIf (hasPrefix "/Volumes/" vol) (mkDefault vol);
   };

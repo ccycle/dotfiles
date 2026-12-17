@@ -70,6 +70,16 @@ in
       default = "";
     };
 
+    kvCacheDir = mkOption {
+      type = types.str;
+      description = "Directory for Ollama's persistent on-disk KV cache (OLLAMA_KV_CACHE_DIR), kept apart from modelsDir.";
+    };
+
+    kvCacheDiskSize = mkOption {
+      type = types.strMatching "[0-9]+(MiB|GiB)";
+      description = "Size cap of the on-disk KV cache (OLLAMA_KV_CACHE_DISK_SIZE), e.g. \"64GiB\".";
+    };
+
     ttl = mkOption {
       type = types.int;
       default = 3600;
@@ -114,10 +124,12 @@ in
       script = ''
         ${optionalString (cfg.mountPoint != "") (waitForMount cfg.mountPoint)}
 
-        mkdir -p "${cfg.modelsDir}"
+        mkdir -p "${cfg.modelsDir}" "${cfg.kvCacheDir}"
 
         export OLLAMA_HOST=127.0.0.1:${toString cfg.port}
         export OLLAMA_MODELS="${cfg.modelsDir}"
+        export OLLAMA_KV_CACHE_DIR="${cfg.kvCacheDir}"
+        export OLLAMA_KV_CACHE_DISK_SIZE=${cfg.kvCacheDiskSize}
         export OLLAMA_CONTEXT_LENGTH=${toString contextLength}
         export OLLAMA_KEEP_ALIVE=${toString cfg.ttl}s
         export OLLAMA_MAX_LOADED_MODELS=1

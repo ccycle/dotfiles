@@ -11,7 +11,7 @@ without hardcoding a path in tracked Nix files. The actual values are committed 
 An earlier version exposed one `custom.storage.volumeRoot` used by every
 service. That broke down once a service needed a different placement than
 the rest — e.g. llm-server's model cache belongs on the internal disk
-(`~/.ollama/models`, matching Ollama's own default) while
+(see [the llm-server design](../llm-server/design.md)) while
 forgejo/immich/gitlab/monitoring/opencloud share an external volume. Moving
 to `custom.storage.volumes` (an attrset keyed by service name) lets each
 service opt into its own path independently.

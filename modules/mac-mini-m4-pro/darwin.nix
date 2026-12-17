@@ -92,6 +92,12 @@
   # unsigned commits (no server signing key), so rebase locally instead.
   custom.lm-studio.enable = true;
   services.llm-server.enable = true;
+  services.llm-server.kvCacheDir = "/Users/ccycle/Library/Caches/ollama-kv-cache";
+  services.llm-server.kvCacheDiskSize = "64GiB";
+  custom.gpuWiredLimit = {
+    enable = true;
+    reservedMB = 16384;
+  };
   services.opencode-web.enable = true;
   services.pi-web.enable = true;
   services.t3code = {

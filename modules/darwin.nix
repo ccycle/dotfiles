@@ -14,6 +14,7 @@
     ./forgejo/darwin.nix
     ./home-manager-backup/darwin.nix
     ./ghostty/darwin.nix
+    ./gpu-wired-limit/darwin.nix
     ./git/darwin.nix
     ./gitlab/darwin.nix
     ./herdr/darwin.nix
