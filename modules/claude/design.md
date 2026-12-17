@@ -18,6 +18,28 @@ Claude Code merges the `--settings` layer on top of the user file, so tracked va
 - Only the wrapped `claude` on `PATH` reads the tracked file. A Claude Code binary launched some other way (an IDE extension, the desktop app) sees only `~/.claude/settings.json`.
 - A runtime write that conflicts with a tracked key is silently overridden by the tracked value; change the tracked file to change it.
 
+## Local Model via Ollama's Anthropic API (`claude-local`)
+
+Ollama 0.40.22 serves `/v1/messages` natively (messages, streaming, tools, thinking), so Claude Code reaches the local server through environment variables and needs no translation proxy. Verified on 2026-12-17 against the running server with Claude Code 2.1.337: both a `-p` reply and a `Read` tool call through `http://llm.mac-mini-m4-pro.internal` succeeded.
+
+`claude-local` in [home.nix](home.nix) is a sibling of the cloud `claude` wrapper. It:
+
+- unsets `ANTHROPIC_API_KEY` so a cloud key cannot be sent to the local server;
+- sets `ANTHROPIC_BASE_URL` to the catalog's `provider.baseURL` without its `/v1` suffix (Claude Code appends `/v1/messages`);
+- sets `ANTHROPIC_AUTH_TOKEN=ollama` (Ollama ignores the value, Claude Code requires non-empty auth);
+- sets `ANTHROPIC_MODEL` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` from the catalog's `codingAgentModel` and that model's `contextLength`, which removes Claude Code's 1M-token assumption for an unrecognized id;
+- keeps the same `--settings` layer as `claude`.
+
+The default `claude` wrapper is unchanged, so cloud Claude Pro/Max auth and sessions are untouched.
+
+Trade-offs and limits:
+
+- A translation proxy (LiteLLM or claude-code-router) was rejected: the native endpoint removes a daemon, a config file, and a failure mode.
+- Ollama does not implement `/v1/messages/count_tokens`, prompt caching, `tool_choice`, or `metadata`; `claude -p` tolerated the missing count endpoint, but token counts and caching differ from Anthropic.
+- Claude Code's auto-mode classifier warns that it is not compatible with a non-Anthropic gateway; permission prompts remain the fallback.
+- `claude-local` still loads the tracked settings, so OTel metrics reach the monitoring stack. Local turns carry no subscription `rate_limits`, so the statusline quota file in [claude-statusline.sh](../token-usage/claude-statusline.sh) is not rewritten.
+- The local model lineup and memory limits live in [the LLM server design](../llm-server/design.md).
+
 ## rm Guard Decisions
 
 The rm guard answers `allow` only for a single plain `rm` command, because a hook `allow` skips every other permission check for the whole command line.

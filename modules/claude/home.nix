@@ -8,6 +8,12 @@
 }:
 let
   tokenUsage = osConfig.services.tokenUsage;
+  catalog = builtins.fromJSON (builtins.readFile ../llm-server/catalog.json);
+  localModel = catalog.codingAgentModel;
+  localModelEntry =
+    catalog.models.${localModel}
+      or (throw "llm-server catalog has no codingAgentModel '${localModel}'");
+  localBaseUrl = lib.removeSuffix "/v1" catalog.provider.baseURL;
   settings = pkgs.writeText "claude-settings.json" (
     builtins.toJSON (
       lib.recursiveUpdate (lib.importJSON ./settings.json) (
@@ -23,6 +29,14 @@ in
 {
   home.packages = [
     (pkgs.writeShellScriptBin "claude" ''
+      exec ${claude}/bin/claude --settings ${settings} "$@"
+    '')
+    (pkgs.writeShellScriptBin "claude-local" ''
+      unset ANTHROPIC_API_KEY
+      export ANTHROPIC_BASE_URL=${lib.escapeShellArg localBaseUrl}
+      export ANTHROPIC_AUTH_TOKEN=ollama
+      export ANTHROPIC_MODEL=${lib.escapeShellArg localModel}
+      export CLAUDE_CODE_MAX_CONTEXT_TOKENS=${toString localModelEntry.contextLength}
       exec ${claude}/bin/claude --settings ${settings} "$@"
     '')
   ];
