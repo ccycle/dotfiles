@@ -38,7 +38,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "agent:quota_remaining_ratio",
+          "expr": "label_replace(agent:quota_remaining_ratio, \"group\", \"Claude and GPT models\", \"group\", \"3p\")",
           "legendFormat": "{{agent}} {{group}} {{window}}",
           "instant": true
         }
