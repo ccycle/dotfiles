@@ -36,13 +36,60 @@ the same prefix; thinking off; medians of the warm runs):
 | MTPLX 3.0.1 Qwen4-35B-A3B Optimized-Speed    | 746           | 74.5         | full re-prefill each turn |
 | Strata 0.2.29 Qwen4-35B-A3B Balanced         | 146           | 57.6         | prefix still cached       |
 
-`qwen3.6:35b-mlx` stays the default because it is the fastest.
-`qwen4:35b-a3b-nvfp4` is the catalog's Qwen4 because it is the only
-Qwen4 build that both fits beside this host's other services (about
-47 GB used with it loaded) and keeps every client's prefix cached.
-Its manifest requires Ollama 0.40.21 or later.
+`qwen3.6:35b-mlx` has the fastest decode (85.8 tok/s vs 62.6 for
+`qwen4:35b-a3b-nvfp4`) and stays the latency-first choice.
+`catalog.json`'s `codingAgentModel` is `qwen4:35b-a3b-nvfp4`: it is the
+only Qwen4 build that both fits beside this host's other services
+(about 47 GB used with it loaded) and keeps every client's prefix
+cached. Its manifest requires Ollama 0.40.21 or later.
 The DFlash2 variant is left out: its draft is accepted 60–100% of the
 time, yet decode is slower than without it.
+
+## December 2026 Lineup Validation
+
+Measured on 2026-12-17 against the running Ollama 0.40.22
+(`/api/show` for capabilities, `/api/ps` for resident size, and a
+one-shot `/api/chat` probe with `think: false` and temperature 0: 3
+tool-call trials, one Japanese reply, one single-function code edit):
+
+| Model                 | Resident | Context | Capabilities                   | Probe                     |
+| --------------------- | -------- | ------- | ------------------------------ | ------------------------- |
+| `qwen4:35b-a3b-nvfp4` | 22 GB    | 262144  | vision, tools, thinking        | 3/3 tools, JA ok, edit ok |
+| `qwen3.6:35b-mlx`     | 21.6 GB  | 131072  | vision, tools, thinking        | 3/3 tools, JA ok, edit ok |
+| `ornith-1.5:35b-mlx`  | 19.2 GB  | 262144  | tools, thinking                | 3/3 tools, JA ok, edit ok |
+| `qwen3.8:27b-nvfp4`   | 17.2 GB  | 262144  | vision, tools, thinking        | 3/3 tools, JA ok, edit ok |
+| `gemma4:12b-nvfp4`    | 7 GB     | 262144  | vision, audio, tools, thinking | 3/3 tools, JA ok, edit ok |
+| `gemma4:26b-mlx`      | 17.1 GB  | 131072  | vision, tools, thinking        | not probed                |
+
+The probe is a smoke floor, not a ranking: the sampled tasks were too
+easy to separate the models, so reliability did not justify changing the
+speed-based choice. All five probed models pass tool calling, Japanese,
+and a small edit with `think: false`.
+
+Roles in [catalog.json](catalog.json):
+
+- `qwen4:35b-a3b-nvfp4` — primary coding/agentic MoE and
+  `codingAgentModel` (consumed by [route.sh](../agents/skills/herdr-worktree/scripts/route.sh)
+  and [claude-local](../claude/home.nix)).
+- `qwen3.6:35b-mlx` — fastest 35B decode.
+- `qwen3.8:27b-nvfp4` — dense knowledge/review model (18 GB download).
+- `gemma4:12b-nvfp4` — lightweight multimodal/helper (7.7 GB download,
+  adds audio input).
+- `gemma4:26b-mlx` — larger Gemma 4 alternative already present.
+- `qwen3-coder-next` — rejected from the catalog (below).
+
+### Why `qwen3-coder-next` Is Not in the Catalog
+
+Ollama's `qwen3-coder-next` tags are `q4_K_M` (52 GB) and `q8_0`
+(85 GB) only; there is no MLX or NVFP4 tag, so it would run on the
+llama.cpp runner and lose the MLX speedup. Memory measured on this host:
+with no model loaded `top` reported 40–52 GB used (23–11 GB unused);
+loading the 22 GB-resident `qwen4` brought that to 63 GB used with
+112 MB unused and about 5 GB of swap in use. A 52 GB model cannot
+co-reside with the 24/7 services in 64 GB, so it is left out of
+`catalog.json` (the provisioning agent pulls every catalog entry, see
+[options.nix](options.nix)). A manual on-demand pull with services
+stopped is the only remaining option, and it still forgoes MLX.
 
 The earlier objection to Ollama — that its model registry is an
 imperative store — is handled by treating the registry as a cache that
@@ -69,6 +116,12 @@ name, baseURL). It is consumed by:
 - [modules/opencode/home.nix](../opencode/home.nix) and
   [modules/pi/home.nix](../pi/home.nix) (home eval): generate each
   client's provider and model entries from the same catalog.
+- [modules/agents/skills/herdr-worktree/scripts/route.sh](../agents/skills/herdr-worktree/scripts/route.sh)
+  (runtime): reads `codingAgentModel` and `provider.baseURL` for the
+  local Ollama fallback.
+- [modules/claude/home.nix](../claude/home.nix) (home eval): generates
+  the `claude-local` wrapper from `codingAgentModel`, its context
+  length, and `provider.baseURL`.
 
 A shared `.nix` file would be flagged as `flat-submodule` by the
 package-by-feature checker. A JSON data file read via
