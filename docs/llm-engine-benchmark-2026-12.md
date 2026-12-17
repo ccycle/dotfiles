@@ -38,6 +38,30 @@ within 5% of the defaults. The one outlier is qwen3.6's two-client aggregate
 identical, and with `parallel=1` the second request queues behind the first, so
 three runs cannot separate a real effect from queue-order variance.
 
+Strata 0.2.33 (Control and engine 0.1.83) is no faster than the 12/14
+baseline, Strata 0.2.29 on the Balanced pack (146 tok/s prefill, 57.6 tok/s
+decode). With MTP it prefills at 144 tok/s and decodes at 59.1 tok/s. The
+2026-12-14 switch to the main engine on Metal did not change throughput,
+because the MoE experts still run on the CPU. The engine log reports
+`CPU expert kernels: the Strata quant layer (NEON)` and a 64-slot GPU expert
+cache, but `expert tiers: GPU 0 hits` on all 39 requests of each run, so every
+routed expert matmul ran on the CPU. Against today's other engines:
+
+- Prefill is the weak point: 32K cold TTFT is 228.7 s, against 42.3 s for
+  oMLX and 44.4 s for Ollama Qwen4 (5.4× and 5.2× slower).
+- Decode matches Ollama Qwen4 (59.1 vs 57.8 tok/s) and trails oMLX
+  (90.5 tok/s).
+- Two clients get no more throughput than one (49.9 vs 51.3 tok/s aggregate).
+- The warm turn-2 TTFT is 0.47 s, and both prefixes survive interleaving.
+- The peak footprint is 15.2 GB, against 36–48 GB for the others, because the
+  experts are memory-mapped from the pack instead of loaded.
+
+DFlash2 runs on Metal in this release and was stable: 39 requests, no errors,
+both tool calls ok. It replaces MTP rather than adding to it
+(`no MTP layer is loaded`), and it is slower: 50.3 vs 59.1 tok/s decode, with
+60% vs 74% of drafted tokens accepted (sum of the per-request
+`drafts accepted` lines). Keep MTP, the default.
+
 ## Results
 
 Medians of 3 runs. Every config ran with production Ollama idle (no model
@@ -53,6 +77,8 @@ loaded before or after each run), and thinking was off in all of them
 | Ollama 0.40.22 qwen4:35b-a3b-nvfp4 FA+q8_0 KV                       | 11.33 (728)            | 44.34 (740)             | 8.77 / invalid¹                    | 0.23               | 0.25 / 0.22                       | 55.39                 | 57.62 (61.37)                           | 0                 | 3                               | 27.8 / 35.0             | 50         | ok / ok                      |
 | Ollama 0.40.22 qwen3.6:35b-mlx                                      | 9.84 (836)             | 63.38 (517)             | 7.41 / 88.62                       | 0.48               | 0.49 / 0.49                       | 81.71                 | 73.6 (78.63)                            | 0                 | 0                               | 21.5 / 48.0             | 20         | ok / ok                      |
 | Ollama 0.40.22 qwen3.6:35b-mlx FA+q8_0 KV                           | 10.0 (823)             | 62.46 (525)             | 7.43 / 87.73                       | 0.49               | 0.5 / 0.51                        | 81.73                 | 85.15 (91.81)                           | 0                 | 0                               | 21.8 / 46.0             | 20         | ok / ok                      |
+| Strata 0.2.33 (engine 0.1.83) Qwen4 Balanced v2, MTP (default)      | 57.1 (145)             | 228.74 (144)            | 43.87 / 59.08                      | 0.47               | 0.49 / 0.5                        | 51.3                  | 49.85 (56.75)                           | 0                 | 0                               | 11.0 / 15.2             | 42         | ok / ok                      |
+| Strata 0.2.33 (engine 0.1.83) Qwen4 Balanced v2, DFlash2            | 56.11 (148)            | 224.65 (147)            | 43.2 / 50.28                       | 0.47               | 0.48 / 0.48                       | 44.88                 | 42.31 (47.1)                            | 0                 | 0                               | 11.0 / 15.2             | 44         | ok / ok                      |
 
 ¹ Ollama ignored `tool_choice: "none"` in 3 of the 8 agent turns. A tool-call
 turn arrives as one chunk, so its "decode" figure (992 tok/s) measures
@@ -81,12 +107,15 @@ nothing. This config's decode figure is the "Decode 1 client" column.
 
 - **Quantization differs.** The MLX engines served
   `unsloth/Qwen4-35B-A3B-MLX-4bit` (35.4 GB, affine 4/5/8-bit mix); Ollama
-  served its own NVFP4 build (35 GB). The two Qwen4 rows compare
+  served its own NVFP4 build (35 GB); Strata served its Balanced v2 pack. The two Qwen4 rows compare
   engine-plus-format pairs, as the table in
   [the llm-server design](../modules/llm-server/design.md) does.
 - **oMLX uses MTP by default.** It enables Lightning MTP speculative decoding
   from the checkpoint's MTP head with no flag; the other engines ran without
   speculation.
+- **Strata's footprint excludes its experts.** It memory-maps the expert
+  pack, so those pages count as file cache, not footprint; Min free % still
+  reflects them.
 - **Prompt size.** The agent prompt is now about 6.6K tokens, not the ~9K the
   design table reports, because the context files have changed since. All
   rows here share the current prompt. oMLX omits the tool definitions from the
@@ -110,6 +139,18 @@ nothing. This config's decode figure is the "Decode 1 client" column.
 - **oMLX:** 0.8.6rc2 (mlx 0.32.5, its vendored Qwen4-Exp) from the GitHub
   release wheel in a uv venv. 0.8.5, the last non-rc release, pins an mlx-vlm
   without Qwen4.
+- **Strata:** 0.2.33 (released 2026-12-16), Control and engine 0.1.83
+  (`0.1.83-macos-arm64-metal`), installed with `strata update --yes
+--no-control` from the signed feed into an isolated data directory. Model:
+  `strata-engine/Qwen4-35B-A3B-Strata`, snapshot
+  `7075570aadec5c33168c9295521d032bc2b83c48`, `Qwen4-35B-A3B-Balanced.strata`
+  v2 (sha256 `8f2ee55f…`, 22.6 GB) with `Qwen4-35B-A3B-PLE-Q4.gguf` and
+  `Qwen4-35B-A3B-MTP.strata`. On Metal, Control converts the pack to a dense
+  GGUF plus expert pack and runs the main `strata` binary from the
+  `strata-q4-lite` component. The DFlash2 drafter is
+  `RadixArk/Qwen4-35B-A3B-Dflash2`, packed by Strata as q4_0-selq4. The two
+  run configs are Strata's own launch config with `"drafting": "off"` (MTP,
+  `--spec 2`) or `"dflash2"` (`--spec 4`, `--draft-fallback none`).
 - **Ollama:** the host's 0.40.22 binary, run as a second server on the same
   model store with production's environment.
 
@@ -139,6 +180,17 @@ python3 $B --out results.jsonl --server-log omlx.log --reasoning-effort off \
   --label "oMLX 0.8.6rc2" --base http://127.0.0.1:18436 --model Qwen4-35B-A3B-MLX-4bit \
   --serve "omlx serve --model-dir /tmp/llmbench/omlx-models --no-hf-cache --base-path /tmp/llmbench/omlx-home \
     --host 127.0.0.1 --port 18436 --paged-ssd-cache-dir /tmp/llmbench/omlx-ssd --hot-cache-max-size 8GB"
+
+S=/tmp/llmbench/strata
+python3 $B --out results.jsonl --server-log strata.log --reasoning-effort off \
+  --label "Strata 0.2.33 (engine 0.1.83) Qwen4 Balanced v2, MTP (default)" \
+  --base http://127.0.0.1:18437 --model qwen4-35b-a3b-balanced \
+  --serve "$S/control/bin/strata serve --config $S/run-mtp.json --host 127.0.0.1 --port 18437" \
+  --env XDG_CONFIG_HOME=$S/xdg/config --env XDG_DATA_HOME=$S/xdg/data \
+  --env XDG_STATE_HOME=$S/xdg/state --env XDG_CACHE_HOME=$S/xdg/cache \
+  --env STRATA_DATA_DIR=$S/data --env STRATA_ENGINE=$S/engine/strata \
+  --env STRATA_SETTINGS_FILE=$S/xdg/config/strata/settings.json
+# DFlash2 row: run-dflash2.json instead of run-mtp.json
 
 python3 $B --out results.jsonl --report
 ```
