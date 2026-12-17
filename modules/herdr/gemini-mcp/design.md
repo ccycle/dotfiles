@@ -151,6 +151,14 @@ Commit signing ([git-ssh-sign-rbw](../../git/user/git-ssh-sign-rbw.sh)) and the 
 The PR tool checks `rbw unlocked` and runs [signing-ready.sh](../../agents/skills/forgejo-create-pr/scripts/signing-ready.sh) before touching the worktree, and returns an error telling the owner to run `rbw unlock` locally.
 Every external command also has a timeout, so a prompt that slips through ends the call instead of hanging it.
 
+## Build Reproducibility
+
+[drv.nix](drv.nix) is the repository's reference for native build dependencies.
+`rustPlatform.buildRustPackage` supplies the Rust toolchain, `cargoLock.lockFile` pins the crate graph, and `libiconv` is a `buildInput` on Darwin.
+The Nix build runs in the sandbox, so it never reads `LIBRARY_PATH` or `C_INCLUDE_PATH` from the user's shell.
+A plain `cargo test` in this directory uses the local rustup toolchain and Apple clang, which finds the SDK's libiconv without those variables; the policy and its rationale live in [the build-tools design](../../build-tools/design.md).
+New native projects follow the same shape: declare toolchains and C libraries in their own derivation or devShell instead of the home profile.
+
 ## Deployment Checklist
 
 1. Rotate `herdr_gemini_mcp_admin_secret` in [secrets-mac-mini-m4-pro.yaml](secrets-mac-mini-m4-pro.yaml) via `secret-rotate.sh --key herdr_gemini_mcp_admin_secret --from-prompt` so you have a memorable passphrase for the `/oauth/authorize` form.
