@@ -9,6 +9,7 @@ TOOLS = [{"type": "function", "function": {"name": n, "description": d, "paramet
     for n, d in [("read_file", "Read a file"), ("list_dir", "List a directory"), ("grep", "Search files")]]
 FIRST_QUESTION = "Summarize how llm-server provisions the models listed in its catalog, in at most 5 bullets."
 FOLLOW_UP = "Follow-up: which file pins the Ollama version, and what other value must change with it? Two sentences."
+REASONING_EFFORT = "none"
 
 
 def system_prompt():
@@ -17,12 +18,15 @@ def system_prompt():
             f"Use tools when needed. Answer concisely in English.\n\n{files}")
 
 
-def chat(base, model, messages, max_tokens):
-    body = {"model": model, "messages": messages, "tools": TOOLS, "stream": True, "temperature": 0, "seed": 0,
-            "max_tokens": max_tokens, "reasoning_effort": "none", "stream_options": {"include_usage": True}}
+def chat(base, model, messages, max_tokens, tools=TOOLS):
+    body = {"model": model, "messages": messages, "stream": True, "temperature": 0, "seed": 0,
+            "max_tokens": max_tokens, "reasoning_effort": REASONING_EFFORT, "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {"enable_thinking": False}}
+    if tools:
+        body.update(tools=tools, tool_choice="none")
     req = urllib.request.Request(base + "/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
-    start = time.perf_counter(); first = None; text = ""; usage = None
+    start = time.perf_counter(); first = None; text = ""; reasoning = ""; usage = None; event = None; finish = None
     with urllib.request.urlopen(req, timeout=900) as resp:
         for line in resp:
             line = line.strip()
@@ -32,12 +36,18 @@ def chat(base, model, messages, max_tokens):
             usage = event.get("usage") or usage
             for choice in event.get("choices", []):
                 delta = choice.get("delta", {})
-                if first is None and (delta.get("content") or delta.get("reasoning") or delta.get("tool_calls")):
+                finish = choice.get("finish_reason") or finish
+                thought = delta.get("reasoning") or delta.get("reasoning_content") or ""
+                if first is None and (delta.get("content") or thought or delta.get("tool_calls")):
                     first = time.perf_counter()
                 text += delta.get("content") or ""
+                reasoning += thought
     end = time.perf_counter()
+    if first is None:
+        raise RuntimeError(f"stream produced no tokens; last event: {event}")
     ttft = first - start
     return text, {"ttft_s": ttft, "prompt_tokens": usage["prompt_tokens"],
+                  "completion_tokens": usage["completion_tokens"], "reasoning_chars": len(reasoning), "finish_reason": finish,
                   "prefill_tok_s": usage["prompt_tokens"] / ttft,
                   "decode_tok_s": (usage["completion_tokens"] - 1) / (end - first)}
 

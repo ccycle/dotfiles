@@ -31,6 +31,16 @@ tok/s for each. A follow-up TTFT under a second means the prompt cache was
 reused. Use it to compare model or server-config changes; it is not a
 pass/fail smoke test.
 
+[engine-bench.py](scripts/engine-bench.py) compares inference engines on top of
+that turn pair. `--serve` starts the engine on a spare port, and the whole
+process tree is stopped when the run ends. The run covers OpenAI and Anthropic
+streaming tool-call smoke tests, cold 8K/32K prefill, an interleaved two-client
+session, 1- versus 2-client decode, and the server's peak memory. Each run
+appends one JSON line to `--out`, and `--out FILE --report` prints the
+markdown table. It refuses to start while production Ollama has a model
+loaded. The last comparison and its exact commands are in
+[the engine benchmark report](../../../docs/llm-engine-benchmark-2026-12.md).
+
 ## When to Use
 
 - After `darwin-rebuild switch` to verify the LLM server deployed correctly.
