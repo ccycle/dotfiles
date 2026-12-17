@@ -26,17 +26,21 @@ tests:
           - labels: 'agent:tokens{agent="claude-code",session="c1",model="claude-sonnet-5-5",type="cache_write"}'
             value: 7
 
-  - name: a finished Claude session keeps its last cost after its OTLP samples stop
-    interval: 1h
+  - name: subscription fees come from the textfile and keep their agent label
+    interval: 1m
     input_series:
-      - series: 'claude_code_cost_usage_USD_total{job="claude-code",session_id="c1",model="claude-opus-5-5"}'
-        values: "0.5 1.25 _x48"
+      - series: 'agent_subscription_usd_per_month{job="node-exporter",instance="host-gateway:9100",agent="claude-code"}'
+        values: "20x10"
+      - series: 'agent_subscription_usd_per_month{job="node-exporter",instance="host-gateway:9100",agent="agy"}'
+        values: "19.99x10"
     promql_expr_test:
-      - expr: agent:cost_usd
-        eval_time: 40h
+      - expr: agent:subscription_usd_per_month
+        eval_time: 5m
         exp_samples:
-          - labels: 'agent:cost_usd{agent="claude-code",session="c1",model="claude-opus-5-5",approx="false"}'
-            value: 1.25
+          - labels: 'agent:subscription_usd_per_month{agent="claude-code"}'
+            value: 20
+          - labels: 'agent:subscription_usd_per_month{agent="agy"}'
+            value: 19.99
 
   - name: a quota window whose reset has passed counts as fully remaining
     interval: 1m

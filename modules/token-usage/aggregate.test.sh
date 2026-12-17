@@ -22,9 +22,10 @@ echo '{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","window":"
 EOF
 chmod +x "$tmp/agy"
 
-python3 -I "$here/aggregate.py" --prices "$here/prices.json" --opencode-db "$tmp/none.db" \
+python3 -I "$here/aggregate.py" --opencode-db "$tmp/none.db" \
   --pi-sessions-dir "$tmp/pi" --agy-brain-dir "$tmp/brain" --out "$tmp/out.prom" \
-  --agy "$tmp/agy" --quota-header "$here/quota-header.prom" --agy-quota-out "$tmp/quota.prom"
+  --agy "$tmp/agy" --quota-header "$here/quota-header.prom" --agy-quota-out "$tmp/quota.prom" \
+  --subscription claude-code=20 --subscription agy=19.99
 
 expect() {
   grep -qxF "$1" "$2" || {
@@ -35,14 +36,20 @@ expect() {
 }
 expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="input"} 15' "$tmp/out.prom"
 expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="cache_write"} 3' "$tmp/out.prom"
-expect 'token_usage_cost_usd{agent="pi",session="pi-1",model="m1",approx="false"} 0.750000' "$tmp/out.prom"
 expect 'token_usage_tokens_total{agent="agy",session="conv1",model="gemini-4-hydrogen",type="cache_read"} 1000000' "$tmp/out.prom"
-expect 'token_usage_cost_usd{agent="agy",session="conv1",model="gemini-4-hydrogen",approx="true"} 9.075000' "$tmp/out.prom"
+expect 'agent_subscription_usd_per_month{agent="claude-code"} 20' "$tmp/out.prom"
+expect 'agent_subscription_usd_per_month{agent="agy"} 19.99' "$tmp/out.prom"
+expect '# TYPE agent_subscription_usd_per_month gauge' "$tmp/out.prom"
 expect 'agent_quota_remaining_ratio{agent="agy",group="gemini",window="weekly"} 0.25' "$tmp/quota.prom"
 expect 'agent_quota_resets_at_seconds{agent="agy",group="gemini",window="weekly"} 1797436270' "$tmp/quota.prom"
 expect 'agent_quota_remaining_ratio{agent="agy",group="3p",window="5h"} 1' "$tmp/quota.prom"
 if grep -q 'agent_quota_resets_at_seconds{agent="agy",group="3p"' "$tmp/quota.prom"; then
   echo "FAIL: bucket without reset_time must not emit resets_at" >&2
+  exit 1
+fi
+if python3 -I "$here/aggregate.py" --opencode-db x --pi-sessions-dir x --agy-brain-dir x --out x \
+  --agy x --quota-header x --agy-quota-out x --subscription claude-code=abc 2>/dev/null; then
+  echo "FAIL: malformed --subscription must fail" >&2
   exit 1
 fi
 echo ok

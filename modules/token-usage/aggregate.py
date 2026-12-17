@@ -13,13 +13,6 @@ TOKEN_TYPES = ("input", "output", "cache_write", "cache_read")
 AGY_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh)$")
 
 
-def price_cost(price_table, key, tokens):
-    rates = price_table.get(key)
-    if not rates:
-        return None
-    return sum(tokens.get(k, 0) / 1_000_000 * rates.get(k, 0) for k in TOKEN_TYPES)
-
-
 def zero_tokens():
     return dict.fromkeys(TOKEN_TYPES, 0)
 
@@ -51,20 +44,20 @@ def opencode_usage(db_path, cutoff_ts):
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         rows = conn.execute(
-            "SELECT id, model, cost, tokens_input, tokens_output, "
+            "SELECT id, model, tokens_input, tokens_output, "
             "tokens_cache_read, tokens_cache_write "
             "FROM session WHERE model IS NOT NULL AND time_updated >= ?",
             (int(cutoff_ts * 1000),),
         ).fetchall()
     finally:
         conn.close()
-    for session_id, model_json, cost, ti, to, tcr, tcw in rows:
+    for session_id, model_json, ti, to, tcr, tcw in rows:
         try:
             model = json.loads(model_json)
         except (json.JSONDecodeError, TypeError):
             continue
         tokens = {"input": ti or 0, "output": to or 0, "cache_read": tcr or 0, "cache_write": tcw or 0}
-        yield session_id, model.get("providerID", "unknown"), model.get("id", "unknown"), cost or 0.0, tokens
+        yield session_id, model.get("providerID", "unknown"), model.get("id", "unknown"), tokens
 
 
 def pi_usage(sessions_dir, cutoff_ts):
@@ -78,14 +71,13 @@ def pi_usage(sessions_dir, cutoff_ts):
             if not isinstance(msg, dict) or not msg.get("usage") or not msg.get("model"):
                 continue
             u = msg["usage"]
-            t = totals.setdefault(msg["model"], {"cost": 0.0, **zero_tokens()})
+            t = totals.setdefault(msg["model"], zero_tokens())
             t["input"] += u.get("input", 0)
             t["output"] += u.get("output", 0)
             t["cache_read"] += u.get("cacheRead", 0)
             t["cache_write"] += u.get("cacheWrite", 0)
-            t["cost"] += (u.get("cost") or {}).get("total", 0)
         for model, t in totals.items():
-            yield session_id, model, t.pop("cost"), t
+            yield session_id, model, t
 
 
 def agy_usage(brain_dir, cutoff_ts):
@@ -127,31 +119,42 @@ def prom_escape(s):
 
 class Metrics:
     def __init__(self):
-        self.cost = [
-            '# HELP token_usage_cost_usd USD cost of a session\'s token usage per model: approx="false" is the agent\'s own figure, approx="true" is priced from prices.json list rates.',
-            "# TYPE token_usage_cost_usd gauge",
-        ]
         self.tokens = [
             "# HELP token_usage_tokens_total Token count of a session per model and token type.",
             "# TYPE token_usage_tokens_total gauge",
         ]
 
-    def add(self, agent, session, model, tokens, cost=None, approx=False):
+    def add(self, agent, session, model, tokens):
         labels = f'agent="{agent}",session="{prom_escape(session)}",model="{prom_escape(model)}"'
         for k in TOKEN_TYPES:
             self.tokens.append(f'token_usage_tokens_total{{{labels},type="{k}"}} {tokens[k]}')
-        if cost is not None:
-            self.cost.append(
-                f'token_usage_cost_usd{{{labels},approx="{str(approx).lower()}"}} {cost:.6f}'
-            )
+
+    def add_subscriptions(self, subscriptions):
+        self.tokens += [
+            "# HELP agent_subscription_usd_per_month Fixed monthly subscription fee paid for an agent, in USD (configured, not measured).",
+            "# TYPE agent_subscription_usd_per_month gauge",
+            *(f'agent_subscription_usd_per_month{{agent="{agent}"}} {usd:g}' for agent, usd in subscriptions),
+        ]
 
     def text(self):
-        return "\n".join(self.cost + self.tokens) + "\n"
+        return "\n".join(self.tokens) + "\n"
+
+
+def subscription_arg(text):
+    agent, sep, usd = text.partition("=")
+    if not sep or not re.fullmatch(r"[a-z][a-z0-9-]*", agent):
+        raise argparse.ArgumentTypeError(f"expected AGENT=USD, got {text!r}")
+    try:
+        value = float(usd)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"USD is not a number in {text!r}") from None
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"USD must not be negative in {text!r}")
+    return agent, value
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prices", required=True)
     ap.add_argument("--opencode-db", required=True)
     ap.add_argument("--pi-sessions-dir", required=True)
     ap.add_argument("--agy-brain-dir", required=True)
@@ -159,28 +162,22 @@ def main():
     ap.add_argument("--agy", required=True)
     ap.add_argument("--quota-header", required=True)
     ap.add_argument("--agy-quota-out", required=True)
+    ap.add_argument("--subscription", action="append", required=True, type=subscription_arg, metavar="AGENT=USD")
     args = ap.parse_args()
 
-    prices = json.loads(Path(args.prices).read_text())
-    agy_prices = {**prices["anthropic"], **prices["gemini"]}
     cutoff_ts = time.time() - RETENTION_DAYS * 86400
     m = Metrics()
 
-    for session_id, provider, model_id, real_cost, tokens in opencode_usage(args.opencode_db, cutoff_ts):
-        if real_cost > 0:
-            m.add("opencode", session_id, model_id, tokens, real_cost)
-        elif provider == "opencode" and model_id.endswith("-free"):
-            m.add("opencode", session_id, model_id, tokens,
-                  price_cost(prices["opencode_zen_free_approx"], model_id, tokens), approx=True)
-        else:
-            m.add("opencode", session_id, model_id, tokens)
+    for session_id, model_id, tokens in opencode_usage(args.opencode_db, cutoff_ts):
+        m.add("opencode", session_id, model_id, tokens)
 
-    for session_id, model, real_cost, tokens in pi_usage(args.pi_sessions_dir, cutoff_ts):
-        m.add("pi", session_id, model, tokens, real_cost if real_cost > 0 else None)
+    for session_id, model, tokens in pi_usage(args.pi_sessions_dir, cutoff_ts):
+        m.add("pi", session_id, model, tokens)
 
     for session_id, model, tokens in agy_usage(args.agy_brain_dir, cutoff_ts):
-        m.add("agy", session_id, model, tokens, price_cost(agy_prices, model, tokens), approx=True)
+        m.add("agy", session_id, model, tokens)
 
+    m.add_subscriptions(args.subscription)
     write_atomic(args.out, m.text())
 
     quota_lines = [Path(args.quota_header).read_text().rstrip("\n")]

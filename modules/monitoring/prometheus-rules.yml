@@ -413,17 +413,8 @@ groups:
             "type", "cache_write", "type", "cacheCreation")
           )
 
-      - record: agent:cost_usd
-        expr: sum by (agent, model, session, approx) (token_usage_cost_usd)
-      - record: agent:cost_usd
-        expr: >-
-          sum by (agent, model, session, approx) (
-            label_replace(label_replace(label_replace(
-              last_over_time(claude_code_cost_usage_USD_total[30d]),
-            "agent", "claude-code", "", ""),
-            "session", "$1", "session_id", "(.*)"),
-            "approx", "false", "", "")
-          )
+      - record: agent:subscription_usd_per_month
+        expr: max by (agent) (agent_subscription_usd_per_month)
 
       - record: agent:quota_resets_at_seconds
         expr: max by (agent, group, window) (agent_quota_resets_at_seconds)

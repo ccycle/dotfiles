@@ -9,7 +9,6 @@ with lib;
 
 let
   cfg = config.services.tokenUsage;
-  pricesFile = ./prices.json;
   aggregateScript = ./aggregate.py;
   quotaHeader = ./quota-header.prom;
   claudeStatusline = pkgs.writeShellApplication {
@@ -20,12 +19,17 @@ let
 in
 {
   options.services.tokenUsage = {
-    enable = mkEnableOption "coding-agent token usage, cost and quota collection on this host";
+    enable = mkEnableOption "coding-agent token usage, subscription fees and quota collection on this host";
 
     textfileDir = mkOption {
       type = types.str;
       default = "/var/lib/node-exporter-textfile";
       description = "node-exporter textfile collector directory on this host (see modules/monitoring/options.nix's nodeExporterTextfileDir).";
+    };
+
+    subscriptionUsdPerMonth = mkOption {
+      type = types.attrsOf types.number;
+      description = "Fixed monthly subscription fee in USD per agent, keyed by agent name; must contain claude-code and agy.";
     };
 
     claudeSettings = mkOption {
@@ -52,12 +56,20 @@ in
 
     assertions = [
       {
+        assertion = all (agent: cfg.subscriptionUsdPerMonth ? ${agent}) [
+          "claude-code"
+          "agy"
+        ];
+        message = "services.tokenUsage.subscriptionUsdPerMonth must state a fee for both claude-code and agy.";
+      }
+      {
         assertion = config.services.monitoring.enable;
         message = "services.tokenUsage writes into the local node-exporter textfile dir, so it requires services.monitoring.enable on the same host.";
       }
     ];
 
-    services.scheduledJobs.jobs.token-usage.description = "コーディングエージェントのトークン使用量、コスト、残りクォータを集計する";
+    services.scheduledJobs.jobs.token-usage.description =
+      "コーディングエージェントのトークン使用量、サブスクリプション料金、残りクォータを集計する";
 
     launchd.user.agents.token-usage = {
       serviceConfig = {
@@ -70,14 +82,16 @@ in
         ${config.services.scheduledJobs.jobs.token-usage.guard}
         set -euo pipefail
         ${pkgs.python3}/bin/python3 ${aggregateScript} \
-          --prices ${pricesFile} \
           --opencode-db "$HOME/.local/share/opencode/opencode.db" \
           --pi-sessions-dir "$HOME/.pi/agent/sessions" \
           --agy-brain-dir "$HOME/.gemini/antigravity-cli/brain" \
           --out "${cfg.textfileDir}/token_usage.prom" \
           --agy /etc/profiles/per-user/${config.system.primaryUser}/bin/agy \
           --quota-header ${quotaHeader} \
-          --agy-quota-out "${cfg.textfileDir}/agy_quota.prom"
+          --agy-quota-out "${cfg.textfileDir}/agy_quota.prom" \
+          ${concatStringsSep " " (
+            mapAttrsToList (agent: usd: "--subscription ${agent}=${toString usd}") cfg.subscriptionUsdPerMonth
+          )}
       '';
     };
   };

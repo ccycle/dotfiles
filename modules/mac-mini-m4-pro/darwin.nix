@@ -109,7 +109,13 @@
   services.staticReports.enable = true;
   services.branchPreview.enable = true;
 
-  services.tokenUsage.enable = true;
+  services.tokenUsage = {
+    enable = true;
+    subscriptionUsdPerMonth = {
+      claude-code = 20;
+      agy = 19.99;
+    };
+  };
   services.monitoring.agentBlockers.enable = true;
 
   # log-only (the default) - decisions get logged and reviewable on the

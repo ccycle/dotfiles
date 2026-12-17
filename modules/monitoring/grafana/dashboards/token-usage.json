@@ -1,5 +1,5 @@
 {
-  "title": "Token Usage & Cost",
+  "title": "Token Usage & Subscription Fees",
   "uid": "token-usage",
   "schemaVersion": 39,
   "version": 1,
@@ -47,64 +47,16 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "API-price equivalent of token use, last 30d (by agent)",
-      "description": "Sum of per-session agent:cost_usd: what the tokens would cost at API list prices. Not a bill: Claude Code (Pro/Max plan) and agy are flat subscriptions limited by quota, and approx=\"true\" series (agy, opencode Zen free-tier) are priced by us from prices.json; see modules/token-usage/design.md.",
+      "title": "Subscription fees paid per month (USD)",
+      "description": "Fixed monthly fee of each subscription, set in services.tokenUsage.subscriptionUsdPerMonth. Token counts are not priced: see modules/token-usage/design.md.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 7 },
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 7 },
       "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (agent) (agent:cost_usd)",
+          "expr": "agent:subscription_usd_per_month",
           "legendFormat": "{{agent}}",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "type": "stat",
-      "title": "Cost reported by the agent itself (approx=\"false\"), last 30d",
-      "description": "The agent's own figure (Claude Code OTel, opencode/pi session cost). Only pay-as-you-go providers in opencode/pi are actually billed per token; Claude Code on a subscription plan is an estimate.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 7 },
-      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (agent) (agent:cost_usd{approx=\"false\"})",
-          "legendFormat": "{{agent}}",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "bargauge",
-      "title": "API-price equivalent by model, last 30d",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 12 },
-      "fieldConfig": { "defaults": { "unit": "currencyUSD" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (model, approx) (agent:cost_usd)",
-          "legendFormat": "{{model}} (approx={{approx}})",
-          "instant": true
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "type": "table",
-      "title": "Top sessions by API-price equivalent, last 30d",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 21 },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "topk(20, agent:cost_usd)",
-          "format": "table",
           "instant": true
         }
       ]
@@ -114,7 +66,7 @@
       "type": "timeseries",
       "title": "Tokens (input+output), last 30d, by agent",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 31 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
         {
@@ -129,7 +81,7 @@
       "type": "bargauge",
       "title": "Tokens by model, last 30d",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 39 },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 20 },
       "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "options": { "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
       "targets": [
@@ -145,7 +97,7 @@
       "type": "row",
       "title": "Agent blockers: herdr states and permission prompts",
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 48 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 29 },
       "panels": []
     },
     {
@@ -153,7 +105,7 @@
       "type": "stat",
       "title": "Agents blocked now (herdr)",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 49 },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 30 },
       "fieldConfig": {
         "defaults": {
           "unit": "none",
@@ -182,7 +134,7 @@
       "type": "stat",
       "title": "Human waits and denials, last 24h",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 9, "x": 6, "y": 49 },
+      "gridPos": { "h": 5, "w": 9, "x": 6, "y": 30 },
       "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
       "targets": [
         {
@@ -198,7 +150,7 @@
       "type": "stat",
       "title": "Tool calls that hit a prompt or a denial, last 24h",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 9, "x": 15, "y": 49 },
+      "gridPos": { "h": 5, "w": 9, "x": 15, "y": 30 },
       "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 1 }, "overrides": [] },
       "targets": [
         {
@@ -214,7 +166,7 @@
       "type": "timeseries",
       "title": "Agent panes by status (herdr)",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 54 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
       "fieldConfig": {
         "defaults": {
           "unit": "none",
@@ -236,7 +188,7 @@
       "type": "timeseries",
       "title": "Prompts and denials in the trailing 24h",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 54 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
       "fieldConfig": { "defaults": { "unit": "none" }, "overrides": [] },
       "targets": [
         {
@@ -252,7 +204,7 @@
       "type": "bargauge",
       "title": "Top approval bottlenecks, last 24h (tool, command, reason)",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 62 },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 43 },
       "options": {
         "displayMode": "basic",
         "orientation": "horizontal",

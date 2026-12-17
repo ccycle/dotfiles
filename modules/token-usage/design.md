@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Give per-session visibility into the token spend of every coding agent in use (Claude Code, opencode, pi, agy), with an approximate USD cost, and expose each agent's remaining subscription quota so dispatch can route work to the agent that still has quota.
+Give per-session visibility into the token use of every coding agent in use (Claude Code, opencode, pi, agy), show the fixed subscription fees actually paid, and expose each agent's remaining subscription quota so dispatch can route work to the agent that still has quota.
 None of this depends on an agent's own dashboard or a third-party monitoring project.
 
 ## Why This Structure
@@ -21,7 +21,7 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
 - **Both quota writers emit the same metric families** (`agent_quota_remaining_ratio`, `agent_quota_resets_at_seconds`, labels `agent`/`group`/`window`) and share [one HELP/TYPE header](quota-header.prom): node_exporter merges a family across textfiles only when the help text matches.
   Claude's `used_percentage` is converted to a remaining fraction at write time so every consumer reads one direction.
 - **Agents are unified at the Prometheus metric-name layer, not at ingestion.**
-  Each agent is ingested by its cheapest path (OTLP for Claude Code, a textfile from `aggregate.py` for the rest), and the `agent-usage` recording rules in [the Prometheus rules](../monitoring/prometheus-rules.yml) map both to `agent:tokens`, `agent:cost_usd` and `agent:quota_remaining_ratio` with common labels.
+  Each agent is ingested by its cheapest path (OTLP for Claude Code, a textfile from `aggregate.py` for the rest), and the `agent-usage` recording rules in [the Prometheus rules](../monitoring/prometheus-rules.yml) map both to `agent:tokens`, `agent:subscription_usd_per_month` and `agent:quota_remaining_ratio` with common labels.
   Dashboards and routing read only the `agent:*` names, so changing how one agent is ingested touches one rule.
 - **The Claude Code rules read `last_over_time(...[30d])`**, because OTLP-pushed series go stale five minutes after a session stops sending, while textfile gauges are re-scraped for 30 days.
   `last_over_time` gives a finished session the same 30-day lifetime as a textfile one.
@@ -31,31 +31,17 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
   textfile dir - none of that needs root, unlike `modules/monitoring`'s
   node-exporter/textfile-collector daemons, which touch root-owned system
   paths.
-- **pi usage is summed from its session JSONL** (`message.usage`, per session and model), and its own `usage.cost.total` is used as real spend when non-zero, the same way opencode's `session.cost` is.
-- **agy usage is summed from each conversation's `transcript.jsonl`**, keyed by the model id with its effort suffix (`-low` ... `-xhigh`) stripped, so `gemini-4-hydrogen-high` prices as `gemini-4-hydrogen`.
-  agy's `input_tokens` excludes cache reads (in 2259 of 2435 steps measured on 2026-12-16, `cache_read_tokens` exceeded `input_tokens`), so the two are priced separately.
-  agy records no cost and is billed by subscription, so its cost is computed from list prices and labeled `approx="true"`.
-- **opencode usage is read from its own SQLite `session` table**, not its
-  JSONL-equivalent, because opencode already computes and stores
-  `cost`/`tokens_input`/`tokens_output`/etc. per session there (confirmed
-  via `.schema session` against a real `opencode.db`). Real spend
-  (`session.cost`) is used as-is; recomputing it from raw tokens would just
-  reinvent what opencode already gets right.
-- **opencode Zen free-tier sessions get a second, `approx="true"` cost
-  series** rather than being left at the real $0. Their `model` JSON
-  (`providerID: "opencode"`, id suffix `-free`) has real cost 0 by design,
-  but the raw token volume is still meaningful to see priced at a
-  rough real-world equivalent. Self-hosted local-inference sessions
-  (`ollama`/`llamaswap`/`mtplx`/`mlx-server` providers; `llamaswap` and the others were confirmed present in the same
-  table) are left uncosted entirely - they run on the user's own hardware,
-  so no market price applies, and pricing them would misrepresent local
-  compute as a cloud spend.
-- **The Zen free-tier price table is explicitly approximate**, not sourced
-  from a live price list (there is no published price for a $0 free tier).
-  `prices.json` documents this in its own `_comment` field so the ambiguity
-  travels with the data, not just this doc.
-- **`prices.json` prices only what agy runs** (Gemini and the Claude models agy offers) plus the Zen free-tier approximations; Claude Code reports its own cost over OTel.
-  The Anthropic and Gemini rates are copied from the providers' official pricing pages named in its `_comment`.
+- **pi usage is summed from its session JSONL** (`message.usage`, per session and model).
+- **agy usage is summed from each conversation's `transcript.jsonl`**, keyed by the model id with its effort suffix (`-low` ... `-xhigh`) stripped, so `gemini-4-hydrogen-high` counts as `gemini-4-hydrogen`.
+  agy's `input_tokens` excludes cache reads (in 2259 of 2435 steps measured on 2026-12-16, `cache_read_tokens` exceeded `input_tokens`), so the two are counted separately.
+- **opencode usage is read from its own SQLite `session` table**, not its JSONL-equivalent, because opencode already stores `tokens_input`/`tokens_output`/etc. per session there (confirmed via `.schema session` against a real `opencode.db`).
+- **The only payment shown is the fixed monthly subscription fee**, a configured value (`services.tokenUsage.subscriptionUsdPerMonth`, required for `claude-code` and `agy`) that `aggregate.py` emits as `agent_subscription_usd_per_month`.
+  No per-token cost is shown, because none of the available figures is a payment:
+  Claude Code's own `claude_code_cost_usage_USD_total` is an estimate (its docs say so; one measured session was about 75% of the API list price computed from the same tokens);
+  agy records no cost and is a flat subscription;
+  opencode and pi report cost 0.0 for every session (local models and free tier), so there is no pay-per-token spend locally.
+- **The fee is configured because no agent exposes it.**
+  `claude auth status` reports the plan name (`subscriptionType`) but neither price nor billing cycle (monthly $20 versus annual $17 per month on claude.com/pricing), and `agy usage` returns only remaining fractions and reset times, with no plan or price.
 - **Per-chat label cardinality is bounded by a 30-day active window**, not
   by any Prometheus-side relabeling. Both aggregators skip
   sessions/transcripts untouched in the last 30 days before they're even
@@ -80,19 +66,7 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
   reading opencode's own SQLite `session` table directly is simpler than
   standing up another tool, and this repo already has direct-SQLite-read
   precedent ([modules/attic/attic-exporter.py](../attic/attic-exporter.py)).
-- **Recomputing opencode's cost from raw tokens instead of reading
-  `session.cost`** - rejected; opencode already computes this correctly
-  (including whatever provider-specific pricing it knows about), so
-  recomputing it would only risk disagreeing with the tool's own number.
-- **Treating Zen free-tier and self-hosted-model sessions the same way** -
-  rejected; only Zen free-tier has a real commercial equivalent worth
-  approximating. Self-hosted models have no comparable market price, so
-  giving them one would fabricate a number, not approximate one.
-- **A price table as a Nix option (`mkOption`) instead of a plain JSON
-  file** - rejected; nothing else in the flake needs to override individual
-  prices from a host's `darwin.nix`, so an option would add indirection
-  with no consumer, and `prices.json` is edited directly like any other
-  static config file in this repo (see the top-level File Preference
-  Policy).
-- **Unbounded historical retention of every chat's cost series** -
+- **Estimating cost from tokens (list prices, a price table, Zen free-tier approximations)** - rejected; every such figure is an estimate or conversion, not an amount paid.
+- **Reading the fee from the agents or a price-page watcher** - rejected for now; see the fee bullet above for what the agents expose.
+- **Unbounded historical retention of every chat's token series** -
   rejected; see the cardinality bullet above.
