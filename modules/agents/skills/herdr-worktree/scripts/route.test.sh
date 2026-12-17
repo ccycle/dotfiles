@@ -12,12 +12,24 @@ cat >"$tmp/bin/curl" <<'SH'
 case "$*" in
 *agent:quota_remaining_ratio*) cat "$ROUTE_TEST_DIR/remaining.json" ;;
 *agent:quota_resets_at_seconds*) cat "$ROUTE_TEST_DIR/resets.json" ;;
+*api/tags*) cat "$ROUTE_TEST_DIR/tags.json" ;;
 *) exit 22 ;;
 esac
 SH
 chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" ROUTE_TEST_DIR="$tmp"
 now=$(date +%s)
+
+tags() {
+  local sep=''
+  printf '{"models":[' >"$tmp/tags.json"
+  for name in "$@"; do
+    printf '%s{"name":"%s"}' "$sep" "$name" >>"$tmp/tags.json"
+    sep=,
+  done
+  printf ']}' >>"$tmp/tags.json"
+}
+tags qwen4:35b-a3b-nvfp4
 
 series() {
   local metric=$1
@@ -75,7 +87,15 @@ quota 0.1 0.95 0.9 0
 expect "gemini group exhausted falls back to agy claude/gpt group" heavy "agy claude-opus-5-5-medium"
 
 quota 0.95 0.2 0.95 0.95
-expect "every quota exhausted falls back to opencode" heavy "opencode default"
+expect "every quota exhausted falls back to pi on the catalog's coding model" heavy "pi qwen4:35b-a3b-nvfp4"
+expect "every quota exhausted, light task also uses the catalog's coding model" light "pi qwen4:35b-a3b-nvfp4"
+
+tags gemma4:12b-nvfp4
+expect "local model absent from Ollama falls back to opencode" heavy "opencode default"
+
+rm "$tmp/tags.json"
+expect "unreachable Ollama falls back to opencode" heavy "opencode default"
+tags qwen4:35b-a3b-nvfp4
 
 series agent:quota_remaining_ratio "agy:gemini:weekly:1" >"$tmp/remaining.json"
 series agent:quota_resets_at_seconds >"$tmp/resets.json"

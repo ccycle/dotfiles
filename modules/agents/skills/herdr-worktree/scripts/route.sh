@@ -10,10 +10,11 @@ in Prometheus (agent:quota_remaining_ratio, agent:quota_resets_at_seconds).
 Prints JSON: {"kind", "model" (null = the agent's default), "candidates"}.
 
 Candidates, in order: claude, agy (Gemini group), agy (Claude/GPT group),
-opencode. A candidate is skipped when any quota window is at least 90% used
-or has no data. A light task, or any task on a candidate whose 5h window is
-at least 70% used or whose weekly use runs ahead of the elapsed week, gets
-that candidate's light model.
+pi with the catalog's codingAgentModel served by local Ollama (skipped when
+/api/tags does not list it), opencode. A candidate is skipped when any quota
+window is at least 90% used or has no data. A light task, or any task on a
+candidate whose 5h window is at least 70% used or whose weekly use runs ahead
+of the elapsed week, gets that candidate's light model.
 EOF
 }
 
@@ -47,11 +48,34 @@ query() {
   curl -fsS "$prom/api/v1/query" --data-urlencode "query=$1" | jq -e '.data.result'
 }
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+catalog="$script_dir/../../../../llm-server/catalog.json"
+local_model='' local_base='' local_ok=false local_why='catalog not readable'
+if [ -r "$catalog" ]; then
+  local_model=$(jq -r '.codingAgentModel // empty' "$catalog" 2>/dev/null || true)
+  local_base=$(jq -r '.provider.baseURL // empty' "$catalog" 2>/dev/null | sed 's|/v1$||')
+  if [ -z "$local_model" ] || [ -z "$local_base" ]; then
+    local_why='catalog has no codingAgentModel or provider.baseURL'
+  elif tags=$(curl -fsS --max-time 5 "$local_base/api/tags" 2>/dev/null); then
+    if jq -e --arg m "$local_model" 'any(.models[]?; .name == $m)' <<<"$tags" >/dev/null; then
+      local_ok=true
+      local_why="$local_model present at $local_base"
+    else
+      local_why="$local_model not listed by $local_base/api/tags"
+    fi
+  else
+    local_why="$local_base unreachable"
+  fi
+fi
+
 jq -n \
   --argjson rem "$(query 'agent:quota_remaining_ratio')" \
   --argjson res "$(query 'agent:quota_resets_at_seconds')" \
   --arg weight "$weight" \
-  --argjson now "$(date +%s)" '
+  --argjson now "$(date +%s)" \
+  --argjson local_ok "$local_ok" \
+  --arg local_model "$local_model" \
+  --arg local_why "$local_why" '
   def window_key: "\(.metric.agent)/\(.metric.group)/\(.metric.window)";
   def by_key: map({(window_key): (.value[1] | tonumber)}) | add // {};
   ($rem | by_key) as $r
@@ -60,10 +84,13 @@ jq -n \
       {kind: "claude", quota: "claude-code/claude", light: "sonnet", heavy: null},
       {kind: "agy", quota: "agy/gemini", light: "gemini-4-hydrogen-medium", heavy: "gemini-4-carbon-high"},
       {kind: "agy", quota: "agy/3p", light: "claude-sonnet-5-5-medium", heavy: "claude-opus-5-5-medium"},
+      {kind: "pi", quota: null, local: true, light: $local_model, heavy: $local_model},
       {kind: "opencode", quota: null, light: null, heavy: null}
     ]
   | map(
-      if .quota == null then . + {ok: true, pressured: false, why: "no quota"}
+      if .quota == null then
+        if .local then . + {ok: $local_ok, pressured: false, why: $local_why}
+        else . + {ok: true, pressured: false, why: "no quota"} end
       else
         .quota as $q
         | [$r | to_entries[] | select(.key | startswith($q + "/"))
