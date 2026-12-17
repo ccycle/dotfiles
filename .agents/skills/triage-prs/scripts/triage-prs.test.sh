@@ -141,6 +141,30 @@ code=$?
 check "merge.sh fails when the post-merge fetch fails twice" "$code" 1
 check "merge.sh gives up after two post-merge fetches" "$(fetch_calls)" 2
 
+repo="$tmp/ci"
+git init -q -b main "$repo"
+git -C "$repo" config user.name test
+git -C "$repo" config user.email test@invalid
+git -C "$repo" config commit.gpgsign false
+git -C "$repo" remote add origin https://forgejo.test/o/r.git
+commit "$repo" f x
+ci_sha="$(git -C "$repo" rev-parse HEAD)"
+cat >"$tmp/stub/curl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+*/commits/*/status) echo '{"statuses":[{"status":"failure","context":"c"}]}' ;;
+*/actions/runs\?*) jq -n --arg sha "$HEAD_SHA" --arg st "$RUN_STATUS" '{workflow_runs:[{status:$st,workflow_id:"w",html_url:"u",created:"t",id:1,commit_sha:$sha}]}' ;;
+*/jobs) echo '[]' ;;
+esac
+STUB
+chmod +x "$tmp/stub/curl"
+ci_state() { (
+  cd "$repo" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" FETCH_LOG=/dev/null FETCH_FAILS=0 HEAD_SHA="$ci_sha" RUN_STATUS="$1" "$here/ci-state.sh" "$ci_sha" >/dev/null 2>&1
+  echo $?
+); }
+check "ci-state.sh exits 4 for a failed commit status whose only run was cancelled" "$(ci_state cancelled)" 4
+check "ci-state.sh exits 1 for a failed run" "$(ci_state failure)" 1
+
 self="$tmp/main/self"
 mkdir -p "$self"
 cp "$here/triage.sh" "$self/triage.sh"
@@ -148,6 +172,13 @@ printf '#!/usr/bin/env bash\nprintf "5\\tb\\tHEAD\\tyes\\tsuccess\\twX:p1\\twork
 printf '#!/usr/bin/env bash\nexit 0\n' >"$self/ci-state.sh"
 printf '#!/usr/bin/env bash\necho merged >>"%s/merge.log"\n' "$tmp" >"$self/merge.sh"
 chmod +x "$self"/*.sh
+printf '#!/usr/bin/env bash\nexit 4\n' >"$self/ci-state.sh"
+check "triage.sh reports a cancelled run instead of delegating it" \
+  "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 CI cancelled (no run failed)')" 1
+printf '#!/usr/bin/env bash\nexit 1\n' >"$self/ci-state.sh"
+check "triage.sh still delegates a failed run" \
+  "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 CI failed')" 1
+printf '#!/usr/bin/env bash\nexit 0\n' >"$self/ci-state.sh"
 check "triage.sh merges a busy agent's PR when that agent itself runs it" \
   "$(HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 merged')" 1
 check "triage.sh skips a busy agent's PR when another pane runs it" \

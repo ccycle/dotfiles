@@ -26,6 +26,7 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
 
 2. For each line that says `delegate to <pane>`, prompt that agent (below), wait for it, then run `triage.sh <pr>` again for that PR alone.
    The agent finishing its turn does not mean CI passed; `triage.sh` checks CI and signatures itself.
+   A line `CI cancelled (no run failed)` is not a failure: the server or runner stopped the run, so nothing is delegated; push a new commit to rerun it, or wait.
    For a CI failure, find the cause with the [investigate-forgejo-ci skill](../investigate-forgejo-ci/SKILL.md) first and put it in the prompt.
    After two failed rounds on one PR, leave it and report it.
 

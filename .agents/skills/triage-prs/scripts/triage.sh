@@ -84,6 +84,10 @@ for n in "$@"; do
     echo "#$n CI failed on $sha, delegate to $pane"
     continue
     ;;
+  4)
+    echo "#$n CI cancelled (no run failed) on $sha: push a new commit to rerun it, or wait"
+    continue
+    ;;
   3)
     echo "#$n CI still pending on $sha after 30 min"
     continue

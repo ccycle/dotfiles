@@ -9,6 +9,7 @@ usage="usage: ci-state.sh <commit-sha> [--wait <timeout-seconds>]"
 sha="$1"
 timeout="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
+wait_for_ci="$here/../../../../modules/agents/skills/forgejo-create-pr/scripts/wait-for-ci.sh"
 api=https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles
 
 git cat-file -e "$sha^{commit}" 2>/dev/null || {
@@ -30,10 +31,16 @@ while :; do
   fi
   sleep 20
 done
+if [ "$state" = failure ]; then
+  runs_exit=0
+  "$wait_for_ci" origin "$sha" 0 0 >&2 || runs_exit=$?
+  [ "$runs_exit" -ne 6 ] || state=cancelled
+fi
 jq -r '(.statuses // [])[] | "\(.status)\t\(.context)"' <<<"$status" >&2
 echo "$state"
 case "$state" in
 success) exit 0 ;;
 failure) exit 1 ;;
+cancelled) exit 4 ;;
 *) exit 3 ;;
 esac
