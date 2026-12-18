@@ -22,7 +22,15 @@ echo '{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","window":"
 EOF
 chmod +x "$tmp/agy"
 
-python3 -I "$here/aggregate.py" --opencode-db "$tmp/none.db" \
+python3 -I - "$tmp/oc.db" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE session (id TEXT, model TEXT, tokens_input INT, tokens_output INT, tokens_cache_read INT, tokens_cache_write INT, time_updated INT)")
+c.execute("INSERT INTO session VALUES ('oc-1', '{\"providerID\":\"opencode\",\"id\":\"m2\"}', 7, 1, 2, 3, ?)", (int((time.time() + 86400) * 1000),))
+c.commit()
+PY
+
+python3 -I "$here/aggregate.py" --opencode-db "$tmp/oc.db" \
   --pi-sessions-dir "$tmp/pi" --agy-brain-dir "$tmp/brain" --out "$tmp/out.prom" \
   --agy "$tmp/agy" --quota-header "$here/quota-header.prom" --agy-quota-out "$tmp/quota.prom" \
   --subscription claude-code=20 --subscription agy=19.99
@@ -34,6 +42,7 @@ expect() {
     exit 1
   }
 }
+expect 'token_usage_tokens_total{agent="opencode",session="oc-1",model="m2",type="input"} 7' "$tmp/out.prom"
 expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="input"} 15' "$tmp/out.prom"
 expect 'token_usage_tokens_total{agent="pi",session="pi-1",model="m1",type="cache_write"} 3' "$tmp/out.prom"
 expect 'token_usage_tokens_total{agent="agy",session="conv1",model="gemini-4-hydrogen",type="cache_read"} 1000000' "$tmp/out.prom"

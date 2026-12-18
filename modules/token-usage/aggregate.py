@@ -57,7 +57,7 @@ def opencode_usage(db_path, cutoff_ts):
         except (json.JSONDecodeError, TypeError):
             continue
         tokens = {"input": ti or 0, "output": to or 0, "cache_read": tcr or 0, "cache_write": tcw or 0}
-        yield session_id, model.get("providerID", "unknown"), model.get("id", "unknown"), tokens
+        yield session_id, model.get("id", "unknown"), tokens
 
 
 def pi_usage(sessions_dir, cutoff_ts):
