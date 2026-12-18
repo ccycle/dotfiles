@@ -374,6 +374,44 @@ esac
         self.assertEqual(contents.remove_link_from_entry(entry, "https://github.com/o/r/issues/2/files"), 1)
         self.assertEqual(entry["links"], [])
 
+    def test_pr_state_normalization(self):
+        self.assertEqual(
+            [contents.pr_state_from_gh(i) for i in (
+                {"state": "OPEN", "isDraft": True},
+                {"state": "OPEN", "isDraft": False},
+                {"state": "MERGED", "isDraft": False},
+                {"state": "CLOSED", "isDraft": False},
+            )],
+            ["draft", "open", "merged", "closed"],
+        )
+        self.assertEqual(
+            [contents.pr_state_from_forgejo(i) for i in (
+                {"state": "open", "draft": True, "merged": False},
+                {"state": "open", "draft": False, "merged": False},
+                {"state": "closed", "draft": False, "merged": True},
+                {"state": "closed", "draft": False, "merged": False},
+            )],
+            ["draft", "open", "merged", "closed"],
+        )
+
+    def test_sync_reports_pr_state_token(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        ctx = contents.resolve_target(None, str(repo))
+        ctx["workspace_id"] = "w5"
+        pr = {"url": "https://github.com/o/r/pull/9", "title": "Feat", "state": "draft"}
+        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr):
+            contents.sync_entry(ctx, force=True)
+            self.assertIn("--token links_ref=PR#9 --token pr_state=◌", self.herdr_log.read_text(encoding="utf-8"))
+            pr["state"] = "merged"
+            entry, _ = contents.sync_entry(ctx, force=True)
+        self.assertEqual(entry["links"][0]["pr_state"], "merged")
+        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith("--token links_ref=PR#9 --token pr_state=✔"))
+
+        del entry["links"][0]["pr_state"]
+        contents.push_metadata(entry, "w5")
+        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith("--token links_ref=PR#9 --clear-token pr_state"))
+
     def test_edit_cli_keeps_unspecified_fields(self):
         repo = self.root / "repo"
         init_git_repo(repo, "feat")

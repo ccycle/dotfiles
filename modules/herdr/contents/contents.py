@@ -425,10 +425,7 @@ def save_entry(entry):
 def compute_badge(entry):
     links = entry.get("links") or []
     if links:
-        primary = next(
-            (item for item in links if item.get("kind") == "pr" and item.get("ref")),
-            None,
-        ) or next(
+        primary = primary_pr_link(entry) or next(
             (item for item in links if item.get("kind") == "issue" and item.get("ref")),
             None,
         ) or next((item for item in links if item.get("ref")), None)
@@ -441,6 +438,28 @@ def compute_badge(entry):
     if entry.get("summary") or note_exists:
         return "note"
     return None
+
+
+PR_STATE_GLYPHS = {"draft": "◌", "open": "●", "merged": "✔", "closed": "✕"}
+
+
+def pr_state_from_gh(item):
+    state = (item.get("state") or "").lower()
+    if state == "open" and item.get("isDraft"):
+        return "draft"
+    return state
+
+
+def pr_state_from_forgejo(item):
+    if item.get("merged"):
+        return "merged"
+    if item.get("state") == "open" and item.get("draft"):
+        return "draft"
+    return (item.get("state") or "").lower()
+
+
+def primary_pr_link(entry):
+    return next((item for item in entry.get("links") or [] if item.get("kind") == "pr" and item.get("ref")), None)
 
 
 def push_metadata(entry, workspace_id=None):
@@ -456,6 +475,11 @@ def push_metadata(entry, workspace_id=None):
         cmd.extend(["--token", f"links_ref={badge}"])
     else:
         cmd.extend(["--clear-token", "links_ref"])
+    glyph = PR_STATE_GLYPHS.get((primary_pr_link(entry) or {}).get("pr_state"))
+    if glyph:
+        cmd.extend(["--token", f"pr_state={glyph}"])
+    else:
+        cmd.extend(["--clear-token", "pr_state"])
     run_cmd(cmd, timeout=2)
 
 
@@ -572,7 +596,7 @@ def discover_pr_for_branch(checkout_path, branch):
                 "--state",
                 "all",
                 "--json",
-                "number,title,url,state",
+                "number,title,url,state,isDraft",
                 "--limit",
                 "3",
             ],
@@ -587,7 +611,7 @@ def discover_pr_for_branch(checkout_path, branch):
                     return {
                         "url": pr["url"],
                         "title": pr.get("title") or "",
-                        "state": (pr.get("state") or "").lower(),
+                        "state": pr_state_from_gh(pr),
                     }
             except json.JSONDecodeError:
                 return None
@@ -612,7 +636,7 @@ def discover_pr_for_branch(checkout_path, branch):
                     return {
                         "url": item.get("html_url") or f"{host}/{owner}/{repo}/pulls/{item.get('number')}",
                         "title": item.get("title") or "",
-                        "state": (item.get("state") or "").lower(),
+                        "state": pr_state_from_forgejo(item),
                     }
     return None
 
@@ -630,7 +654,8 @@ def sync_entry(ctx, force=False):
         changed = False
         if pr:
             parsed = normalize_url(pr["url"], base_dir=entry.get("checkout_path"))
-            upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
+            link, _ = upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
+            link["pr_state"] = pr["state"]
             changed = True
         if changed or entry_path(key).exists():
             save_entry(entry)

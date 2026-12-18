@@ -207,6 +207,11 @@ check "triage.sh merges a busy agent's PR when that agent itself runs it" \
 check "triage.sh skips a busy agent's PR when another pane runs it" \
   "$(HERDR_PANE_ID=wY:p1 "$self/triage.sh" 5 | grep -v '^log:')" "#5 skip: agent wX:p1 is working"
 check "triage.sh called merge.sh only for the PR's own agent" "$(wc -l <"$tmp/merge.log" | tr -d ' ')" 1
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/contents.log"\n' "$tmp" >"$tmp/stub/herdr-contents"
+chmod +x "$tmp/stub/herdr-contents"
+printf '#!/usr/bin/env bash\nprintf "5\\tclean\\tHEAD\\tyes\\tsuccess\\tnone\\tidle\\n"\n' >"$self/prs.sh"
+PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" "$self/triage.sh" 5 >/dev/null
+check "triage.sh refreshes the merged PR's sidebar state in its worktree" "$(grep -c '^sync --force --cwd .*/clean$' "$tmp/contents.log")" 1
 
 cat >"$self/prs.sh" <<'STUB'
 #!/usr/bin/env bash
