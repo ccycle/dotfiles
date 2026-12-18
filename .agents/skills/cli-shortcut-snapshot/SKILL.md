@@ -67,7 +67,7 @@ Defaults to `tests/cli-shortcut-snapshot/tapes/herdr-reviewr-toggle.tape`.
 
 - Not run in CI (no herdr session or VHS there). Locally,
   [verify-change](../verify-change/SKILL.md) runs every herdr tape in
-  `--check` mode when the change touches the herdr config or this suite.
+  `--check` mode when the change touches the herdr config, herdr-contents, or this suite.
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
   own foreground process. Remote control (`herdr pane send-keys`/
   `terminal attach`) does not reach herdr's keybinding router.

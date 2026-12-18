@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+contents="$(cd "$(dirname "$0")/../../.." && pwd)/contents.py"
+root="$(mktemp -d)"
+repo="$root/repo"
+wt="$root/demo-feature"
+git init -q -b main "$repo"
+git -C "$repo" -c user.name=demo -c user.email=demo@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init
+git -C "$repo" remote add origin https://github.com/demo/repo.git
+mkdir "$root/bin"
+printf '#!/usr/bin/env bash\ncat "$PR_FIXTURE"\n' >"$root/bin/gh"
+chmod +x "$root/bin/gh"
+export PATH="$root/bin:$PATH" HERDR_CONTENTS_STATE_DIR="$root/state" PR_FIXTURE="$root/pr.json"
+
+herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
+for step in "draft OPEN true" "open OPEN false" "merged MERGED false"; do
+  read -r name state draft <<<"$step"
+  printf '[{"number":42,"title":"Demo","url":"https://github.com/demo/repo/pull/42","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
+  python3 -I "$contents" sync --force --cwd "$wt" >/dev/null
+  glyph="$(herdr workspace list | jq -r '.result.workspaces[] | select(.label == "demo-feature") | .tokens.pr_state')"
+  echo "pr_state $name=$glyph"
+  sleep 2
+done
+echo PR-STATE-DEMO-DONE

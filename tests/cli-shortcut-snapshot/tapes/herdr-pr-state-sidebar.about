@@ -1,0 +1,3 @@
+title: herdr サイドバーの PR 状態表示
+description: PR を持つワークスペースのサイドバー行に、PR の状態が記号で出る。draft は ◌、open は ●、merged は ✔ と切り替わる。
+transcript: no
