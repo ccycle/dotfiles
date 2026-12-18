@@ -57,7 +57,8 @@ herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `h
 
 ## Pane Focus History
 
-ctrl+shift+left and ctrl+shift+right step back and forward through pane focus like a browser.
+prefix+ctrl+left and prefix+ctrl+right step back and forward through pane focus like a browser.
+ctrl+shift+arrow stays bound as a one-chord alias, but Terminal.app has no default mapping for it, so herdr never receives it there; the prefixed chord reaches herdr from any terminal that sends the standard ctrl+arrow sequence.
 herdr 0.9.5 has no such action: `last_pane` only toggles between two panes, and `previous_*` / `next_*` follow list order, not focus order.
 The socket API offers `events.subscribe` (`pane_focused`) and `pane.focus`, so the [focus-history](focus-history/home.nix) child module runs a launchd agent that records the stack and the two key commands walk it.
 

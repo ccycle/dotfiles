@@ -34,13 +34,13 @@ resume_agents_on_restore = true
 remove_worktree = "prefix+d"
 
 [[keys.command]]
-key = "ctrl+shift+left"
+key = ["prefix+ctrl+left", "ctrl+shift+left"]
 type = "shell"
 description = "focus history back"
 command = "herdr-focus-history back"
 
 [[keys.command]]
-key = "ctrl+shift+right"
+key = ["prefix+ctrl+right", "ctrl+shift+right"]
 type = "shell"
 description = "focus history forward"
 command = "herdr-focus-history forward"
