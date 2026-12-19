@@ -76,7 +76,10 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 7. **Report the Result**
    - Confirm the PR number from the `created pull request #N` output.
    - Display the title, base, and head.
-   - If `herdr-contents` is in `PATH`, record the PR on the current workspace: `herdr-contents add "https://$host/$repo/pulls/<N>" --kind pr --title "<title>" --added-by forgejo-create-pr`, then `herdr-contents sync --force` so the sidebar shows the PR's draft/open state.
+   - Register the PR on the current herdr workspace (no-op when `herdr-contents` is not in `PATH`) so the sidebar shows its draft/open state at once: [scripts/register-pr.sh](scripts/register-pr.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/register-pr.sh`):
+     ```bash
+     ~/.claude/skills/forgejo-create-pr/scripts/register-pr.sh "$host" "$repo" <N> "<title>"
+     ```
 
 8. **Monitor CI and Repair Failures**
    - Wait for CI to finish, not for a guessed delay: start [scripts/wait-for-ci.sh](scripts/wait-for-ci.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh`) on the PR's head commit as a background command whose exit notifies you (Claude Code: Bash with `run_in_background`), and do not schedule a wakeup or `sleep` for CI:
