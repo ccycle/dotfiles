@@ -440,7 +440,7 @@ def compute_badge(entry):
     return None
 
 
-PR_STATE_GLYPHS = {"draft": "◌", "open": "●", "merged": "✔", "closed": "✕"}
+PR_STATES = ("draft", "open", "merged", "closed")
 
 
 def pr_state_from_gh(item):
@@ -470,16 +470,14 @@ def push_metadata(entry, workspace_id=None):
     if not ws_id:
         return
     badge = compute_badge(entry)
+    state = (primary_pr_link(entry) or {}).get("pr_state")
+    badge_token = f"pr_{state}" if state in PR_STATES else "links_ref"
     cmd = [herdr_bin(), "workspace", "report-metadata", ws_id, "--source", "herdr-contents"]
-    if badge:
-        cmd.extend(["--token", f"links_ref={badge}"])
-    else:
-        cmd.extend(["--clear-token", "links_ref"])
-    glyph = PR_STATE_GLYPHS.get((primary_pr_link(entry) or {}).get("pr_state"))
-    if glyph:
-        cmd.extend(["--token", f"pr_state={glyph}"])
-    else:
-        cmd.extend(["--clear-token", "pr_state"])
+    for token in ("links_ref", *(f"pr_{s}" for s in PR_STATES)):
+        if badge and token == badge_token:
+            cmd.extend(["--token", f"{token}={badge}"])
+        else:
+            cmd.extend(["--clear-token", token])
     run_cmd(cmd, timeout=2)
 
 

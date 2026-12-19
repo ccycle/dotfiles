@@ -18,10 +18,13 @@ rows = [
   [
     "state_icon",
     "workspace",
-    "$pr_state",
-    "$links_ref",
   ],
   [
+    { token = "$pr_draft", fg = "#8b949e", dim = false },
+    { token = "$pr_open", fg = "#3fb950", dim = false },
+    { token = "$pr_merged", fg = "#a371f7", dim = false },
+    { token = "$pr_closed", fg = "#f85149", dim = false },
+    "$links_ref",
     "branch",
     "git_status",
   ],

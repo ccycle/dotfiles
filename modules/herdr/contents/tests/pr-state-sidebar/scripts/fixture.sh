@@ -16,10 +16,10 @@ export PATH="$root/bin:$PATH" HERDR_CONTENTS_STATE_DIR="$root/state" PR_FIXTURE=
 herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
 for step in "draft OPEN true" "open OPEN false" "merged MERGED false"; do
   read -r name state draft <<<"$step"
-  printf '[{"number":42,"title":"Demo","url":"https://github.com/demo/repo/pull/42","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
+  printf '[{"number":398,"title":"Demo","url":"https://github.com/demo/repo/pull/398","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
   python3 -I "$contents" sync --force --cwd "$wt" >/dev/null
-  glyph="$(herdr workspace list | jq -r '.result.workspaces[] | select(.label == "demo-feature") | .tokens.pr_state')"
-  echo "pr_state $name=$glyph"
+  tokens="$(herdr workspace list | jq -r '.result.workspaces[] | select(.label == "demo-feature") | .tokens | to_entries | map("\(.key)=\(.value)") | join(",")')"
+  echo "pr_state $name tokens=$tokens"
   sleep 2
 done
 echo PR-STATE-DEMO-DONE

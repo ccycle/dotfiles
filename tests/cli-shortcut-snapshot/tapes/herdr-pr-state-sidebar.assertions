@@ -1,4 +1,5 @@
-pr_state draft=◌
-pr_state open=●
-pr_state merged=✔
-└─ · dem.* · ✔ · PR#
+pr_state draft tokens=pr_draft=PR#398$
+pr_state open tokens=pr_open=PR#398$
+pr_state merged tokens=pr_merged=PR#398$
+└─ · demo-feature
+^ +PR#398 

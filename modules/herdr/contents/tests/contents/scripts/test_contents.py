@@ -402,15 +402,29 @@ esac
         pr = {"url": "https://github.com/o/r/pull/9", "title": "Feat", "state": "draft"}
         with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr):
             contents.sync_entry(ctx, force=True)
-            self.assertIn("--token links_ref=PR#9 --token pr_state=◌", self.herdr_log.read_text(encoding="utf-8"))
+            self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+                "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
             pr["state"] = "merged"
             entry, _ = contents.sync_entry(ctx, force=True)
         self.assertEqual(entry["links"][0]["pr_state"], "merged")
-        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith("--token links_ref=PR#9 --token pr_state=✔"))
+        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            "--clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#9 --clear-token pr_closed"))
 
         del entry["links"][0]["pr_state"]
         contents.push_metadata(entry, "w5")
-        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith("--token links_ref=PR#9 --clear-token pr_state"))
+        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            "--token links_ref=PR#9 --clear-token pr_draft --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
+
+    def test_sidebar_config_colors_each_pr_state_token(self):
+        import tomllib
+        config = Path(os.environ["PYTHONPATH"]).parent / "config.toml"
+        rows = tomllib.loads(config.read_text(encoding="utf-8"))["ui"]["sidebar"]["spaces"]["rows"]
+        styled = {cell["token"]: cell["fg"] for row in rows for cell in row if isinstance(cell, dict)}
+        self.assertEqual(
+            styled,
+            {"$pr_draft": "#8b949e", "$pr_open": "#3fb950", "$pr_merged": "#a371f7", "$pr_closed": "#f85149"},
+        )
+        self.assertEqual({f"$pr_{s}" for s in contents.PR_STATES}, set(styled))
 
     def test_edit_cli_keeps_unspecified_fields(self):
         repo = self.root / "repo"
