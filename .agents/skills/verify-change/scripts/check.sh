@@ -43,6 +43,12 @@ function check_tracing_capture() {
   echo ""
 }
 
+function check_grafana_dashboards() {
+  echo "=== 📊 Checking Grafana dashboard JSON ==="
+  python3 "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-grafana-dashboards.py" "${REPO_ROOT}/modules/monitoring/grafana/dashboards"
+  echo ""
+}
+
 function check_unreferenced_scripts() {
   echo "=== 🧹 Checking skill scripts for callers ==="
   (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh")
@@ -409,6 +415,7 @@ fi
 check_unreferenced_scripts
 
 check_tracing_capture
+check_grafana_dashboards
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
