@@ -13,8 +13,9 @@ prompt in <path>. Does not wait for the agent.
 
 The prompt ends with a note naming this checkout's HEAD, the commit the
 prompt's evidence was read at, and asks the agent to check the cited paths
-for later commits before implementing. A --base that does not contain that
-commit is refused.
+for later commits before implementing. With a new worktree the named commit is
+the merge-base of HEAD and --base, which --base contains; when HEAD has
+commits --base lacks, the prompt also says to re-check evidence from them.
 
   --into <branch>  Send the prompt to the agent already running in the existing
                    worktree of <branch> instead of creating a worktree. Fails if
@@ -61,12 +62,17 @@ done
 [ -s "$prompt_file" ] || die "prompt file is missing or empty: $prompt_file"
 [ "${HERDR_ENV:-}" = 1 ] || die "not running inside Herdr (HERDR_ENV is not 1)"
 
-evidence_commit=$(git rev-parse --short HEAD) ||
+head_commit=$(git rev-parse --short HEAD) ||
   die "run from the git checkout the prompt's evidence was read in"
-prompt=$(cat "$prompt_file")
-prompt+="
 
-Evidence in this prompt was read at commit $evidence_commit. Before implementing, run \`git merge-base --is-ancestor $evidence_commit HEAD\`; if it fails, HEAD lacks that evidence: rebase onto a ref that contains $evidence_commit first. Then run \`git log --oneline $evidence_commit..HEAD -- <paths this prompt cites>\`; if it lists commits, re-check the finding against HEAD first."
+build_prompt() {
+  local evidence_commit=$1
+  printf '%s\n\nEvidence in this prompt was read at commit %s. Before implementing, run `git merge-base --is-ancestor %s HEAD`; if it fails, HEAD lacks that evidence: rebase onto a ref that contains %s first. Then run `git log --oneline %s..HEAD -- <paths this prompt cites>`; if it lists commits, re-check the finding against HEAD first.' \
+    "$(cat "$prompt_file")" "$evidence_commit" "$evidence_commit" "$evidence_commit" "$evidence_commit"
+  if [ "$evidence_commit" != "$head_commit" ]; then
+    printf '\n\nThe checkout this prompt was written in is at %s, which --base lacks; that commit is not the evidence commit above. Any finding in this prompt that came from commits the base lacks must be re-checked against HEAD before you rely on it.' "$head_commit"
+  fi
+}
 
 if [ -n "$into" ]; then
   for v in name base kind model summary weight; do
@@ -81,7 +87,7 @@ if [ -n "$into" ]; then
   working | blocked) die "agent in $into is $status; try again when it is idle" ;;
   esac
   target=$(jq -r '.pane_id' <<<"$agent")
-  herdr agent prompt "$target" "$prompt"
+  herdr agent prompt "$target" "$(build_prompt "$head_commit")"
   printf 'Sent prompt to existing agent %s (%s, was %s)\n' "$target" "$into" "$status"
   exit 0
 fi
@@ -103,8 +109,10 @@ done
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-git -C "$main_checkout" merge-base --is-ancestor "$evidence_commit" "$base" ||
-  die "--base $base does not contain evidence commit $evidence_commit; pass a --base that contains it (push or fetch it first), or dispatch from a checkout of $base"
+evidence_commit=$(git merge-base "$base" HEAD) ||
+  die "--base $base shares no history with HEAD; pass the default branch"
+evidence_commit=$(git rev-parse --short "$evidence_commit")
+prompt=$(build_prompt "$evidence_commit")
 created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
   --branch "$name" --no-focus --json)
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")

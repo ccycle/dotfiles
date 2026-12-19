@@ -58,11 +58,14 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m old
 git -C "$repo" branch old
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m evidence
-check "--base missing the evidence commit is refused with the fix" \
-  bash -c "cd $repo && ! $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt 2>$tmp/err >/dev/null &&
-    grep -q 'does not contain evidence commit' $tmp/err"
-check "--base containing the evidence commit dispatches" \
-  bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt >/dev/null"
+check "--base lacking HEAD still dispatches, evidence is the merge-base" \
+  bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt >/dev/null &&
+    grep -q \"read at commit \$(git rev-parse --short old)\" $tmp/log &&
+    grep -q 're-checked against HEAD' $tmp/log"
+check "--base containing HEAD names HEAD and adds no re-check note" \
+  bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt >/dev/null &&
+    grep -q \"read at commit \$(git rev-parse --short HEAD)\" $tmp/log &&
+    ! grep -q 're-checked against HEAD' $tmp/log"
 check "sent prompt tells the agent to check HEAD contains the evidence" \
   bash -c "grep -q \"is-ancestor \$(git -C $repo rev-parse --short HEAD) HEAD\" $tmp/log"
 printf '# Title here\nbody line\n' >"$tmp/titled"
