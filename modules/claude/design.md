@@ -61,3 +61,13 @@ The rm guard treats a whole quoted, expansion-free argument as data when the com
 - A `perl` or `sed` argument counts as data only if it is a chain of `s`, `y` or `tr` edits with no `e` flag and no `{`. Without that check, `/e`, `@{[ ]}` and `(?{ })` would run code.
 - A `#` starts a comment only at the start of a word, as in the shell, and the comment ends at its newline, so the next line is still scanned. A quoted multi-line argument is one word, so a newline inside quotes does not end the command.
 - The guard still misses a data program that writes `rm -r` into a file which a later command runs, for example `sed ... > x.sh; ./x.sh`. Writing the file with the Edit tool and then running it has the same gap, and the guard has never covered it.
+
+## New PR Registration Hook
+
+[register-new-pr.py](hooks/register-new-pr.py) runs `herdr-contents sync --force` after a Bash call that runs `fj ... pr create` or `gh pr create`, because a skill step that tells the agent to register the PR was skipped in practice. Sync discovers the branch's PR itself, so the hook does not parse the PR URL out of `fj` or `gh` output, and one path covers both forges.
+
+- Rejected: a `create-pr.sh` wrapper in the forgejo-create-pr skill. It would reach every agent that uses the skill, but an agent that calls `fj pr create` directly bypasses it, which is the same omission the hook exists to stop, and it would not cover `gh`.
+- Rejected: wrapping the `fj` and `gh` binaries on `PATH`. It covers every agent, but it changes the CLIs for the user's own shell too and has to track their argument syntax.
+- Limit: only Claude Code runs the hook. pi, opencode and Antigravity have only a pre-tool-use adapter ([agent-pre-tool-use.py](hooks/agent-pre-tool-use.py)), so for them the forgejo-create-pr skill keeps its manual [register-pr.sh](../agents/skills/forgejo-create-pr/scripts/register-pr.sh) step.
+- `gh pr create --web` creates nothing, so the hook skips it; the open-pr skill keeps its manual sync after the browser step.
+- When sync finds no PR, the hook exits 2 so the agent sees the failure and can add the link by hand.

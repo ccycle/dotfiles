@@ -76,7 +76,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 7. **Report the Result**
    - Confirm the PR number from the `created pull request #N` output.
    - Display the title, base, and head.
-   - Register the PR on the current herdr workspace (no-op when `herdr-contents` is not in `PATH`) so the sidebar shows its draft/open state at once: [scripts/register-pr.sh](scripts/register-pr.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/register-pr.sh`):
+   - In Claude Code, a hook registers the new PR on the current herdr workspace. In other agents, register it (no-op when `herdr-contents` is not in `PATH`) so the sidebar shows its draft/open state at once: [scripts/register-pr.sh](scripts/register-pr.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/register-pr.sh`):
      ```bash
      ~/.claude/skills/forgejo-create-pr/scripts/register-pr.sh "$host" "$repo" <N> "<title>"
      ```

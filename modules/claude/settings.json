@@ -325,6 +325,16 @@
             "command": "$HOME/.claude/hooks/post-nix-edit-reminder.sh"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.claude/hooks/register-new-pr.py",
+            "timeout": 30
+          }
+        ]
       }
     ]
   },
