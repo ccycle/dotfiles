@@ -6,14 +6,30 @@
   "editable": true,
   "time": { "from": "now-30d", "to": "now" },
   "refresh": "5m",
-  "description": "comin panels derive from comin_deployment_info, which comin Reset()s and re-sets to a single {commit_id,status} series per deployment, so distinct commit_ids over the range count deployments. $peer picks this host's comin or a federated peer's. The PR-based row comes from the dora-metrics collector (dora_pr_*), which runs only on mac-mini-m4-pro. Bounded by Prometheus retention (365d).",
+  "description": "Top row shows comin operational DORA ($peer, $__range) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro, trailing $window). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
   "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Overview · comin ($__range) & PR-based (trailing $window)",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "panels": []
+    },
     {
       "id": 1,
       "type": "stat",
-      "title": "Deployments (range)",
+      "title": "Deployments (comin · $__range)",
+      "description": "Distinct commits comin deployed successfully on the selected host.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
@@ -25,11 +41,31 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Change failure rate",
-      "description": "Failed / distinct commits that reached done or failed. A commit that failed and later succeeded counts once in the denominator and once in the numerator. Only counts failures comin recorded as a deployment; eval and build failures are in the comin failure signals row.",
+      "title": "Deploy failure rate (comin · $__range)",
+      "description": "Failed / distinct commits that reached done or failed. A commit that failed and later succeeded counts once in numerator and denominator. Eval and build failures are in Failure Breakdown below.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
-      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "No deployments",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.15 },
+              { "color": "red", "value": 0.3 }
+            ]
+          }
+        },
+        "overrides": []
+      },
       "targets": [
         {
           "refId": "A",
@@ -41,11 +77,23 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Mean time to restore",
+      "title": "Mean time to restore (comin · $__range)",
       "description": "Total time the latest deployment was in failed state / number of failed commits (1m resolution).",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No failures"
+        },
+        "overrides": []
+      },
       "targets": [
         {
           "refId": "A",
@@ -57,10 +105,16 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Remotes failing to fetch",
-      "description": "Non-zero means comin cannot see new commits, so the panels above stop counting.",
+      "title": "Remotes failing to fetch (now)",
+      "description": "Non-zero means comin cannot see new commits, so deployment panels stop counting.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
       "fieldConfig": {
         "defaults": {
           "thresholds": {
@@ -82,42 +136,318 @@
       ]
     },
     {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Deployment status by commit",
+      "id": 23,
+      "type": "stat",
+      "title": "Merged PRs (PR · $window)",
+      "description": "Merged PRs to main in the trailing $window. Collected hourly on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 6 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Collector not deployed"
+        },
+        "overrides": []
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "comin_deployment_info{peer=~\"$peer\"}",
-          "legendFormat": "{{peer}} {{status}} {{commit_id}}"
+          "instant": true,
+          "legendFormat": "merged PRs",
+          "expr": "dora_pr_deployments{window=\"$window\"}"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "stat",
+      "title": "Lead time (PR · $window)",
+      "description": "First commit to merge per merged PR (p50 / p90) in the trailing $window. Collected hourly on mac-mini-m4-pro.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "Collector not deployed"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "legendFormat": "p{{percentile}}",
+          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "type": "stat",
+      "title": "Change failure rate (PR · $window)",
+      "description": "Non-rework PRs followed within 7 days by a same-scope rework PR. PRs from the last 7 days have not had that time yet, so the newest windows are a lower bound.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Collector not deployed",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.15 },
+              { "color": "red", "value": 0.3 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "legendFormat": "change failure rate",
+          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "stat",
+      "title": "Rework rate (PR · $window)",
+      "description": "Share of merged PRs made only of fix/revert commits in the trailing $window.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "Collector not deployed",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.2 },
+              { "color": "red", "value": 0.35 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "legendFormat": "rework rate",
+          "expr": "dora_pr_rework_rate{window=\"$window\"}"
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Weekly Trends",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Deployments / week (comin)",
+      "description": "Each bar covers the 7 days ending at its right edge.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 10 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "deployments",
+          "expr": "count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\",peer=~\"$peer\"}[1w]))) or (0 * count(max_over_time(comin_deployment_info{peer=~\"$peer\"}[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Deploy failure rate / week (comin)",
+      "description": "Each bar covers the 7 days ending at its right edge. Dashed line marks the 30% alert threshold.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 10 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "thresholdsStyle": { "mode": "dashed" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.3 }
+            ]
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "change failure rate",
+          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\",peer=~\"$peer\"}[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Mean time to restore / week (comin)",
+      "description": "Each bar covers the 7 days ending at its right edge. No bar for a week without a failed deployment.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 10 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "mean time to restore",
+          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\",peer=~\"$peer\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w])))"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "PR lead time trend (trailing $window)",
+      "description": "Each point is the trailing-$window p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 17 },
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "p{{percentile}}",
+          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "PR rework & change failure rate (trailing $window)",
+      "description": "Each point is the trailing-$window rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 17 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": { "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.3 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "rework rate",
+          "expr": "dora_pr_rework_rate{window=\"$window\"}"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "change failure rate",
+          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
         }
       ]
     },
     {
       "id": 18,
       "type": "row",
-      "title": "comin failure signals",
+      "title": "Failure Breakdown & Detection",
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 24 },
       "panels": []
     },
     {
       "id": 19,
-      "type": "stat",
-      "title": "Minutes failing (range)",
-      "description": "Minutes in the range during which comin's last eval, build, or deployment failed, or the health gate reported failed. Eval and build failures never reach comin_deployment_info, so the panels above miss them.",
+      "type": "bargauge",
+      "title": "Minutes failing by stage ($__range)",
+      "description": "Minutes during which comin's last eval, build, or deployment failed, or the health gate reported failed. Eval and build failures never reach comin_deployment_info.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 16, "x": 0, "y": 15 },
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 25 },
       "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
+        "showUnfilled": true
       },
       "fieldConfig": {
         "defaults": {
           "unit": "m",
+          "min": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -156,12 +486,113 @@
       ]
     },
     {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Failure signals over time",
+      "description": "1 while the stage is failing.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 16, "x": 8, "y": 25 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 20,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "eval",
+          "expr": "max(comin_last_eval_failed{peer=~\"$peer\"})"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "build",
+          "expr": "max(comin_last_build_failed{peer=~\"$peer\"})"
+        },
+        {
+          "refId": "C",
+          "legendFormat": "deployment",
+          "expr": "max(comin_last_deployment_failed{peer=~\"$peer\"})"
+        },
+        {
+          "refId": "D",
+          "legendFormat": "health gate",
+          "expr": "max(comin_health_gate_status{state=\"failed\",peer=~\"$peer\"})"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Endpoints probed / week",
+      "description": "Distinct probe_success instances seen in each 7-day window.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 32 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "endpoints probed",
+          "expr": "count(count by (instance) (count_over_time(probe_success{peer=~\"$peer\"}[1w]))) or vector(0)"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Alerts firing > 24 h / week",
+      "description": "Alerts that fired in at least 276 of the 288 five-minute evaluations (23 of 24 hours) before each week's end.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 32 },
+      "interval": "1w",
+      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "fillOpacity": 80,
+            "lineWidth": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "alerts firing > 24 h",
+          "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",peer=~\"$peer\"}[24h:5m]) >= 276) or vector(0)"
+        }
+      ]
+    },
+    {
       "id": 20,
       "type": "stat",
-      "title": "Auto-rollbacks (range)",
+      "title": "Auto-rollbacks ($__range)",
       "description": "Rollbacks the health gate performed (enforce) or would have performed (dry-run).",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 15 },
+      "gridPos": { "h": 3, "w": 8, "x": 16, "y": 32 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
         "textMode": "value_and_name",
@@ -190,721 +621,35 @@
       ]
     },
     {
-      "id": 21,
-      "type": "timeseries",
-      "title": "comin failure signals",
-      "description": "1 while the signal is failing.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 20 },
-      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "eval",
-          "expr": "max(comin_last_eval_failed{peer=~\"$peer\"})"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "build",
-          "expr": "max(comin_last_build_failed{peer=~\"$peer\"})"
-        },
-        {
-          "refId": "C",
-          "legendFormat": "deployment",
-          "expr": "max(comin_last_deployment_failed{peer=~\"$peer\"})"
-        },
-        {
-          "refId": "D",
-          "legendFormat": "health gate",
-          "expr": "max(comin_health_gate_status{state=\"failed\",peer=~\"$peer\"})"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "row",
-      "title": "Week over week: last 7 days vs the 7 days before",
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 28 },
-      "panels": []
-    },
-    {
-      "id": 7,
-      "type": "stat",
-      "title": "Deployments · higher is better",
-      "description": "Distinct commits comin deployed successfully. Green: more than the 7 days before; red: fewer; grey: same.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 29 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "vertical"
-      },
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vs previous 7 days"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": { "mode": "thresholds" }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "red",
-                      "value": null
-                    },
-                    {
-                      "color": "text",
-                      "value": 0
-                    },
-                    {
-                      "color": "green",
-                      "value": 0.0001
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "last 7 days",
-          "instant": true,
-          "expr": "count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\",peer=~\"$peer\"}[1w]))) or vector(0)"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "vs previous 7 days",
-          "instant": true,
-          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\",peer=~\"$peer\"}[1w]))) or vector(0)) - (count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\",peer=~\"$peer\"}[1w] offset 1w))) or vector(0))"
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "stat",
-      "title": "Change failure rate · lower is better",
-      "description": "Failed / (done + failed) distinct commits. Green: lower than the 7 days before; red: higher; grey: same. The change is in percentage points.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 29 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "vertical"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "color": { "mode": "fixed", "fixedColor": "text" }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vs previous 7 days"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": { "mode": "thresholds" }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "text",
-                      "value": 0
-                    },
-                    {
-                      "color": "red",
-                      "value": 0.0001
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "last 7 days",
-          "instant": true,
-          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\",peer=~\"$peer\"}[1w])))"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "vs previous 7 days",
-          "instant": true,
-          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\",peer=~\"$peer\"}[1w]))) - (count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w] offset 1w))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\",peer=~\"$peer\"}[1w] offset 1w)))"
-        }
-      ]
-    },
-    {
-      "id": 9,
-      "type": "stat",
-      "title": "Mean time to restore · lower is better",
-      "description": "Time the latest deployment was in failed state / failed commits. Green: shorter than the 7 days before; red: longer; grey: same. No data when either window had no failure.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 29 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "vertical"
-      },
-      "fieldConfig": {
-        "defaults": { "unit": "s", "color": { "mode": "fixed", "fixedColor": "text" } },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vs previous 7 days"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": { "mode": "thresholds" }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "text",
-                      "value": 0
-                    },
-                    {
-                      "color": "red",
-                      "value": 0.0001
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "last 7 days",
-          "instant": true,
-          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\",peer=~\"$peer\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w])))"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "vs previous 7 days",
-          "instant": true,
-          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\",peer=~\"$peer\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w]))) - sum_over_time(max(comin_deployment_info{status=\"failed\",peer=~\"$peer\"})[1w:1m] offset 1w) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w] offset 1w)))"
-        }
-      ]
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Deployments per week",
-      "description": "Each bar covers the 7 days ending at its right edge.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 34 },
-      "interval": "1w",
-      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": -1,
-            "fillOpacity": 80,
-            "lineWidth": 1
-          },
-          "min": 0
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "deployments",
-          "expr": "count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"done\",peer=~\"$peer\"}[1w]))) or (0 * count(max_over_time(comin_deployment_info{peer=~\"$peer\"}[1w])))"
-        }
-      ]
-    },
-    {
-      "id": 11,
-      "type": "timeseries",
-      "title": "Change failure rate per week",
-      "description": "Each bar covers the 7 days ending at its right edge.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 34 },
-      "interval": "1w",
-      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": -1,
-            "fillOpacity": 80,
-            "lineWidth": 1
-          },
-          "min": 0
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "change failure rate",
-          "expr": "(count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w]))) or vector(0)) / count(count by (commit_id) (max_over_time(comin_deployment_info{status=~\"done|failed\",peer=~\"$peer\"}[1w])))"
-        }
-      ]
-    },
-    {
-      "id": 12,
-      "type": "timeseries",
-      "title": "Mean time to restore per week",
-      "description": "Each bar covers the 7 days ending at its right edge. No bar for a week without a failed deployment.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 34 },
-      "interval": "1w",
-      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": -1,
-            "fillOpacity": 80,
-            "lineWidth": 1
-          },
-          "min": 0
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "mean time to restore",
-          "expr": "sum_over_time(max(comin_deployment_info{status=\"failed\",peer=~\"$peer\"})[1w:1m]) * 60 / count(count by (commit_id) (max_over_time(comin_deployment_info{status=\"failed\",peer=~\"$peer\"}[1w])))"
-        }
-      ]
-    },
-    {
-      "id": 13,
-      "type": "stat",
-      "title": "Endpoints probed · higher is better",
-      "description": "Distinct probe_success instances seen in the window. Green: more than the 7 days before; red: fewer; grey: same.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 42 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "vertical"
-      },
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vs previous 7 days"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": { "mode": "thresholds" }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "red",
-                      "value": null
-                    },
-                    {
-                      "color": "text",
-                      "value": 0
-                    },
-                    {
-                      "color": "green",
-                      "value": 0.0001
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "last 7 days",
-          "instant": true,
-          "expr": "count(count by (instance) (count_over_time(probe_success{peer=~\"$peer\"}[1w]))) or vector(0)"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "vs previous 7 days",
-          "instant": true,
-          "expr": "(count(count by (instance) (count_over_time(probe_success{peer=~\"$peer\"}[1w]))) or vector(0)) - (count(count by (instance) (count_over_time(probe_success{peer=~\"$peer\"}[1w] offset 1w))) or vector(0))"
-        }
-      ]
-    },
-    {
-      "id": 14,
-      "type": "stat",
-      "title": "Alerts firing over 24 h · lower is better",
-      "description": "Alerts that fired in at least 276 of the last 288 five-minute evaluations (23 of 24 hours, leaving an hour for missed evaluations and Prometheus restarts), now and 7 days ago. Green: fewer than 7 days ago; red: more; grey: same.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 42 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value_and_name",
-        "justifyMode": "center",
-        "orientation": "vertical"
-      },
-      "fieldConfig": {
-        "defaults": { "color": { "mode": "fixed", "fixedColor": "text" } },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vs previous 7 days"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": { "mode": "thresholds" }
-              },
-              {
-                "id": "thresholds",
-                "value": {
-                  "mode": "absolute",
-                  "steps": [
-                    {
-                      "color": "green",
-                      "value": null
-                    },
-                    {
-                      "color": "text",
-                      "value": 0
-                    },
-                    {
-                      "color": "red",
-                      "value": 0.0001
-                    }
-                  ]
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "now",
-          "instant": true,
-          "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",peer=~\"$peer\"}[24h:5m]) >= 276) or vector(0)"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "vs previous 7 days",
-          "instant": true,
-          "expr": "(count(count_over_time(ALERTS{alertstate=\"firing\",peer=~\"$peer\"}[24h:5m]) >= 276) or vector(0)) - (count(count_over_time(ALERTS{alertstate=\"firing\",peer=~\"$peer\"}[24h:5m] offset 1w) >= 276) or vector(0))"
-        }
-      ]
-    },
-    {
       "id": 15,
       "type": "text",
-      "title": "Blast radius",
-      "gridPos": { "h": 13, "w": 8, "x": 16, "y": 42 },
+      "title": "Weekly Report & Blast Radius",
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 35 },
       "options": {
         "mode": "markdown",
-        "content": "Lead time, rework rate, and the fix-follows-change failure rate are in the PR-based row below, collected hourly from git and Forgejo on mac-mini-m4-pro.\n\nBlast radius needs a `nix eval` per merge, so it stays on the page the dora-metrics skill's `weekly` command renders:\n\n[Weekly DORA page](https://reports.mac-mini-m4-pro.internal/dora-weekly.html)\n\nThe page is a snapshot from the last time the command ran."
+        "content": "Blast radius (`nix eval` per merge) and pre-collector PR history:\n\n[Weekly DORA page](https://reports.mac-mini-m4-pro.internal/dora-weekly.html)\n\nPR panels (`dora_pr_*`) populate hourly once `dora-metrics` is deployed on `mac-mini-m4-pro`."
       }
     },
     {
-      "id": 16,
-      "type": "timeseries",
-      "title": "Endpoints probed per week",
-      "description": "Each bar covers the 7 days ending at its right edge.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 47 },
-      "interval": "1w",
-      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": -1,
-            "fillOpacity": 80,
-            "lineWidth": 1
-          },
-          "min": 0
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "endpoints probed",
-          "expr": "count(count by (instance) (count_over_time(probe_success{peer=~\"$peer\"}[1w]))) or vector(0)"
-        }
-      ]
-    },
-    {
-      "id": 17,
-      "type": "timeseries",
-      "title": "Alerts firing over 24 h, at each week's end",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 47 },
-      "interval": "1w",
-      "options": { "legend": { "showLegend": false }, "tooltip": { "mode": "single" } },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "bars",
-            "barAlignment": -1,
-            "fillOpacity": 80,
-            "lineWidth": 1
-          },
-          "min": 0
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "alerts firing over 24 h",
-          "expr": "count(count_over_time(ALERTS{alertstate=\"firing\",peer=~\"$peer\"}[24h:5m]) >= 276) or vector(0)"
-        }
-      ],
-      "description": "Alerts that fired in at least 276 of the 288 five-minute evaluations before each week's end."
-    },
-    {
-      "id": 22,
+      "id": 102,
       "type": "row",
-      "title": "PR-based DORA (git + Forgejo, mac-mini-m4-pro only)",
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 55 },
-      "panels": []
-    },
-    {
-      "id": 23,
-      "type": "stat",
-      "title": "Merged PRs · trailing $window",
-      "description": "Merged PRs to main, the deployment unit of the dora-metrics skill.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 56 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
-      },
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "targets": [
+      "title": "Raw Commit Timeline (high cardinality)",
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 39 },
+      "panels": [
         {
-          "refId": "A",
-          "instant": true,
-          "legendFormat": "merged PRs",
-          "expr": "dora_pr_deployments{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 24,
-      "type": "stat",
-      "title": "Lead time · trailing $window",
-      "description": "First commit to merge per merged PR.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 56 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
-      },
-      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "instant": true,
-          "legendFormat": "p{{percentile}}",
-          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 25,
-      "type": "stat",
-      "title": "Rework rate · trailing $window",
-      "description": "Share of merged PRs made only of fix/revert commits.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 56 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
-      },
-      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "instant": true,
-          "legendFormat": "rework rate",
-          "expr": "dora_pr_rework_rate{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 26,
-      "type": "stat",
-      "title": "Change failure rate (PR) · trailing $window",
-      "description": "Non-rework PRs followed within 7 days by a same-scope rework PR. PRs from the last 7 days have not had that time yet, so the newest windows are a lower bound.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 56 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
-      },
-      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "instant": true,
-          "legendFormat": "change failure rate",
-          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 27,
-      "type": "timeseries",
-      "title": "Lead time · trailing $window",
-      "description": "Each point is the trailing-window value at that time, so the series grows as Prometheus keeps history.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 61 },
-      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "p{{percentile}}",
-          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 28,
-      "type": "timeseries",
-      "title": "Rework and change failure rate · trailing $window",
-      "description": "Each point is the trailing-window value at that time.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 61 },
-      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 }, "overrides": [] },
-      "targets": [
-        {
-          "refId": "A",
-          "legendFormat": "rework rate",
-          "expr": "dora_pr_rework_rate{window=\"$window\"}"
-        },
-        {
-          "refId": "B",
-          "legendFormat": "change failure rate",
-          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
-        }
-      ]
-    },
-    {
-      "id": 29,
-      "type": "stat",
-      "title": "PR metrics over the dashboard range",
-      "description": "Computed from the dora_pr_*_total counters, so any time range works, but only back to when the collector was first deployed; earlier ranges read 0. Lead time is a histogram estimate.",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 69 },
-      "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "value_and_name",
-        "graphMode": "none"
-      },
-      "fieldConfig": {
-        "defaults": { "unit": "short" },
-        "overrides": [
-          {
-            "matcher": { "id": "byName", "options": "lead time p50" },
-            "properties": [{ "id": "unit", "value": "s" }]
-          },
-          {
-            "matcher": { "id": "byRegexp", "options": ".* rate" },
-            "properties": [{ "id": "unit", "value": "percentunit" }]
-          }
-        ]
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "instant": true,
-          "legendFormat": "merged PRs",
-          "expr": "round(increase(dora_pr_merged_total[$__range]))"
-        },
-        {
-          "refId": "B",
-          "instant": true,
-          "legendFormat": "lead time p50",
-          "expr": "histogram_quantile(0.5, increase(dora_pr_lead_time_seconds_bucket[$__range]))"
-        },
-        {
-          "refId": "C",
-          "instant": true,
-          "legendFormat": "rework rate",
-          "expr": "increase(dora_pr_rework_total[$__range]) / increase(dora_pr_merged_total[$__range])"
-        },
-        {
-          "refId": "D",
-          "instant": true,
-          "legendFormat": "change failure rate",
-          "expr": "increase(dora_pr_failed_changes_total[$__range]) / increase(dora_pr_changes_total[$__range])"
+          "id": 5,
+          "type": "timeseries",
+          "title": "Deployment status by commit",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 40 },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "comin_deployment_info{peer=~\"$peer\"}",
+              "legendFormat": "{{status}} {{commit_id}}"
+            }
+          ]
         }
       ]
     }
