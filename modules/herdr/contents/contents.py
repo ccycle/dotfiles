@@ -1450,7 +1450,7 @@ def cmd_picker(args):
             "--no-hscroll",
             "--height=100%",
             "--layout=reverse",
-            "--border",
+            "--border=none",
             "--delimiter=\t",
             "--with-nth=7..",
             f"--header={header}",
