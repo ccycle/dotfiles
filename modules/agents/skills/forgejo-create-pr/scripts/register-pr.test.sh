@@ -15,7 +15,10 @@ check() {
   fi
 }
 
-mkdir "$tmp/bin" "$tmp/empty"
+mkdir "$tmp/bin" "$tmp/empty" "$tmp/wt"
+git -C "$tmp/wt" init -q
+wt="$(git -C "$tmp/wt" rev-parse --show-toplevel)"
+mkdir "$tmp/wt/sub"
 cat >"$tmp/bin/herdr-contents" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$CALLS"
@@ -23,10 +26,10 @@ STUB
 chmod +x "$tmp/bin/herdr-contents"
 export CALLS="$tmp/calls"
 
-PATH="$tmp/bin:$PATH" "$here/register-pr.sh" forge.example ccycle/dotfiles 7 "Add thing" >/dev/null
+(cd "$tmp/wt/sub" && PATH="$tmp/bin:$PATH" "$here/register-pr.sh" forge.example ccycle/dotfiles 7 "Add thing" >/dev/null)
 check "exit status" "$?" 0
-check "add then sync" "$(cat "$CALLS")" "add https://forge.example/ccycle/dotfiles/pulls/7 --kind pr --title Add thing --added-by forgejo-create-pr
-sync --force"
+check "add then sync the worktree, so the badge gets pr_state" "$(cat "$CALLS")" "add https://forge.example/ccycle/dotfiles/pulls/7 --kind pr --title Add thing --added-by forgejo-create-pr --cwd $wt
+sync --force --cwd $wt"
 
 out="$(PATH="$tmp/empty" /bin/bash "$here/register-pr.sh" forge.example ccycle/dotfiles 7 t 2>&1)"
 check "missing herdr-contents exits 0" "$?" 0

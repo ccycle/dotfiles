@@ -11,5 +11,6 @@ command -v herdr-contents >/dev/null || {
   echo "register-pr.sh: herdr-contents not in PATH; PR not registered on the workspace"
   exit 0
 }
-herdr-contents add "https://$host/$repo/pulls/$number" --kind pr --title "$title" --added-by forgejo-create-pr
-herdr-contents sync --force
+worktree="$(git rev-parse --show-toplevel)"
+herdr-contents add "https://$host/$repo/pulls/$number" --kind pr --title "$title" --added-by forgejo-create-pr --cwd "$worktree"
+herdr-contents sync --force --cwd "$worktree"
