@@ -82,4 +82,18 @@ check "--weight with --kind is refused" \
 check "worktree creation appends a note naming the kind and model" \
   bash -c "cd $repo && : >$tmp/note && $here/dispatch.sh --name x --base main --kind claude --model sonnet --prompt-file $tmp/prompt >/dev/null && grep -q '^--append .*: dispatched --kind claude --model sonnet$' $tmp/note"
 
+git -C "$repo" checkout -q -b feat-a
+echo x >"$repo/shared.nix"
+git -C "$repo" add shared.nix
+git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m feat-a
+git -C "$repo" checkout -q main
+echo "edit shared.nix please" >"$tmp/overlap"
+check "prompt naming a file an open worktree changes is refused with the branch" \
+  bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/overlap 2>$tmp/err >/dev/null &&
+    grep -q 'feat-a: shared.nix' $tmp/err && grep -q -- --into $tmp/err && ! grep -q . $tmp/start"
+check "--allow-overlap dispatches despite the overlap" \
+  bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --allow-overlap --prompt-file $tmp/overlap >/dev/null 2>&1"
+check "prompt naming no changed file prints no overlap warning" \
+  bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt 2>$tmp/err >/dev/null && ! grep -q feat-a $tmp/err"
+
 exit "$failures"

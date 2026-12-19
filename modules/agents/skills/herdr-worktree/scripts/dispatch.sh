@@ -3,8 +3,8 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--summary <text>]
-       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--summary <text>]
+Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--summary <text>] [--allow-overlap]
+       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--summary <text>] [--allow-overlap]
        dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
@@ -27,6 +27,9 @@ commits --base lacks, the prompt also says to re-check evidence from them.
                    the remaining agent quota in the local Prometheus; prints
                    each candidate's quota to stderr.
   --summary <text> Optional one-line summary recorded in herdr-contents.
+  --allow-overlap  Create the worktree even when the prompt names a file another
+                   open worktree's branch changes since --base. Without it,
+                   that overlap refuses the dispatch and names the branches.
 EOF
 }
 
@@ -35,7 +38,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model='' into='' summary='' weight=''
+name='' prompt_file='' base='' kind='' model='' into='' summary='' weight='' allow_overlap=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -46,6 +49,11 @@ while [ $# -gt 0 ]; do
   --into) into=${2:?--into needs a value} ;;
   --summary) summary=${2:?--summary needs a value} ;;
   --weight) weight=${2:?--weight needs a value} ;;
+  --allow-overlap)
+    allow_overlap=1
+    shift
+    continue
+    ;;
   -h | --help)
     usage
     exit 0
@@ -75,7 +83,7 @@ build_prompt() {
 }
 
 if [ -n "$into" ]; then
-  for v in name base kind model summary weight; do
+  for v in name base kind model summary weight allow_overlap; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
   path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
@@ -107,6 +115,16 @@ for v in name base kind; do
 done
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] ||
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
+
+overlaps=''
+while IFS= read -r b; do
+  paths=$(git diff --name-only "$base...$b" 2>/dev/null | grep -oFf - "$prompt_file" | sort -u | paste -sd ' ' -) || continue
+  overlaps+="  $b: $paths"$'\n'
+done < <(herdr worktree list | jq -r '.result.worktrees[].branch // empty')
+if [ -n "$overlaps" ] && [ -z "$allow_overlap" ]; then
+  printf 'dispatch: the prompt names files that open worktrees already change:\n%s' "$overlaps" >&2
+  die "send it to that worktree with --into <branch>, or rerun with --allow-overlap if the work is unrelated"
+fi
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 evidence_commit=$(git merge-base "$base" HEAD) ||

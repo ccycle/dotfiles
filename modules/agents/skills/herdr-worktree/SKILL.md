@@ -165,6 +165,7 @@ Otherwise pass `--weight` and let `dispatch.sh` pick the agent and model from th
 - `heavy`: multi-module design, debugging with an unknown cause, judgment across the repository.
 
 Report the choice `dispatch.sh` prints to stderr. If it fails because Prometheus is unreachable (a host without the monitoring stack), rerun with `--kind claude`, adding `--model sonnet` for a light task.
+If it refuses because the prompt names files an open worktree already changes, send the task to that branch with `--into` when it is the same work, or rerun with `--allow-overlap` when it is unrelated and say so in the report.
 For a task that belongs to an existing worktree, run instead:
 
 ```bash

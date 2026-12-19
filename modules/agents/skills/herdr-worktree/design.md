@@ -19,3 +19,11 @@
   `pi` (the local model) and `opencode` are the end of the chain and have no subscription quota.
 - **"Notify" is the candidate summary `dispatch.sh` prints to stderr**, which the dispatching agent relays in its report.
   A push notification would add a new delivery mechanism for a decision the caller already sees.
+
+## Overlap with open worktrees
+
+- **A prompt that names a file another open worktree's branch changes refuses the dispatch instead of only warning.**
+  The caller is an agent, and a warning printed after `herdr worktree create` leaves only an irreversible fix (removing the new worktree), so the check has to run before creation and stop there.
+  The cost is a rerun with `--allow-overlap` when the overlap is a shared file touched by unrelated work (a settings file, a top-level aggregation file).
+- **Overlap is a literal match of changed paths in the prompt text, not a parse of the prompt.**
+  It catches prompts that cite files, which is how dispatch prompts carry evidence; a prompt that only names a directory or describes the work in prose passes unchecked.
