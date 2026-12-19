@@ -42,6 +42,18 @@ for expected in [
     'dora_pr_lead_time_seconds_bucket{le="+Inf"} 4',
 ]:
     assert expected in lines, (expected, text)
+def pr(number, days, rework, scopes, files):
+    return {"number": number, "merged": now - timedelta(days=days), "rework": rework, "scopes": scopes, "files": files}
+
+def failed_numbers(change_days, rework_days, change_scopes, rework_scopes, change_files, rework_files):
+    rows = [pr(1, change_days, False, change_scopes, change_files), pr(2, rework_days, True, rework_scopes, rework_files)]
+    return [c["number"] for c in measure.classify(rows)[2]]
+
+assert failed_numbers(10, 5, {"a"}, {"a"}, {"f"}, {"f", "g"}) == [1]
+assert failed_numbers(10, 5, {"a"}, {"a"}, {"f"}, {"g"}) == []
+assert failed_numbers(10, 5, {"a"}, {"b"}, {"f"}, {"f"}) == []
+assert failed_numbers(20, 5, {"a"}, {"a"}, {"f"}, {"f"}) == []
+
 empty = measure.prometheus_text([], set(), now)
 assert "dora_pr_rework_rate{" not in empty and "dora_pr_change_failure_rate{" not in empty, empty
 print("ok")

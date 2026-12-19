@@ -29,8 +29,8 @@ Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, bec
 
 - A deployment is a merged PR.
   comin deploys `main` within minutes of a merge (the `merge_to_comin_pickup_hours` output), so the merge time stands in for the deploy time over the long window, where comin's own log does not reach back.
-- A failed change is a non-rework PR followed within seven days by a rework PR that shares a conventional-commit scope.
-  The repo has no incident records, so this heuristic over-counts unrelated fixes to the same feature and misses failures fixed under another scope.
+- A failed change is a non-rework PR followed within seven days by a rework PR that shares a conventional-commit scope and at least one changed file.
+  The repo has no incident records, so this heuristic over-counts fixes that touch the same feature but different files and misses failures fixed under another scope.
   Trend matters more than the absolute value.
 - Time to restore uses Prometheus `ALERTS` series, which only cover Prometheus retention and only cover what an alert rule watches.
   Before endpoint probes exist, a service that is not scraped can be down with no alert at all, so this number looks better than reality until detection coverage rises.
@@ -43,7 +43,7 @@ Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, bec
 [modules/monitoring/grafana/dashboards/dora.json](../../../modules/monitoring/grafana/dashboards/dora.json) shows the same DORA metrics live, from `comin_deployment_info`.
 The two answer different questions and neither replaces the other:
 
-- The dashboard counts a deployment as failed when comin's eval, build, or activation fails; this skill counts a change as failed when a fix to the same scope follows it, which also catches changes that deployed cleanly and broke a service.
+- The dashboard counts a deployment as failed when comin's eval, build, or activation fails; this skill counts a change as failed when a fix to the same scope and file follows it, which also catches changes that deployed cleanly and broke a service.
 - The dashboard's comin panels only reach back as far as comin's deployment store and Prometheus retention (data starts 2026-11-22 on `mac-mini-m4-pro`); this skill reads months of merged PRs.
 - The dashboard shows how many endpoints are probed; the `detection` subcommand adds the denominator, the host's `portalEntries`, which is not in Prometheus.
 
@@ -53,7 +53,7 @@ A snapshot cannot show whether a refactoring helped, so `weekly` re-buckets the 
 
 - The latest week is judged only once it is complete.
   A partial week has too few merges to compare, so the page draws it as a hollow point and leaves it out of the verdict.
-- A change counts as failed only after a same-scope fix follows it, so the change failure rate of the newest weeks is a lower bound until seven days have passed.
+- A change counts as failed only after a same-scope, same-file fix follows it, so the change failure rate of the newest weeks is a lower bound until seven days have passed.
 - Time to restore and alerts firing over 24 hours come from Prometheus `ALERTS`, so they have a value only for the last 30 days and show a gap before that, never a zero.
 - Endpoint coverage is the share of today's `portalEntries` that had a `probe_success` series in that week, so it also has a value only for the last 30 days.
   The denominator is today's endpoint list, because the history of which endpoints a host exposed cannot be reconstructed.

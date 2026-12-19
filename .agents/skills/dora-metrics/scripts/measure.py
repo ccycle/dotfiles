@@ -147,6 +147,7 @@ def pull_rows():
                 "lead_hours": hours(merged - min(parse_time(c["authored"]) for c in commits)),
                 "rework": all(REWORK_SUBJECT.match(c["subject"]) for c in commits),
                 "scopes": scopes(commits),
+                "files": set(git("diff", "--name-only", previous["merge_commit_sha"], pull["merge_commit_sha"]).splitlines()),
             }
         )
     return rows, missing
@@ -159,7 +160,9 @@ def classify(rows):
         c
         for c in changes
         if any(
-            c["merged"] < r["merged"] <= c["merged"] + FAILED_CHANGE_WINDOW and c["scopes"] & r["scopes"]
+            c["merged"] < r["merged"] <= c["merged"] + FAILED_CHANGE_WINDOW
+            and c["scopes"] & r["scopes"]
+            and c["files"] & r["files"]
             for r in reworks
         )
     ]
