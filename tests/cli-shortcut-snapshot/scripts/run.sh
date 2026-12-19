@@ -68,6 +68,7 @@ cleanup() {
     rm -rf "${REPORTS_DIR:?}"/*
     cp "$OUT_WEBM" "$REPORTS_DIR/demo.webm"
     cp "$SCRIPT_DIR/player.html" "$REPORTS_DIR/index.html"
+    echo "[cli-shortcut-snapshot] video: $REPORTS_DIR/demo.webm" >&2
     echo "[cli-shortcut-snapshot] published: https://reports.$(scutil --get LocalHostName 2>/dev/null || hostname -s).internal/${BRANCH_SLUG}/${SERVICE_NAME}/" >&2
   fi
   if [ -d "$REPORTS_BASE_DIR" ]; then

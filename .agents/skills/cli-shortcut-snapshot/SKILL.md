@@ -13,7 +13,8 @@ tape files. Three modes:
   panel opened", "header rendered"). Replaces the former pytest-based
   Tier B.
 - **default** (visual): records a `.webm` video and publishes it for human
-  review.
+  review, printing the URL and the local `demo.webm` path (the URL sits behind auth,
+  so read the file for frame extraction).
 - **`gallery.sh`** (standing catalog): checks every tape, then publishes all
   recordings as one browsable page of demos of the operations this repo
   expects.
