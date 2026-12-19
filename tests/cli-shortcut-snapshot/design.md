@@ -43,6 +43,11 @@ Verified empirically:
 symlink into the main checkout, so without it a tape run from a worktree
 would test main's bindings and a broken binding would surface only after merge.
 
+The config calls deployed scripts (`$HOME/.config/herdr/scripts/<name>`), which
+[modules/herdr/home.nix](../../modules/herdr/home.nix) symlinks to the main checkout.
+`run.sh` therefore writes a copy of the config with each such path rewritten to
+the checkout's own `modules/herdr/<name>`, so a tape exercises the branch's scripts too.
+
 ### The Nested-herdr Guard
 
 Running `herdr --session <name>` from inside another herdr-managed pane

@@ -1,0 +1,3 @@
+title: herdr のショートカット prefix+space
+description: herdr で prefix に続けて space を押すと、設定済みのカスタムコマンドを一覧するコマンドパレットがポップアップで開く。
+transcript: no

@@ -96,8 +96,13 @@ check)
   ;;
 esac
 
+WORKTREE_CONFIG="$WORK_DIR/herdr-config.toml"
+HERDR_SRC="$REPO_ROOT/modules/herdr" perl -pe '
+  s{\$HOME/\.config/herdr/scripts/([\w.-]+)}{ -f "$ENV{HERDR_SRC}/$1" ? "$ENV{HERDR_SRC}/$1" : $& }ge
+' "$REPO_ROOT/modules/herdr/config.toml" >"$WORKTREE_CONFIG"
+
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
-  HERDR_CONFIG_PATH="$REPO_ROOT/modules/herdr/config.toml" \
+  HERDR_CONFIG_PATH="$WORKTREE_CONFIG" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
   vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 
