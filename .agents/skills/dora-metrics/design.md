@@ -32,7 +32,7 @@ Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, bec
 - A failed change is a non-rework PR followed within seven days by a rework PR that shares a conventional-commit scope.
   The repo has no incident records, so this heuristic over-counts unrelated fixes to the same feature and misses failures fixed under another scope.
   Trend matters more than the absolute value.
-- Time to restore uses Prometheus `ALERTS` series, which only cover 30 days of retention and only cover what an alert rule watches.
+- Time to restore uses Prometheus `ALERTS` series, which only cover Prometheus retention and only cover what an alert rule watches.
   Before endpoint probes exist, a service that is not scraped can be down with no alert at all, so this number looks better than reality until detection coverage rises.
 - Blast radius compares `drvPath`, not file paths, because Nix module merging and `enable` gates decide which hosts a change actually reaches, and only evaluation shows that.
   It cannot see files deployed with `mkOutOfStoreSymlink` (agent rules and skills, herdr, claude, and others): they point into the checkout, so a change to them leaves every `drvPath` unchanged and reaches every machine as soon as its checkout moves, without a build or a comin deploy.
@@ -44,7 +44,7 @@ Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, bec
 The two answer different questions and neither replaces the other:
 
 - The dashboard counts a deployment as failed when comin's eval, build, or activation fails; this skill counts a change as failed when a fix to the same scope follows it, which also catches changes that deployed cleanly and broke a service.
-- The dashboard only reaches back as far as comin's deployment store and Prometheus retention (data starts 2026-11-22 on `mac-mini-m4-pro`), and has no lead time; this skill reads months of merged PRs.
+- The dashboard's comin panels only reach back as far as comin's deployment store and Prometheus retention (data starts 2026-11-22 on `mac-mini-m4-pro`); this skill reads months of merged PRs.
 - The dashboard shows how many endpoints are probed; the `detection` subcommand adds the denominator, the host's `portalEntries`, which is not in Prometheus.
 
 ## Weekly Trend
@@ -62,10 +62,10 @@ A snapshot cannot show whether a refactoring helped, so `weekly` re-buckets the 
   Weeks the file does not cover show a gap.
 
 The week-over-week view is split by data source.
-The Grafana dashboard shows what Prometheus has (comin deployments and failures, time to restore, probed endpoints, alerts firing over 24 hours) as rolling 7-day windows, so its comparison is always current; it reaches back only as far as the 30-day retention.
-The page from `weekly` shows what only git and Forgejo have (lead time, rework rate, the fix-follows-change failure rate, blast radius) by ISO week over the whole history, and the dashboard links to it at a fixed path on the static-reports host.
-The two count different things: the dashboard counts commits comin deployed, which batch several PRs, and the page counts merged PRs.
-Getting the git-derived series into Grafana would need a periodic job that feeds Prometheus, or a JSON datasource plugin.
+The Grafana dashboard shows what Prometheus has (comin deployments and failures, time to restore, probed endpoints, alerts firing over 24 hours) as rolling 7-day windows.
+The `prometheus` subcommand feeds lead time, rework rate and the fix-follows-change failure rate to Grafana too, hourly from `mac-mini-m4-pro` (see [the monitoring design](../../../modules/monitoring/design.md)).
+Prometheus cannot backfill, so the page from `weekly` still covers the history before that collector's first run, and blast radius stays page-only because it needs a `nix eval` per merge.
+The two count different things: the dashboard's comin panels count commits comin deployed, which batch several PRs, and the PR panels and the page count merged PRs.
 
 ## Rejected Alternatives
 

@@ -19,11 +19,13 @@ s=.agents/skills/dora-metrics/scripts/measure.py
 $s dora --host mac-mini-m4-pro --host mac-mini-m4 --comin-log /var/log/comin.log
 $s detection --host mac-mini-m4-pro --host mac-mini-m4
 $s blast-radius --pulls 30
+$s prometheus --out dora_pr.prom
 $s weekly --host mac-mini-m4-pro --host mac-mini-m4 --html /var/lib/static-reports/dora-weekly.html [--blast-radius blast-radius.json]
 ```
 
 `blast-radius` evaluates every profile at each merge commit, about 20 seconds per PR, so run it in the background.
-All four print JSON.
+`prometheus` writes node-exporter textfile metrics; [the dora-metrics collector](../../../modules/monitoring/dora-metrics/darwin.nix) runs it hourly on `mac-mini-m4-pro`.
+The other four print JSON.
 
 `weekly` buckets every metric by ISO week and says whether the latest complete week improved or got worse against the one before.
 With `--html` it also writes a page with one chart per metric and that verdict.

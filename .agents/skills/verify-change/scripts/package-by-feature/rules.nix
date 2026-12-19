@@ -51,6 +51,7 @@
   # The owner keeps the file; listing it here makes the coupling explicit,
   # and test selection treats a change under it as affecting every feature.
   sharedPaths = [
+    ".agents/skills/dora-metrics/scripts/measure.py" # DORA measurement script run hourly by the monitoring dora-metrics collector
     "modules/git/user/id_ed25519_signing.pub" # SSH signing key read by comin for commit verification
     "modules/monitoring/ca" # peers' public Caddy root certificates, trusted by the restic-backup sender
     "modules/llm-server/catalog.json" # model catalog read by opencode and pi

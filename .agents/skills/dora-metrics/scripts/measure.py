@@ -192,6 +192,68 @@ def dora(args):
     print(json.dumps(result, indent=2))
 
 
+PROMETHEUS_WINDOWS = {"7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90), "365d": timedelta(days=365)}
+LEAD_TIME_BUCKETS_SECONDS = tuple(h * 3600 for h in (1, 4, 12, 24, 72, 168, 336, 720))
+
+
+def prometheus_text(rows, failed_numbers, now):
+    lines = [
+        "# HELP dora_pr_deployments Merged PRs to main in the trailing window.",
+        "# TYPE dora_pr_deployments gauge",
+        "# HELP dora_pr_lead_time_window_seconds First commit to merge, per merged PR in the trailing window.",
+        "# TYPE dora_pr_lead_time_window_seconds gauge",
+        "# HELP dora_pr_rework_rate Share of merged PRs in the trailing window made only of fix/revert commits.",
+        "# TYPE dora_pr_rework_rate gauge",
+        "# HELP dora_pr_change_failure_rate Share of non-rework PRs in the trailing window followed within 7 days by a same-scope rework PR.",
+        "# TYPE dora_pr_change_failure_rate gauge",
+    ]
+    for window, length in PROMETHEUS_WINDOWS.items():
+        in_window = [r for r in rows if r["merged"] > now - length]
+        changes = [r for r in in_window if not r["rework"]]
+        lines.append(f'dora_pr_deployments{{window="{window}"}} {len(in_window)}')
+        lead = summarize([r["lead_hours"] for r in in_window])
+        for percentile, key in (("50", "median"), ("90", "p90")):
+            if key in lead:
+                lines.append(f'dora_pr_lead_time_window_seconds{{window="{window}",percentile="{percentile}"}} {round(lead[key] * 3600)}')
+        if in_window:
+            lines.append(f'dora_pr_rework_rate{{window="{window}"}} {round(sum(r["rework"] for r in in_window) / len(in_window), 3)}')
+        if changes:
+            failed = sum(r["number"] in failed_numbers for r in changes)
+            lines.append(f'dora_pr_change_failure_rate{{window="{window}"}} {round(failed / len(changes), 3)}')
+    lines += [
+        "# HELP dora_pr_merged_total Merged PRs to main measured since the first one.",
+        "# TYPE dora_pr_merged_total counter",
+        f"dora_pr_merged_total {len(rows)}",
+        "# HELP dora_pr_rework_total Merged PRs made only of fix/revert commits.",
+        "# TYPE dora_pr_rework_total counter",
+        f"dora_pr_rework_total {sum(r['rework'] for r in rows)}",
+        "# HELP dora_pr_changes_total Merged PRs that are not rework.",
+        "# TYPE dora_pr_changes_total counter",
+        f"dora_pr_changes_total {sum(not r['rework'] for r in rows)}",
+        "# HELP dora_pr_failed_changes_total Non-rework PRs followed within 7 days by a same-scope rework PR.",
+        "# TYPE dora_pr_failed_changes_total counter",
+        f"dora_pr_failed_changes_total {len(failed_numbers)}",
+        "# HELP dora_pr_lead_time_seconds First commit to merge per merged PR.",
+        "# TYPE dora_pr_lead_time_seconds histogram",
+    ]
+    for le in LEAD_TIME_BUCKETS_SECONDS:
+        lines.append(f'dora_pr_lead_time_seconds_bucket{{le="{le}"}} {sum(r["lead_hours"] * 3600 <= le for r in rows)}')
+    lines += [
+        f'dora_pr_lead_time_seconds_bucket{{le="+Inf"}} {len(rows)}',
+        f"dora_pr_lead_time_seconds_sum {round(sum(r['lead_hours'] for r in rows) * 3600)}",
+        f"dora_pr_lead_time_seconds_count {len(rows)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def prometheus(args):
+    rows, _ = pull_rows()
+    _, _, failed = classify(rows)
+    tmp = Path(args.out + ".tmp")
+    tmp.write_text(prometheus_text(rows, {c["number"] for c in failed}, datetime.now(timezone.utc)))
+    tmp.rename(args.out)
+
+
 WEEKLY_METRICS = {
     "deployments": +1,
     "lead_time_median_hours": -1,
@@ -462,6 +524,9 @@ def main():
     p.add_argument("--blast-radius")
     p.add_argument("--html")
     p.set_defaults(run=weekly)
+    p = sub.add_parser("prometheus")
+    p.add_argument("--out", required=True)
+    p.set_defaults(run=prometheus)
     p = sub.add_parser("blast-radius")
     p.add_argument("--pulls", type=int, required=True)
     p.set_defaults(run=blast_radius)

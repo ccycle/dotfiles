@@ -192,6 +192,19 @@ for agent-driven investigation.
   On 2026-11-29 `EndpointDown` for `ntfy.*` fired at 10:41, and Alertmanager's posts to ntfy failed with the same `tls: internal error` until Caddy was restarted at 10:44; the phone app fetches messages through that same Caddy site, so posting to ntfy on its loopback port would not have helped either.
   No second channel exists that stays on the tailnet: posting the alert to ntfy.sh or email would send its text off the tailnet. Until one is chosen, Grafana's Endpoints dashboard and the firing alerts in Prometheus are the only places this failure shows.
 
+- **Prometheus keeps 365 days, so DORA trends compare months and quarters.**
+  30 days could not show whether a change helped over a longer horizon.
+  On 2026-12-20 the TSDB held 4.7 GB for 30 days on `mac-mini-m4-pro` and 2.1 GB on `mac-mini-m4`, about 57 GB and 26 GB a year, against 3.5 TB and 4.0 TB free on the monitoring volumes.
+
+- **Dashboards that read federated series pick a host, never sum across hosts.**
+  A federated series differs from the local one only by `peer`, so an unfiltered `count` or `sum` silently merges both hosts (the DORA dashboard counted 42 local and 37 peer deployments as 42).
+  The DORA dashboard's `$peer` variable matches this host with the empty regex `()`, since local series have no `peer` label.
+
+- **PR-based DORA metrics come from a textfile collector on the Forgejo host ([dora-metrics/darwin.nix](dora-metrics/darwin.nix)).**
+  Lead time, rework rate and the fix-follows-change failure rate exist only in git and Forgejo; the [dora-metrics skill](../../.agents/skills/dora-metrics/design.md) already measures them, so the collector runs its script hourly instead of keeping a second implementation.
+  It keeps its own blob-less bare clone, because comin's checkout under `/var/lib/comin/repository` had refs pointing at missing objects on 2026-12-20.
+  Trailing-window gauges are exact from the first run; the all-time counters and lead-time histogram let `increase(...[$__range])` answer any range, but only back to the collector's first run.
+
 ## Performance SLI Rules
 
 - **Every SLI alert needs a traffic or volume floor next to its ratio.**

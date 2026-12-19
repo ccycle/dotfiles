@@ -14,7 +14,7 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-      - "--storage.tsdb.retention.time=30d"
+      - "--storage.tsdb.retention.time=365d"
       - "--web.enable-otlp-receiver"
       - "--web.external-url=${PROMETHEUS_EXTERNAL_URL:?set PROMETHEUS_EXTERNAL_URL to the tailnet URL of Prometheus}"
     extra_hosts:

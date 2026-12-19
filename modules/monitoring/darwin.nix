@@ -12,6 +12,7 @@ in
     ./options.nix
     ./ntfy/darwin.nix
     ./agent-blockers/darwin.nix
+    ./dora-metrics/darwin.nix
   ];
 
   config = mkIf cfg.enable {
