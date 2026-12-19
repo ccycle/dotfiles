@@ -10,11 +10,11 @@ A narrow chat pane cannot show tables, comparisons, or side-by-side diffs, so lo
 
 ## Chat message
 
-The chat reply contains only:
+The chat reply contains only (plus the question dialog, when decisions are pending):
 
 1. The conclusion in one or two sentences.
 2. The page URL (or file path).
-3. The decisions the user must make, each as one line. Omit this if there are none.
+3. Omit this if no decision is pending. Otherwise ask each pending decision with the interactive question tool (AskUserQuestion) per [the ask-me-to-do skill](../ask-me-to-do/SKILL.md), never as plain-text questions in chat. Only "Confirm first" actions qualify; for other uncertainty, apply the recommended option and report it. When the question tool is unavailable, write each decision as one line.
 
 Everything else lives in the page.
 
