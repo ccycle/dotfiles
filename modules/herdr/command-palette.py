@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 import os
-import shlex
+import shutil
 import subprocess
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -50,16 +51,34 @@ def load_entries(config_path):
     return entries
 
 
-def format_rows(entries):
+BOLD = "\x1b[1m"
+RESET = "\x1b[0m"
+COLUMN_GAP = 2
+FZF_CHROME_WIDTH = 3
+STACKED_INDENT = "    "
+
+
+def format_rows(entries, columns):
     if not entries:
         return []
     key_width = max(len(entry["key"]) for entry in entries)
-    type_width = max(len(entry["type"]) for entry in entries)
+    desc_width = max(len(entry["description"]) for entry in entries)
+    stacked = key_width + COLUMN_GAP + desc_width > columns - FZF_CHROME_WIDTH
     rows = []
     for index, entry in enumerate(entries):
-        key_col = f"{entry['key']:<{key_width}}"
-        type_col = f"[{entry['type']:<{type_width}}]"
-        rows.append(f"{index}\t{key_col}\t{type_col}\t{entry['description']}")
+        key = f"{BOLD}{entry['key']}{RESET}"
+        if stacked:
+            description = textwrap.fill(
+                entry["description"],
+                width=columns - FZF_CHROME_WIDTH,
+                initial_indent=STACKED_INDENT,
+                subsequent_indent=STACKED_INDENT,
+            )
+            body = f"{key}\n{description}"
+        else:
+            padding = " " * (key_width + COLUMN_GAP - len(entry["key"]))
+            body = f"{key}{padding}{entry['description']}"
+        rows.append(f"{index}\t{body}")
     return rows
 
 
@@ -84,25 +103,33 @@ def execute_entry(entry):
     raise RuntimeError(f"unsupported command type: {action_type}")
 
 
-def pick_entry(entries, script_path):
-    rows = format_rows(entries)
+def pick_entry(entries):
+    rows = format_rows(entries, shutil.get_terminal_size().columns)
     if not rows:
         raise RuntimeError("no custom commands configured in keys.command")
     fzf_args = [
         "fzf",
+        "--read0",
+        "--ansi",
+        "--wrap",
         "--height=100%",
         "--layout=reverse",
-        "--border",
-        "--prompt=command> ",
+        "--wrap-sign=    ",
+        "--border=none",
+        "--header=commands",
+        "--header-first",
+        "--prompt=/ ",
+        "--ghost=filter by command or shortcut",
+        "--info=hidden",
+        "--pointer=",
+        "--footer=enter run · esc close",
         "--delimiter=\t",
         "--with-nth=2..",
         "--nth=2..",
-        f"--preview={shlex.quote(script_path)} --preview {{1}}",
-        "--preview-window=down:4:wrap",
     ]
     result = subprocess.run(
         fzf_args,
-        input="\n".join(rows) + "\n",
+        input="\0".join(rows),
         text=True,
         stdout=subprocess.PIPE,
     )
@@ -120,16 +147,10 @@ def pick_entry(entries, script_path):
 def main(argv):
     config_path = resolve_config_path()
     entries = load_entries(config_path)
-    if len(argv) == 3 and argv[1] == "--preview":
-        index = int(argv[2])
-        entry = entries[index]
-        print(f"type: {entry['type']} | key: {entry['key']}")
-        print(entry["command"].strip())
-        return 0
     if len(argv) != 1:
-        print("usage: command-palette.py [--preview INDEX]", file=sys.stderr)
+        print("usage: command-palette.py", file=sys.stderr)
         return 2
-    entry = pick_entry(entries, os.path.abspath(argv[0]))
+    entry = pick_entry(entries)
     if entry is None:
         return 0
     return execute_entry(entry)

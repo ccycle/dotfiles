@@ -53,6 +53,7 @@ herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `h
 
 - [command-palette.py](command-palette.py) reads `config.toml` directly via `tomllib` so adding or editing a custom command updates the palette without maintaining a second command list.
 - `shell` entries start detached in a new session, `plugin_action` entries invoke `herdr plugin action invoke`, and `popup` or `pane` entries `exec` in place because herdr allows only one open popup at a time.
+- The list mirrors the `prefix+?` overlay (bold key, plain description, no type column or preview) so both screens read alike; when the popup is too narrow for one line per command, as on an iPhone SSH client, each description moves under its key, as the overlay does.
 - Built-in `keys.*` actions stay out of the palette: herdr has no CLI or socket method to trigger arbitrary built-in keybindings.
 
 ## Pane Focus History

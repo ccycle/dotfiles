@@ -27,7 +27,7 @@ cat >"$FZF_INPUT"
 if [ -n "${FZF_EXIT:-}" ]; then
   exit "$FZF_EXIT"
 fi
-grep -F -- "$FZF_SELECT_MATCH" "$FZF_INPUT" | head -n 1
+tr '\0' '\n' <"$FZF_INPUT" | grep -F -- "$FZF_SELECT_MATCH" | head -n 1
 EOF
 chmod +x "$tmp/bin/fzf"
 
@@ -42,6 +42,7 @@ export HOME="$tmp/home"
 export FZF_ARGS="$tmp/fzf.args"
 export FZF_INPUT="$tmp/fzf.input"
 export HERDR_CALLS="$tmp/herdr.calls"
+export COLUMNS=200
 unset HERDR_CONFIG_PATH HERDR_BIN_PATH
 
 check "fails when config.toml is missing" bash -c '! "$0" >/dev/null 2>&1' "$palette"
@@ -81,8 +82,10 @@ check "excludes command-palette.py from fzf list" bash -c '! grep -q "command pa
 check "formats key array with slash separator" grep -q "ctrl+shift+left / prefix+left" "$FZF_INPUT"
 check "uses command text fallback when description is omitted" grep -q "ran-popup" "$FZF_INPUT"
 
-preview_out="$("$palette" --preview 2)"
-check "preview prints type, key, and command" bash -c 'grep -q "type: popup | key: prefix+m" <<<"$1" && grep -q "ran-popup" <<<"$1"' _ "$preview_out"
+check "wide layout puts key and description on one aligned line" perl -0777ne 'exit !/prefix\+ctrl\+r\e\[0m {2,}toggle reviewr/' "$FZF_INPUT"
+
+COLUMNS=30 FZF_EXIT=130 "$palette" >/dev/null 2>&1
+check "narrow layout puts the description indented under the key" perl -0777ne 'exit !/prefix\+ctrl\+r\e\[0m\n    toggle reviewr/' "$FZF_INPUT"
 
 rm -f "$tmp/shell.out"
 FZF_SELECT_MATCH="focus back" "$palette" >/dev/null 2>&1
