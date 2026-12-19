@@ -61,6 +61,9 @@ esac
             },
         )
         self.env_patch.start()
+        lookup_patch = mock.patch.object(contents, "lookup_pr_state", return_value=None)
+        lookup_patch.start()
+        self.addCleanup(lookup_patch.stop)
 
     def tearDown(self):
         self.env_patch.stop()
@@ -414,6 +417,20 @@ esac
         contents.push_metadata(entry, "w5")
         self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
             "--token links_ref=PR#9 --clear-token pr_draft --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
+
+    def test_add_pr_sets_state_and_sync_keeps_added_by(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        url = "https://github.com/o/r/pull/9"
+        args = mock.Mock(workspace=None, cwd=str(repo), url=url, kind="pr", title="t", added_by="forgejo-create-pr", json=True)
+        with mock.patch.object(contents, "lookup_pr_state", return_value="open"), redirect_stdout(io.StringIO()):
+            contents.cmd_add(args)
+        ctx = contents.resolve_target(None, str(repo))
+        pr = {"url": url, "title": "t", "state": "open"}
+        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr):
+            entry, _ = contents.sync_entry(ctx, force=True)
+        link = entry["links"][0]
+        self.assertEqual((link["pr_state"], link["added_by"]), ("open", "forgejo-create-pr"))
 
     def test_sidebar_config_colors_each_pr_state_token(self):
         import tomllib

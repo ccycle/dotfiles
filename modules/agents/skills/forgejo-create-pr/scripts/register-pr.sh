@@ -13,4 +13,3 @@ command -v herdr-contents >/dev/null || {
 }
 worktree="$(git rev-parse --show-toplevel)"
 herdr-contents add "https://$host/$repo/pulls/$number" --kind pr --title "$title" --added-by forgejo-create-pr --cwd "$worktree"
-herdr-contents sync --force --cwd "$worktree"

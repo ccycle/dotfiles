@@ -28,8 +28,7 @@ export CALLS="$tmp/calls"
 
 (cd "$tmp/wt/sub" && PATH="$tmp/bin:$PATH" "$here/register-pr.sh" forge.example ccycle/dotfiles 7 "Add thing" >/dev/null)
 check "exit status" "$?" 0
-check "add then sync the worktree, so the badge gets pr_state" "$(cat "$CALLS")" "add https://forge.example/ccycle/dotfiles/pulls/7 --kind pr --title Add thing --added-by forgejo-create-pr --cwd $wt
-sync --force --cwd $wt"
+check "add the PR to the worktree" "$(cat "$CALLS")" "add https://forge.example/ccycle/dotfiles/pulls/7 --kind pr --title Add thing --added-by forgejo-create-pr --cwd $wt"
 
 out="$(PATH="$tmp/empty" /bin/bash "$here/register-pr.sh" forge.example ccycle/dotfiles 7 t 2>&1)"
 check "missing herdr-contents exits 0" "$?" 0

@@ -515,9 +515,6 @@ def upsert_link(entry, parsed, kind=None, title=None, added_by=None):
             existing["ref"] = parsed["ref"]
         if title:
             existing["title"] = title
-        if added_by:
-            existing["added_by"] = added_by
-        existing["added_at"] = now
         return existing, False
     item = {
         "url": parsed["url"],
@@ -636,6 +633,28 @@ def discover_pr_for_branch(checkout_path, branch):
                         "title": item.get("title") or "",
                         "state": pr_state_from_forgejo(item),
                     }
+    return None
+
+
+def lookup_pr_state(url):
+    gh_match = re.match(r"^https://github\.com/[^/]+/[^/]+/pull/\d+", url)
+    if gh_match and shutil.which("gh"):
+        res = run_cmd(["gh", "pr", "view", gh_match.group(0), "--json", "state,isDraft"], timeout=4)
+        if res and res.returncode == 0:
+            try:
+                return pr_state_from_gh(json.loads(res.stdout)) or None
+            except json.JSONDecodeError:
+                return None
+        return None
+    fj_match = re.match(r"^(https://[^/]+)/([^/]+)/([^/]+)/pulls/(\d+)", url)
+    if fj_match:
+        host, owner, repo, number = fj_match.groups()
+        res = run_cmd([curl_bin(), "-fsS", "--max-time", "3", f"{host}/api/v1/repos/{owner}/{repo}/pulls/{number}"], timeout=4)
+        if res and res.returncode == 0:
+            try:
+                return pr_state_from_forgejo(json.loads(res.stdout)) or None
+            except json.JSONDecodeError:
+                return None
     return None
 
 
@@ -790,6 +809,10 @@ def cmd_add(args):
             title=args.title,
             added_by=args.added_by or "agent",
         )
+        if item["kind"] == "pr":
+            state = lookup_pr_state(item["url"])
+            if state:
+                item["pr_state"] = state
         save_entry(entry)
     push_metadata(entry, ctx.get("workspace_id"))
     if args.json:
