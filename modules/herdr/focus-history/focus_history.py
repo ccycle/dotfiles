@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 STATE_FILE = Path.home() / ".local/state/herdr/focus-history.json"
+LOG_FILE = Path.home() / "Library/Logs/herdr-focus-history.log"
 STACK_LIMIT = 200
 EXPECTED_EVENT_TTL_SECONDS = 5
 RECONNECT_SECONDS = 2
@@ -134,10 +135,21 @@ def watch():
         time.sleep(RECONNECT_SECONDS)
 
 
+def log_move(direction, before, after, target):
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    name = "back" if direction < 0 else "forward"
+    outcome = f"target={target}" if target is not None else "no live pane"
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    with open(LOG_FILE, "a") as f:
+        f.write(f"{stamp} {name} index {before}->{after} {outcome}\n")
+
+
 def move(direction):
     with locked_history() as history:
         alive, focused = pane_ids_and_focused()
+        before = history.index
         target = history.step(direction, alive.__contains__)
+        log_move(direction, before, history.index, target)
         if target is not None:
             call("pane.focus", {"pane_id": target})
             if target not in focused:

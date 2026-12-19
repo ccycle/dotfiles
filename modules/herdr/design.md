@@ -69,6 +69,7 @@ The socket API offers `events.subscribe` (`pane_focused`) and `pane.focus`, so t
   Expectations expire after a few seconds because herdr emits no event when the target is already focused.
 - Focusing a new pane after going back drops the forward entries, as a browser does.
 - Closed panes are skipped when stepping.
+- Every `back` / `forward` appends one line to the watcher's log, because a keybinding-launched command has no visible stderr and an absent `pane.focus` call cannot tell "key never arrived" from "no live pane".
 - Re-check each herdr release for a native action; if one appears, delete the module and bind the native action instead.
 
 ## Hidden Sidebar by Default
