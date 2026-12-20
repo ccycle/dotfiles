@@ -6,12 +6,12 @@
   "editable": true,
   "time": { "from": "now-30d", "to": "now" },
   "refresh": "5m",
-  "description": "Top row shows comin operational DORA ($peer, $__range) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro, trailing $window). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
+  "description": "Top row shows comin operational DORA ($peer, $__range) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro, $__range; PR panels need a 7d, 30d, 90d or 365d range). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
   "panels": [
     {
       "id": 100,
       "type": "row",
-      "title": "Overview · comin ($__range) & PR-based (trailing $window)",
+      "title": "Overview · comin ($__range) & PR-based (trailing $__range; 7d / 30d / 90d / 365d)",
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
       "panels": []
@@ -138,8 +138,8 @@
     {
       "id": 23,
       "type": "stat",
-      "title": "Merged PRs (PR · $window)",
-      "description": "Merged PRs to main in the trailing $window. Collected hourly on mac-mini-m4-pro.",
+      "title": "Merged PRs (PR · $__range)",
+      "description": "Merged PRs to main in the trailing $__range. Collected hourly on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
       "options": {
@@ -151,7 +151,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "Collector not deployed"
+          "noValue": "Select 7d / 30d / 90d / 1y"
         },
         "overrides": []
       },
@@ -160,15 +160,15 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "merged PRs",
-          "expr": "dora_pr_deployments{window=\"$window\"}"
+          "expr": "(dora_pr_deployments{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_deployments{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_deployments{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_deployments{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
     {
       "id": 24,
       "type": "stat",
-      "title": "Lead time (PR · $window)",
-      "description": "First commit to merge per merged PR (p50 / p90) in the trailing $window. Collected hourly on mac-mini-m4-pro.",
+      "title": "Lead time (PR · $__range)",
+      "description": "First commit to merge per merged PR (p50 / p90) in the trailing $__range. Collected hourly on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
       "options": {
@@ -180,7 +180,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "noValue": "Collector not deployed"
+          "noValue": "Select 7d / 30d / 90d / 1y"
         },
         "overrides": []
       },
@@ -189,14 +189,14 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "p{{percentile}}",
-          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
+          "expr": "(dora_pr_lead_time_window_seconds{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_lead_time_window_seconds{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_lead_time_window_seconds{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_lead_time_window_seconds{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
     {
       "id": 26,
       "type": "stat",
-      "title": "Change failure rate (PR · $window)",
+      "title": "Change failure rate (PR · $__range)",
       "description": "Non-rework PRs followed within 7 days by a same-scope rework PR. PRs from the last 7 days have not had that time yet, so the newest windows are a lower bound.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
@@ -209,7 +209,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "Collector not deployed",
+          "noValue": "Select 7d / 30d / 90d / 1y",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -226,15 +226,15 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "change failure rate",
-          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
+          "expr": "(dora_pr_change_failure_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_change_failure_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_change_failure_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_change_failure_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
     {
       "id": 25,
       "type": "stat",
-      "title": "Rework rate (PR · $window)",
-      "description": "Share of merged PRs made only of fix/revert commits in the trailing $window.",
+      "title": "Rework rate (PR · $__range)",
+      "description": "Share of merged PRs made only of fix/revert commits in the trailing $__range.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
       "options": {
@@ -246,7 +246,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "Collector not deployed",
+          "noValue": "Select 7d / 30d / 90d / 1y",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -263,7 +263,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "rework rate",
-          "expr": "dora_pr_rework_rate{window=\"$window\"}"
+          "expr": "(dora_pr_rework_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_rework_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_rework_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_rework_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
@@ -375,8 +375,8 @@
     {
       "id": 27,
       "type": "timeseries",
-      "title": "PR lead time trend (trailing $window)",
-      "description": "Each point is the trailing-$window p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR lead time trend (trailing $__range; 7d / 30d / 90d / 365d)",
+      "description": "Each point is the trailing-$__range p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 0, "y": 17 },
       "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
@@ -384,15 +384,15 @@
         {
           "refId": "A",
           "legendFormat": "p{{percentile}}",
-          "expr": "dora_pr_lead_time_window_seconds{window=\"$window\"}"
+          "expr": "(dora_pr_lead_time_window_seconds{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_lead_time_window_seconds{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_lead_time_window_seconds{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_lead_time_window_seconds{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
     {
       "id": 28,
       "type": "timeseries",
-      "title": "PR rework & change failure rate (trailing $window)",
-      "description": "Each point is the trailing-$window rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR rework & change failure rate (trailing $__range; 7d / 30d / 90d / 365d)",
+      "description": "Each point is the trailing-$__range rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 17 },
       "fieldConfig": {
@@ -414,12 +414,12 @@
         {
           "refId": "A",
           "legendFormat": "rework rate",
-          "expr": "dora_pr_rework_rate{window=\"$window\"}"
+          "expr": "(dora_pr_rework_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_rework_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_rework_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_rework_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         },
         {
           "refId": "B",
           "legendFormat": "change failure rate",
-          "expr": "dora_pr_change_failure_rate{window=\"$window\"}"
+          "expr": "(dora_pr_change_failure_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_change_failure_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_change_failure_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_change_failure_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
         }
       ]
     },
@@ -663,13 +663,6 @@
         "query": "this host : (),mac-mini-m4 : mac-mini-m4",
         "current": { "text": "this host", "value": "()" },
         "description": "Federated series carry peer=<host>; this host's own series have no peer label, matched by the empty regex ()."
-      },
-      {
-        "name": "window",
-        "label": "PR window",
-        "type": "custom",
-        "query": "7d,30d,90d,365d",
-        "current": { "text": "30d", "value": "30d" }
       }
     ]
   }
