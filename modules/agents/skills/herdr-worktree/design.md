@@ -27,3 +27,12 @@
   The cost is a rerun with `--allow-overlap` when the overlap is a shared file touched by unrelated work (a settings file, a top-level aggregation file).
 - **Overlap is a literal match of changed paths in the prompt text, not a parse of the prompt.**
   It catches prompts that cite files, which is how dispatch prompts carry evidence; a prompt that only names a directory or describes the work in prose passes unchecked.
+
+## Default end-of-task PR instruction
+
+- **The default lives in `dispatch.sh`'s `build_prompt()`, not in `SKILL.md` prose or per-caller prompts.**
+  Every dispatched worktree prompt (both new worktrees and `--into`) passes through `dispatch.sh`, so appending the note there guarantees the receiving agent sees it even when the dispatcher forgets, and lets [dispatch.test.sh](scripts/dispatch.test.sh) enforce it mechanically without duplicating the text across caller skills.
+- **The note leaves forge selection to `origin` rather than hardcoding Forgejo.**
+  This skill is repo-agnostic and deployed globally across both Forgejo and GitHub checkouts, so the appended note names `forgejo-create-pr` for Forgejo and `gh pr create` plus `/reflect` for GitHub based on `git remote get-url origin`.
+- **`dispatch.sh` does not regex-reject prompt text such as "do not push".**
+  A user can legitimately ask for no push or no PR, and a literal phrase match would also trip on quoted text or narrower constraints (for example, "do not push to main"); the "unless the task above says otherwise" clause preserves explicit user requests while the dispatcher rule forbids inventing restrictions.

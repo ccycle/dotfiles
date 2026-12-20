@@ -68,6 +68,21 @@ check "--base containing HEAD names HEAD and adds no re-check note" \
     ! grep -q 're-checked against HEAD' $tmp/log"
 check "sent prompt tells the agent to check HEAD contains the evidence" \
   bash -c "grep -q \"is-ancestor \$(git -C $repo rev-parse --short HEAD) HEAD\" $tmp/log"
+check "new worktree prompt appends the default push/PR instruction" \
+  bash -c "grep -q 'Unless the task above says otherwise' $tmp/log &&
+    grep -q 'push the branch and open a PR' $tmp/log &&
+    grep -q 'forgejo-create-pr' $tmp/log &&
+    grep -q 'gh pr create' $tmp/log &&
+    grep -q 'loop-engineering.md' $tmp/log &&
+    ! grep -qiE 'do not (push|open a pr|merge)' $tmp/log"
+check "--into prompt also appends the default push/PR instruction" \
+  bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null &&
+    grep -q 'Unless the task above says otherwise' $tmp/log &&
+    grep -q 'push the branch and open a PR' $tmp/log"
+check "--base lacking HEAD keeps both the re-check note and the push/PR instruction" \
+  bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt >/dev/null &&
+    grep -q 're-checked against HEAD' $tmp/log &&
+    grep -q 'push the branch and open a PR' $tmp/log"
 printf '# Title here\nbody line\n' >"$tmp/titled"
 printf '\nfirst body line\n' >"$tmp/untitled"
 check "heading becomes the summary" \

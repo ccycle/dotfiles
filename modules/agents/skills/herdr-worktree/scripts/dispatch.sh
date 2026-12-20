@@ -11,11 +11,13 @@ Create a herdr worktree on a new branch <branch> cut from <ref>, start a
 <kind> agent in it (see `herdr agent start --help` for kinds), and send it the
 prompt in <path>. Does not wait for the agent.
 
-The prompt ends with a note naming this checkout's HEAD, the commit the
-prompt's evidence was read at, and asks the agent to check the cited paths
-for later commits before implementing. With a new worktree the named commit is
-the merge-base of HEAD and --base, which --base contains; when HEAD has
-commits --base lacks, the prompt also says to re-check evidence from them.
+The prompt ends with two notes: this checkout's HEAD (the commit the prompt's
+evidence was read at, asking the agent to check the cited paths for later
+commits before implementing), and the default end-of-task instruction to push
+the branch and open a PR unless the task says otherwise. With a new worktree
+the named commit is the merge-base of HEAD and --base, which --base contains;
+when HEAD has commits --base lacks, the prompt also says to re-check evidence
+from them.
 
   --into <branch>  Send the prompt to the agent already running in the existing
                    worktree of <branch> instead of creating a worktree. Fails if
@@ -80,6 +82,7 @@ build_prompt() {
   if [ "$evidence_commit" != "$head_commit" ]; then
     printf '\n\nThe checkout this prompt was written in is at %s, which --base lacks; that commit is not the evidence commit above. Any finding in this prompt that came from commits the base lacks must be re-checked against HEAD before you rely on it.' "$head_commit"
   fi
+  printf '\n\nUnless the task above says otherwise, when your work is finished, push the branch and open a PR (if none is open yet) for the forge that `git remote get-url origin` points at, per ~/.claude/rules/loop-engineering.md: use the forgejo-create-pr skill for Forgejo (it starts the reflect skill itself), or `gh pr create` for GitHub followed by `/reflect`.'
 }
 
 if [ -n "$into" ]; then

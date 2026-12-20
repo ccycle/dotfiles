@@ -49,6 +49,7 @@ The prompt file should:
   root directory)
 - Be specific about what the agent should accomplish
 - Never name a forge (GitHub, Forgejo, `gh`, `fj`) or a remote in the prompt unless the user did; the receiving agent picks it from `origin`
+- Do not add restrictions the user did not give (no invented "do not push", "do not open a PR", or "do not merge"); `dispatch.sh` appends the end-of-task push/PR default, and never merging remains the rule of the PR skill (such as `forgejo-create-pr`) and `~/.claude/rules/loop-engineering.md`
 
 ## Skill delegation
 
@@ -72,15 +73,7 @@ handles that.
 
 ## Flags
 
-**`--pr`**: When passed, add an instruction to open a PR at the end and then
-start the reflect skill, which waits for the merge before looking back.
-
-```
-...
-Then open a PR for the forge that `git remote get-url origin` points at: the forgejo-create-pr skill for Forgejo (it starts the reflect skill itself), or `gh pr create` for GitHub followed by the reflect skill (/reflect).
-```
-
-Only add this instruction if the user explicitly requested it in the task.
+**`--pr`**: Accepted as a no-op and stripped from `$ARGUMENTS`; `dispatch.sh` already appends the end-of-task push, PR, and `reflect` default to every dispatched prompt unless the user's request says otherwise.
 
 **`--kind <kind>`**: Agent kind passed to `herdr agent start --kind` (any value
 `herdr agent start --help` lists, e.g. `claude`, `opencode`, `pi`, `codex`).
