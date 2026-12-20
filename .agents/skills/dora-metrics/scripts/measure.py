@@ -147,7 +147,7 @@ def pull_rows():
                 "lead_hours": hours(merged - min(parse_time(c["authored"]) for c in commits)),
                 "rework": all(REWORK_SUBJECT.match(c["subject"]) for c in commits),
                 "scopes": scopes(commits),
-                "files": set(git("diff", "--name-only", previous["merge_commit_sha"], pull["merge_commit_sha"]).splitlines()),
+                "files": set(git("diff", "--name-only", "--no-renames", previous["merge_commit_sha"], pull["merge_commit_sha"]).splitlines()),
             }
         )
     return rows, missing
