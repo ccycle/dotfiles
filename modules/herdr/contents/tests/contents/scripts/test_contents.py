@@ -54,12 +54,17 @@ esac
         )
         stub.chmod(0o755)
 
+        gitconfig = self.root / "gitconfig"
+        gitconfig.write_text("", encoding="utf-8")
+
         self.env_patch = mock.patch.dict(
             os.environ,
             {
                 "HERDR_CONTENTS_STATE_DIR": str(self.state_dir),
                 "HERDR_BIN_PATH": str(stub),
                 "HERDR_WORKSPACE_ID": "",
+                "GIT_CONFIG_GLOBAL": str(gitconfig),
+                "GIT_CONFIG_SYSTEM": "/dev/null",
             },
         )
         self.env_patch.start()
