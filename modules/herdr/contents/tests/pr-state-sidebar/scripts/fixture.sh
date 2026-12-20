@@ -9,7 +9,14 @@ git init -q -b main "$repo"
 git -C "$repo" -c user.name=demo -c user.email=demo@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init
 git -C "$repo" remote add origin https://github.com/demo/repo.git
 mkdir "$root/bin"
-printf '#!/usr/bin/env bash\ncat "$PR_FIXTURE"\n' >"$root/bin/gh"
+cat >"$root/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ "${2:-}" = "view" ]; then
+  jq '.[0]' "$PR_FIXTURE"
+else
+  cat "$PR_FIXTURE"
+fi
+EOF
 chmod +x "$root/bin/gh"
 export PATH="$root/bin:$PATH" HERDR_CONTENTS_STATE_DIR="$root/state" PR_FIXTURE="$root/pr.json"
 

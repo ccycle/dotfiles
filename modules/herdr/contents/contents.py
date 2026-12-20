@@ -260,6 +260,21 @@ def context_from_workspace(ws):
     wt = ws.get("worktree") or {}
     checkout_path = wt.get("checkout_path")
     if checkout_path:
+        repo_key = wt.get("repo_key")
+        if repo_key and os.path.isdir(checkout_path):
+            real_repo_key = os.path.realpath(repo_key)
+            real_checkout = os.path.realpath(checkout_path)
+            branch = fast_git_branch(real_checkout)
+            return {
+                "entry_key": make_git_entry_key(real_repo_key, branch, real_checkout),
+                "is_git": True,
+                "repo_key": real_repo_key,
+                "repo_name": wt.get("repo_name") or Path(real_repo_key).parent.name,
+                "branch": branch,
+                "checkout_path": real_checkout,
+                "workspace_id": ws.get("workspace_id"),
+                "workspace_label": ws.get("label"),
+            }
         info = git_info(checkout_path)
         if info:
             return {
@@ -441,6 +456,7 @@ def compute_badge(entry):
 
 
 PR_STATES = ("draft", "open", "merged", "closed")
+TERMINAL_PR_STATES = ("merged", "closed")
 
 
 def pr_state_from_gh(item):
@@ -663,22 +679,51 @@ def sync_entry(ctx, force=False):
     now_ts = int(time.time())
     with locked_entry(key):
         entry = load_entry(key, ctx)
+        pr_links = [item for item in (entry.get("links") or []) if item.get("kind") == "pr"]
+        refreshable = [
+            item for item in pr_links if item.get("pr_state") not in TERMINAL_PR_STATES
+        ]
+        if pr_links and not refreshable:
+            return entry, False
         last_sync = entry.get("last_pr_sync_at") or 0
         if not force and (now_ts - int(last_sync)) < PR_SYNC_TTL_SECONDS:
             return entry, False
-        pr = discover_pr_for_branch(entry.get("checkout_path"), entry.get("branch"))
         entry["last_pr_sync_at"] = now_ts
         changed = False
-        if pr:
-            parsed = normalize_url(pr["url"], base_dir=entry.get("checkout_path"))
-            link, _ = upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
-            link["pr_state"] = pr["state"]
-            changed = True
+        if refreshable:
+            for item in refreshable:
+                state = lookup_pr_state(item["url"])
+                if state in PR_STATES and state != item.get("pr_state"):
+                    item["pr_state"] = state
+                    changed = True
+        else:
+            pr = discover_pr_for_branch(entry.get("checkout_path"), entry.get("branch"))
+            if pr:
+                parsed = normalize_url(pr["url"], base_dir=entry.get("checkout_path"))
+                link, _ = upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
+                link["pr_state"] = pr["state"]
+                changed = True
         if changed or entry_path(key).exists():
             save_entry(entry)
     if changed:
         push_metadata(entry, ctx.get("workspace_id"))
     return entry, changed
+
+
+def sync_all_workspaces(force=False):
+    workspaces = list_live_workspaces()
+    updated = 0
+    checked = 0
+    for ws in workspaces:
+        has_wt = bool((ws.get("worktree") or {}).get("checkout_path"))
+        ctx = context_from_workspace(ws)
+        if not has_wt and not entry_path(ctx["entry_key"]).exists():
+            continue
+        checked += 1
+        _, changed = sync_entry(ctx, force=force)
+        if changed:
+            updated += 1
+    return checked, updated
 
 
 def enrich_entry(entry, index):
@@ -811,8 +856,9 @@ def cmd_add(args):
         )
         if item["kind"] == "pr":
             state = lookup_pr_state(item["url"])
-            if state:
+            if state in PR_STATES:
                 item["pr_state"] = state
+                entry["last_pr_sync_at"] = int(time.time())
         save_entry(entry)
     push_metadata(entry, ctx.get("workspace_id"))
     if args.json:
@@ -879,25 +925,19 @@ def cmd_note(args):
 
 
 def cmd_sync(args):
-    if args.all:
-        workspaces = list_live_workspaces()
-        updated = 0
-        checked = 0
-        for ws in workspaces:
-            if not (ws.get("worktree") or {}).get("checkout_path"):
-                continue
-            ctx = context_from_workspace(ws)
-            checked += 1
-            _, changed = sync_entry(ctx, force=args.force)
-            if changed:
-                updated += 1
+    sync_all = args.all
+    state = {}
+    if not sync_all and args.state_file:
+        state = json.loads(Path(args.state_file).read_text(encoding="utf-8"))
+        sync_all = state.get("mode") == "all"
+    if sync_all:
+        checked, updated = sync_all_workspaces(force=args.force)
         if args.json:
             print(json.dumps({"checked": checked, "updated": updated}))
         else:
             print(f"synced {checked} workspace(s), updated {updated}")
         return
     if args.state_file:
-        state = json.loads(Path(args.state_file).read_text(encoding="utf-8"))
         ws_id = state.get("current_ws")
         ctx = resolve_target(workspace_arg=ws_id) if ws_id else resolve_target()
     else:
@@ -1441,7 +1481,10 @@ def resolve_picker_context(workspace_arg, cwd_arg):
 def cmd_picker(args):
     ctx = resolve_picker_context(args.workspace, args.cwd)
     try:
-        sync_entry(ctx, force=False)
+        if args.mode == "all":
+            sync_all_workspaces(force=False)
+        if args.mode != "all" or not ctx.get("workspace_id"):
+            sync_entry(ctx, force=False)
     except Exception:
         pass
     self_bin = shutil.which("herdr-contents") or f"{sys.executable} -I {os.path.abspath(__file__)}"

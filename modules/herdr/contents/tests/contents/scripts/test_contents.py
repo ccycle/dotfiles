@@ -14,6 +14,8 @@ sys.path.insert(0, os.environ["PYTHONPATH"])
 
 import contents
 
+ORIGINAL_LOOKUP_PR_STATE = contents.lookup_pr_state
+
 
 def init_git_repo(root: Path, branch: str = "main"):
     subprocess.run(["git", "init", "-b", branch, str(root)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -403,12 +405,13 @@ esac
         ctx = contents.resolve_target(None, str(repo))
         ctx["workspace_id"] = "w5"
         pr = {"url": "https://github.com/o/r/pull/9", "title": "Feat", "state": "draft"}
-        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr):
+        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr) as disc, mock.patch.object(contents, "lookup_pr_state", return_value="merged") as lookup:
             contents.sync_entry(ctx, force=True)
             self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
                 "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
-            pr["state"] = "merged"
             entry, _ = contents.sync_entry(ctx, force=True)
+        self.assertEqual(disc.call_count, 1)
+        self.assertEqual(lookup.call_count, 1)
         self.assertEqual(entry["links"][0]["pr_state"], "merged")
         self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
             "--clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#9 --clear-token pr_closed"))
@@ -426,11 +429,146 @@ esac
         with mock.patch.object(contents, "lookup_pr_state", return_value="open"), redirect_stdout(io.StringIO()):
             contents.cmd_add(args)
         ctx = contents.resolve_target(None, str(repo))
-        pr = {"url": url, "title": "t", "state": "open"}
-        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr):
-            entry, _ = contents.sync_entry(ctx, force=True)
+        with mock.patch.object(contents, "discover_pr_for_branch", side_effect=AssertionError("discover called")), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+            entry, changed = contents.sync_entry(ctx, force=True)
+        self.assertFalse(changed)
+        lookup.assert_called_once_with(url)
         link = entry["links"][0]
         self.assertEqual((link["pr_state"], link["added_by"]), ("open", "forgejo-create-pr"))
+
+    def test_sync_all_refreshes_merged_forgejo_pr_whose_head_ref_changed(self):
+        repo, wt = self.make_repo_with_worktree()
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://forgejo.example.internal/owner/repo.git"], check=True)
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "main", "focused": True, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git"), "repo_name": "repo"}},
+            {"workspace_id": "w2", "label": "feat", "focused": False, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git"), "repo_name": "repo"}},
+        ])
+        pr_url = "https://forgejo.example.internal/owner/repo/pulls/42"
+        with mock.patch.object(contents, "lookup_pr_state", return_value="open"), redirect_stdout(io.StringIO()):
+            contents.main(["add", "--cwd", str(wt), pr_url, "--title", "Merged PR"])
+
+        real_run_cmd = contents.run_cmd
+        curl_urls = []
+
+        def fake_run_cmd(cmd, cwd=None, timeout=5):
+            if cmd[0] == contents.curl_bin():
+                url = cmd[-1]
+                curl_urls.append(url)
+                if "/pulls?" in url:
+                    raise AssertionError(f"unexpected PR list request: {url}")
+                if url == "https://forgejo.example.internal/api/v1/repos/owner/repo/pulls/42":
+                    return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({
+                        "number": 42,
+                        "state": "closed",
+                        "merged": True,
+                        "draft": False,
+                        "head": {"ref": "refs/pull/42/head"},
+                    }))
+            return real_run_cmd(cmd, cwd=cwd, timeout=timeout)
+
+        out = io.StringIO()
+        with mock.patch.object(contents, "lookup_pr_state", side_effect=ORIGINAL_LOOKUP_PR_STATE), mock.patch.object(contents, "run_cmd", side_effect=fake_run_cmd), redirect_stdout(out):
+            contents.main(["sync", "--all", "--force", "--json"])
+        self.assertEqual(json.loads(out.getvalue()), {"checked": 2, "updated": 1})
+        self.assertEqual(curl_urls, ["https://forgejo.example.internal/api/v1/repos/owner/repo/pulls/42"])
+
+        ctx_wt = contents.resolve_target(cwd_arg=str(wt))
+        entry = contents.load_entry(ctx_wt["entry_key"])
+        self.assertEqual(entry["links"][0]["pr_state"], "merged")
+        self.assertIn("workspace report-metadata w2 --source herdr-contents --clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#42 --clear-token pr_closed", self.herdr_log.read_text(encoding="utf-8"))
+
+    def test_terminal_pr_states_trigger_zero_requests(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "main")
+        wt_merged = self.root / "wt-merged"
+        wt_closed = self.root / "wt-closed"
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-b", "feat-m", str(wt_merged)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-b", "feat-c", str(wt_closed)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "feat-m", "worktree": {"checkout_path": str(wt_merged), "repo_key": str(repo / ".git")}},
+            {"workspace_id": "w2", "label": "feat-c", "worktree": {"checkout_path": str(wt_closed), "repo_key": str(repo / ".git")}},
+        ])
+        with mock.patch.object(contents, "lookup_pr_state", side_effect=["merged", "closed"]):
+            contents.main(["add", "--cwd", str(wt_merged), "https://github.com/o/r/pull/10"])
+            contents.main(["add", "--cwd", str(wt_closed), "https://github.com/o/r/pull/11"])
+
+        with mock.patch.object(contents, "lookup_pr_state") as lookup, mock.patch.object(contents, "discover_pr_for_branch") as disc, redirect_stdout(io.StringIO()):
+            contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_merged)), force=False)
+            contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_merged)), force=True)
+            contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_closed)), force=True)
+            contents.main(["sync", "--all", "--force"])
+        self.assertEqual(lookup.call_count, 0)
+        self.assertEqual(disc.call_count, 0)
+
+    def test_non_terminal_pr_queried_once_per_ttl(self):
+        repo, wt = self.make_repo_with_worktree()
+        ctx = contents.resolve_target(cwd_arg=str(wt))
+        with mock.patch.object(contents, "lookup_pr_state", return_value=None):
+            contents.main(["add", "--cwd", str(wt), "https://github.com/o/r/pull/12"])
+
+        with mock.patch.object(contents.time, "time", return_value=1000), mock.patch.object(contents, "lookup_pr_state", return_value="draft") as lookup:
+            entry, changed = contents.sync_entry(ctx, force=False)
+        self.assertTrue(changed)
+        self.assertEqual(entry["links"][0]["pr_state"], "draft")
+        self.assertEqual(lookup.call_count, 1)
+
+        with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS - 1), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+            entry, changed = contents.sync_entry(ctx, force=False)
+        self.assertFalse(changed)
+        self.assertEqual(entry["links"][0]["pr_state"], "draft")
+        self.assertEqual(lookup.call_count, 0)
+
+        with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+            entry, changed = contents.sync_entry(ctx, force=False)
+        self.assertTrue(changed)
+        self.assertEqual(entry["links"][0]["pr_state"], "open")
+        self.assertEqual(lookup.call_count, 1)
+
+        with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS + 10), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+            _, changed = contents.sync_entry(ctx, force=False)
+        self.assertFalse(changed)
+        self.assertEqual(lookup.call_count, 0)
+
+    def test_failed_pr_lookup_keeps_stored_state(self):
+        repo, wt = self.make_repo_with_worktree()
+        url = "https://forgejo.example.internal/owner/repo/pulls/77"
+        with mock.patch.object(contents, "lookup_pr_state", return_value="open"):
+            contents.main(["add", "--cwd", str(wt), url])
+        ctx = contents.resolve_target(cwd_arg=str(wt))
+        real_run_cmd = contents.run_cmd
+
+        def failing_curl(cmd, cwd=None, timeout=5):
+            if cmd[0] == contents.curl_bin():
+                return subprocess.CompletedProcess(cmd, 22, stdout="", stderr="error")
+            return real_run_cmd(cmd, cwd=cwd, timeout=timeout)
+
+        with mock.patch.object(contents, "lookup_pr_state", side_effect=ORIGINAL_LOOKUP_PR_STATE), mock.patch.object(contents, "run_cmd", side_effect=failing_curl):
+            entry, changed = contents.sync_entry(ctx, force=True)
+        self.assertFalse(changed)
+        self.assertEqual(entry["links"][0]["pr_state"], "open")
+
+    def test_picker_all_mode_refreshes_non_focused_workspace(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "main", "focused": True, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git"), "repo_name": "repo"}},
+            {"workspace_id": "w2", "label": "feat", "focused": False, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git"), "repo_name": "repo"}},
+        ])
+        pr_url = "https://forgejo.example.internal/owner/repo/pulls/88"
+        with mock.patch.object(contents.time, "time", return_value=1000), mock.patch.object(contents, "lookup_pr_state", return_value="open"):
+            contents.main(["add", "--cwd", str(wt), pr_url])
+
+        real_subproc_run = subprocess.run
+
+        def fake_subproc_run(cmd, *args, **kwargs):
+            if cmd[:1] == ["fzf"]:
+                return subprocess.CompletedProcess(cmd, 1, stdout="")
+            return real_subproc_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS), mock.patch.object(contents, "lookup_pr_state", return_value="merged") as lookup, mock.patch.object(contents.subprocess, "run", side_effect=fake_subproc_run):
+            contents.main(["picker", "--mode", "all"])
+        lookup.assert_called_once_with(pr_url)
+        ctx_wt = contents.resolve_target(cwd_arg=str(wt))
+        self.assertEqual(contents.load_entry(ctx_wt["entry_key"])["links"][0]["pr_state"], "merged")
 
     def test_sidebar_config_colors_each_pr_state_token(self):
         import tomllib
