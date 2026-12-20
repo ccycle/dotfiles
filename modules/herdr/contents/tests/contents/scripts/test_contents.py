@@ -477,6 +477,17 @@ esac
         self.assertEqual(entry["links"][0]["pr_state"], "merged")
         self.assertIn("workspace report-metadata w2 --source herdr-contents --clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#42 --clear-token pr_closed", self.herdr_log.read_text(encoding="utf-8"))
 
+    def test_sync_all_clears_badge_left_from_a_previous_branch(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "main")
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "repo", "tokens": {"links_ref": "PR#7"}, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
+        ])
+        with mock.patch.object(contents, "discover_pr_for_branch", return_value=None), redirect_stdout(io.StringIO()):
+            contents.main(["sync", "--all"])
+        pushes = [line for line in self.herdr_log.read_text(encoding="utf-8").splitlines() if "report-metadata w1" in line]
+        self.assertEqual(pushes, ["workspace report-metadata w1 --source herdr-contents --clear-token links_ref --clear-token pr_draft --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"])
+
     def test_terminal_pr_states_trigger_zero_requests(self):
         repo = self.root / "repo"
         init_git_repo(repo, "main")

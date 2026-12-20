@@ -485,16 +485,25 @@ def push_metadata(entry, workspace_id=None):
         ws_id = ws.get("workspace_id") if ws else None
     if not ws_id:
         return
-    badge = compute_badge(entry)
-    state = (primary_pr_link(entry) or {}).get("pr_state")
-    badge_token = f"pr_{state}" if state in PR_STATES else "links_ref"
     cmd = [herdr_bin(), "workspace", "report-metadata", ws_id, "--source", "herdr-contents"]
-    for token in ("links_ref", *(f"pr_{s}" for s in PR_STATES)):
-        if badge and token == badge_token:
-            cmd.extend(["--token", f"{token}={badge}"])
+    tokens = badge_tokens(entry)
+    for token in BADGE_TOKENS:
+        if token in tokens:
+            cmd.extend(["--token", f"{token}={tokens[token]}"])
         else:
             cmd.extend(["--clear-token", token])
     run_cmd(cmd, timeout=2)
+
+
+BADGE_TOKENS = ("links_ref", *(f"pr_{s}" for s in PR_STATES))
+
+
+def badge_tokens(entry):
+    badge = compute_badge(entry)
+    if not badge:
+        return {}
+    state = (primary_pr_link(entry) or {}).get("pr_state")
+    return {f"pr_{state}" if state in PR_STATES else "links_ref": badge}
 
 
 def match_workspace_for_entry(entry, index):
@@ -720,9 +729,13 @@ def sync_all_workspaces(force=False):
         if not has_wt and not entry_path(ctx["entry_key"]).exists():
             continue
         checked += 1
-        _, changed = sync_entry(ctx, force=force)
+        entry, changed = sync_entry(ctx, force=force)
         if changed:
             updated += 1
+        else:
+            shown = {k: v for k, v in (ws.get("tokens") or {}).items() if k in BADGE_TOKENS}
+            if shown != badge_tokens(entry):
+                push_metadata(entry, ws.get("workspace_id"))
     return checked, updated
 
 
