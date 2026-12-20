@@ -6,12 +6,12 @@
   "editable": true,
   "time": { "from": "now-30d", "to": "now" },
   "refresh": "5m",
-  "description": "Top row shows comin operational DORA ($peer, $__range) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro, $__range; PR panels need a 7d, 30d, 90d or 365d range). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
+  "description": "Top row shows comin operational DORA ($peer) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro; PR panels need a 7d, 30d, 90d or 365d range). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
   "panels": [
     {
       "id": 100,
       "type": "row",
-      "title": "Overview · comin ($__range) & PR-based (trailing $__range; 7d / 30d / 90d / 365d)",
+      "title": "Overview · comin & PR-based (7d / 30d / 90d / 365d)",
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
       "panels": []
@@ -19,7 +19,7 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Deployments (comin · $__range)",
+      "title": "Deployments (comin)",
       "description": "Distinct commits comin deployed successfully on the selected host.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
@@ -41,7 +41,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Deploy failure rate (comin · $__range)",
+      "title": "Deploy failure rate (comin)",
       "description": "Failed / distinct commits that reached done or failed. A commit that failed and later succeeded counts once in numerator and denominator. Eval and build failures are in Failure Breakdown below.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
@@ -77,7 +77,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Mean time to restore (comin · $__range)",
+      "title": "Mean time to restore (comin)",
       "description": "Total time the latest deployment was in failed state / number of failed commits (1m resolution).",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
@@ -138,8 +138,8 @@
     {
       "id": 23,
       "type": "stat",
-      "title": "Merged PRs (PR · $__range)",
-      "description": "Merged PRs to main in the trailing $__range. Collected hourly on mac-mini-m4-pro.",
+      "title": "Merged PRs (PR)",
+      "description": "Merged PRs to main in the selected range. Collected hourly on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
       "options": {
@@ -167,8 +167,8 @@
     {
       "id": 24,
       "type": "stat",
-      "title": "Lead time (PR · $__range)",
-      "description": "First commit to merge per merged PR (p50 / p90) in the trailing $__range. Collected hourly on mac-mini-m4-pro.",
+      "title": "Lead time (PR)",
+      "description": "First commit to merge per merged PR (p50 / p90) in the selected range. Collected hourly on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
       "options": {
@@ -196,7 +196,7 @@
     {
       "id": 26,
       "type": "stat",
-      "title": "Change failure rate (PR · $__range)",
+      "title": "Change failure rate (PR)",
       "description": "Non-rework PRs followed within 7 days by a same-scope rework PR. PRs from the last 7 days have not had that time yet, so the newest windows are a lower bound.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
@@ -233,8 +233,8 @@
     {
       "id": 25,
       "type": "stat",
-      "title": "Rework rate (PR · $__range)",
-      "description": "Share of merged PRs made only of fix/revert commits in the trailing $__range.",
+      "title": "Rework rate (PR)",
+      "description": "Share of merged PRs made only of fix/revert commits in the selected range.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
       "options": {
@@ -375,8 +375,8 @@
     {
       "id": 27,
       "type": "timeseries",
-      "title": "PR lead time trend (trailing $__range; 7d / 30d / 90d / 365d)",
-      "description": "Each point is the trailing-$__range p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR lead time trend (7d / 30d / 90d / 365d)",
+      "description": "Each point is the selected-range p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 0, "y": 17 },
       "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
@@ -391,8 +391,8 @@
     {
       "id": 28,
       "type": "timeseries",
-      "title": "PR rework & change failure rate (trailing $__range; 7d / 30d / 90d / 365d)",
-      "description": "Each point is the trailing-$__range rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR rework & change failure rate (7d / 30d / 90d / 365d)",
+      "description": "Each point is the selected-range rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 17 },
       "fieldConfig": {
@@ -434,7 +434,7 @@
     {
       "id": 19,
       "type": "bargauge",
-      "title": "Minutes failing by stage ($__range)",
+      "title": "Minutes failing by stage",
       "description": "Minutes during which comin's last eval, build, or deployment failed, or the health gate reported failed. Eval and build failures never reach comin_deployment_info.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 8, "x": 0, "y": 25 },
@@ -589,7 +589,7 @@
     {
       "id": 20,
       "type": "stat",
-      "title": "Auto-rollbacks ($__range)",
+      "title": "Auto-rollbacks",
       "description": "Rollbacks the health gate performed (enforce) or would have performed (dry-run).",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 3, "w": 8, "x": 16, "y": 32 },
