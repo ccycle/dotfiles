@@ -15,8 +15,11 @@ let
   # allowed_signers file - the home-manager-deployed ~/.config/git/allowed_signers
   # is scoped to the login user, not readable at system-activation time.
   signingKey = ../git/user/id_ed25519_signing.pub;
-  cominWithoutActivateUser = inputs.comin.packages.${system}.comin.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./skip-activate-user.patch ];
+  cominPatched = inputs.comin.packages.${system}.comin.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [
+      ./skip-activate-user.patch
+      ./generation-gc-race.patch
+    ];
   });
   cominLabel = config.launchd.daemons.comin.serviceConfig.Label;
   installedCominPlist = "/Library/LaunchDaemons/${cominLabel}.plist";
@@ -62,7 +65,7 @@ in
       ''ccycle713@gmail.com namespaces="git" ${builtins.readFile signingKey}'';
 
     services.comin = {
-      package = cominWithoutActivateUser;
+      package = cominPatched;
       postDeploymentCommand = pkgs.writeShellScript "comin-post-deployment" ''
         exec /bin/launchctl kickstart system/${config.launchd.daemons.comin-reload.serviceConfig.Label}
       '';

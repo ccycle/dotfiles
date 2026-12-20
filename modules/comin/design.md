@@ -139,6 +139,24 @@ Adding `grep` to the daemon `PATH` was rejected: the stub would still
 do nothing, and print a longer deprecation warning instead.
 The patch can go once upstream comin stops calling `activate-user`.
 
+## Keep the newest generation through a preempted eval or build
+
+When a new commit arrives while comin is still evaluating or building
+the previous one, the preempted job's completion garbage-collects the
+generation just created for the new commit.
+comin then logs `store: no generation with uuid ... has been found` and
+deploys nothing until another commit lands or comin restarts.
+The Forgejo and GitHub remotes make this likely after each self-restart,
+when they report different heads in the same second
+([nlewo/comin#224](https://github.com/nlewo/comin/issues/224)).
+[generation-gc-race.patch](generation-gc-race.patch) backports
+[nlewo/comin#236](https://github.com/nlewo/comin/pull/236) to the pinned
+revision.
+Dropping the GitHub remote was rejected: it would bring back the
+self-hosting loop, and a single remote still hits the race when a
+commit lands during a build.
+The patch can go once upstream comin merges #236.
+
 ## Keep `/nix/var/nix/profiles/system` on the deployed generation
 
 comin records each deployment in its own profile, `system-profiles/comin`, and leaves `/nix/var/nix/profiles/system` on the last manual `darwin-rebuild switch`.
