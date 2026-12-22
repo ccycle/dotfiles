@@ -336,7 +336,7 @@ function build_dry_run() {
   # A real build instead of --dry-run: check_expected_bins needs the output,
   # and one build costs about the same as a dry-run plus a second evaluation.
   local system_out
-  system_out=$(nix build "$target" --impure -L --no-link --print-out-paths)
+  system_out=$(nix build "$target" --impure -L --keep-going --no-link --print-out-paths)
   echo "✅ $profile build passed."
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "${profile}=${system_out}" >>"$GITHUB_OUTPUT"
