@@ -1,17 +1,17 @@
 diff --git a/internal/store/generation.go b/internal/store/generation.go
-index e4a4020..e05a8e0 100644
+index eed874a..d8dfb5f 100644
 --- a/internal/store/generation.go
 +++ b/internal/store/generation.go
-@@ -91,7 +91,7 @@ func StringToBuildStatus(statusStr string) BuildStatus {
+@@ -112,7 +112,7 @@ func StringToBuildStatus(statusStr string) BuildStatus {
  	}
  }
  
--func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *protobuf.GitRepositoryStatus) (g protobuf.Generation) {
-+func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *protobuf.GitRepositoryStatus) protobuf.Generation {
+-func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *protobuf.GitRepositoryStatus, buildAttemptsLimit int) (g protobuf.Generation) {
++func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *protobuf.GitRepositoryStatus, buildAttemptsLimit int) protobuf.Generation {
  	// Find the selected remote URL
  	selectedRemoteUrl := ""
  	for _, remote := range rs.Remotes {
-@@ -101,7 +101,7 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
+@@ -122,7 +122,7 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
  		}
  	}
  
@@ -20,9 +20,9 @@ index e4a4020..e05a8e0 100644
  		Uuid:   uuid.New().String(),
  		Source: &protobuf.Source{
  			Source: &protobuf.Source_Git{
-@@ -124,8 +124,11 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
- 		EvalStatus: EvalInit.String(),
- 		BuildStatus: BuildInit.String(),
+@@ -147,8 +147,11 @@ func (s *Store) NewGeneration(hostname, repositoryDir, systemAttr string, rs *pr
+ 		AttemptNumber: 0,
+ 		BuildAttemptsLimit: int32(buildAttemptsLimit),
  	}
 -	s.persisted.Generations = append(s.persisted.Generations, &g)
 -	return
@@ -34,7 +34,7 @@ index e4a4020..e05a8e0 100644
  }
  
  func GenerationShow(g *protobuf.Generation) {
-@@ -173,7 +176,7 @@ func GenerationShow(g *protobuf.Generation) {
+@@ -200,7 +203,7 @@ func GenerationShow(g *protobuf.Generation) {
  func (s *Store) generationsGC() {
  	alive := make([]*protobuf.Generation, 0)
  	for _, g := range s.persisted.Generations {
@@ -44,12 +44,12 @@ index e4a4020..e05a8e0 100644
  		}
  	}
 diff --git a/internal/store/store.go b/internal/store/store.go
-index 59cd622..5dae35c 100644
+index f81c610..816d190 100644
 --- a/internal/store/store.go
 +++ b/internal/store/store.go
-@@ -24,6 +24,7 @@ type Store struct {
- 	successfulCapacity int
+@@ -27,6 +27,7 @@ type Store struct {
  	anyCapacity        int
+ 	capacity           int
  
 +	lastCreated       *protobuf.Generation
  	lastEvalStarted   *protobuf.Generation
