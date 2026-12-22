@@ -43,6 +43,12 @@ function check_tracing_capture() {
   echo ""
 }
 
+function check_skill_frontmatter() {
+  echo "=== 🧾 Checking SKILL.md frontmatter parses as strict YAML ==="
+  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-skill-frontmatter.sh")
+  echo ""
+}
+
 function check_grafana_dashboards() {
   echo "=== 📊 Checking Grafana dashboard JSON ==="
   python3 "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-grafana-dashboards.py" "${REPO_ROOT}/modules/monitoring/grafana/dashboards"
@@ -422,6 +428,7 @@ fi
 check_unreferenced_scripts
 
 check_tracing_capture
+check_skill_frontmatter
 check_grafana_dashboards
 
 # 2.55. comin-incompatible override inputs

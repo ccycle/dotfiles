@@ -21,3 +21,8 @@ jobs:
       # a required check that never reports (see verify.yaml's gate comment).
       - name: Check markdown file references
         run: .agents/skills/verify-change/scripts/check-md-links.sh
+
+      # Unconditional for the same reason, and here rather than in verify.yaml,
+      # whose path gate skips skill-only changes: those are the ones that break.
+      - name: Check SKILL.md frontmatter
+        run: .agents/skills/verify-change/scripts/check-skill-frontmatter.sh

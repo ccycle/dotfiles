@@ -1,6 +1,6 @@
 ---
 name: triage-prs
-description: Triage open Forgejo PRs for this repo: rebase in each herdr worktree, push, wait for CI, fast-forward merge, and hand conflicts/red CI to that worktree's agent. Use for "merge what can be merged". Requires HERDR_ENV=1.
+description: 'Triage open Forgejo PRs for this repo: rebase in each herdr worktree, push, wait for CI, fast-forward merge, and hand conflicts/red CI to that worktree''s agent. Use for "merge what can be merged". Requires HERDR_ENV=1.'
 ---
 
 # Triage PRs

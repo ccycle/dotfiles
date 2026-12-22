@@ -1,6 +1,6 @@
 ---
 name: ask-me-to-do
-description: Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when offering to close a finished Herdr workspace or worktree. Not for clearly needed next steps: take those.
+description: "Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when offering to close a finished Herdr workspace or worktree. Not for clearly needed next steps: take those."
 ---
 
 # Ask Me To Do

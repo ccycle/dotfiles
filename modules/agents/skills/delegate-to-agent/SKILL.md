@@ -1,6 +1,6 @@
 ---
 name: delegate-to-agent
-description: Hand the current task to a fresh opencode agent in a sibling pane of the same herdr workspace and branch, after first writing the session state to a human-readable <slug>.md handoff file (following export-session-info-to-local-md) so the handoff stays durable and readable by humans. The current agent is a thin dispatcher: it writes the md, spawns the delegate, sends one prompt, and stops — it does not wait for results. Invoke explicitly (`/delegate-to-agent [optional task text]`) when you want another opencode agent to continue the current task in-place while you stop. Requires HERDR_ENV=1.
+description: "Hand the current task to a fresh opencode agent in a sibling pane of the same herdr workspace and branch, after first writing the session state to a human-readable <slug>.md handoff file (following export-session-info-to-local-md) so the handoff stays durable and readable by humans. The current agent is a thin dispatcher: it writes the md, spawns the delegate, sends one prompt, and stops — it does not wait for results. Invoke explicitly (`/delegate-to-agent [optional task text]`) when you want another opencode agent to continue the current task in-place while you stop. Requires HERDR_ENV=1."
 disable-model-invocation: true
 allowed-tools: Bash, Write, Read
 ---
