@@ -72,6 +72,10 @@
     mv /etc/nix/ca_cert.pem.tmp /etc/nix/ca_cert.pem
   '';
 
+  security.pki.certificateFiles = map (f: ../monitoring/ca + "/${f}") (
+    builtins.attrNames (builtins.readDir ../monitoring/ca)
+  );
+
   # This is the main part
   nix.settings = {
     ssl-cert-file = "/etc/nix/ca_cert.pem";
