@@ -86,7 +86,7 @@ Uncertainty alone never belongs here: it falls under "Proceed, then explain".
 - Destructive or hard-to-reverse actions: deleting worktrees, branches, files, volumes, or keys; killing processes the repo does not manage; force pushes; `docker compose down` when volumes may be lost; merging or deploying.
   First list exactly what will be affected, then wait for confirmation.
   Exempt: files strictly below `/tmp`, `/private/tmp`, or the macOS per-user temporary directory that you or your session created.
-  Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, so chaining, variables, and redirections still prompt.
+  Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, and the auto mode check judges any other.
 - Sending anything to an external service or person, except the push and PR listed under "Proceed, then explain".
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly (a progress checkpoint, not a block on reversible experiments).
