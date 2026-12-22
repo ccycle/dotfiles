@@ -36,3 +36,13 @@
   This skill is repo-agnostic and deployed globally across both Forgejo and GitHub checkouts, so the appended note names `forgejo-create-pr` for Forgejo and `gh pr create` plus `/reflect` for GitHub based on `git remote get-url origin`.
 - **`dispatch.sh` does not regex-reject prompt text such as "do not push".**
   A user can legitimately ask for no push or no PR, and a literal phrase match would also trip on quoted text or narrower constraints (for example, "do not push to main"); the "unless the task above says otherwise" clause preserves explicit user requests while the dispatcher rule forbids inventing restrictions.
+
+## Prompt delivery
+
+- **Delivery is confirmed with herdr's own `agent prompt --wait`, not a per-kind detector.**
+  On 2026-12-22 a fresh pi dropped its first prompt while still printing startup output, and herdr still answered `agent_prompted`; `--wait` returns `agent_prompt_stalled` for exactly that case, and pi reports `working` through its herdr integration even though screen detection is skipped, so one call covers every kind `dispatch.sh` starts.
+  `--until working|blocked|done` returns as soon as the agent starts, so dispatch still does not wait for the task.
+- **A stalled prompt is resent only after a second look.**
+  A stall can also mean the agent got the text but reported `working` late (a cold local model), so before resending, `dispatch.sh` treats the prompt as received when the agent is now working or blocked, or when herdr's `agent_session` is a file path (pi's session file, created on the first user message) that exists. This keeps a slow start from getting the prompt twice.
+- **Three attempts, then a hard failure naming the agent and pane.**
+  The worktree is kept, because removing it is irreversible and the caller can resend with `--into`.

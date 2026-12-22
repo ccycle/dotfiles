@@ -20,13 +20,21 @@ cat >"$tmp/bin/herdr" <<'SH'
 case "$1 $2" in
 "worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"}]}}' ;;
 "agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"}]}}' ;;
-"agent prompt") echo "$4" >>"$HERDR_LOG" ;;
+"agent prompt")
+  echo "$4" >>"$HERDR_LOG"
+  echo "$1 $2 $3 $5 $6 $7" >>"$HERDR_LOG.args"
+  n=$(($(wc -l <"$HERDR_LOG.args")))
+  [ "$n" -gt "${STALLS:-0}" ] || { echo "{\"error\":{\"code\":\"agent_prompt_stalled\"}}"; exit 2; }
+  ;;
+"agent get") echo "{\"result\":{\"agent\":${AGENT_GET:-$IDLE}}}" ;;
 "worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
 "agent start") echo "$*" >>"$START_LOG" ;;
 *) exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/herdr"
+printf "#!/bin/sh\n" >"$tmp/bin/sleep"
+chmod +x "$tmp/bin/sleep"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-contents"
 chmod +x "$tmp/bin/herdr-contents"
 cat >"$tmp/bin/curl" <<'SH'
@@ -37,7 +45,7 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/bin/curl"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note"
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" IDLE='{"agent_status":"idle"}'
 echo "do the thing" >"$tmp/prompt"
 
 check "idle agent in existing worktree receives the prompt" \
@@ -110,5 +118,26 @@ check "--allow-overlap dispatches despite the overlap" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --allow-overlap --prompt-file $tmp/overlap >/dev/null 2>&1"
 check "prompt naming no changed file prints no overlap warning" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt 2>$tmp/err >/dev/null && ! grep -q feat-a $tmp/err"
+
+echo '{}' >"$tmp/session.jsonl"
+EXPECT_RC=0
+sends() {
+  local rc=0
+  : >"$HERDR_LOG.args"
+  (cd "$repo" && STALLS=$1 AGENT_GET=$2 "$here/dispatch.sh" "${@:4}" --prompt-file "$tmp/prompt" >/dev/null 2>"$tmp/err") || rc=1
+  [ "$(wc -l <"$HERDR_LOG.args")" -eq "$3" ] && [ "$rc" = "$EXPECT_RC" ]
+}
+refused() { EXPECT_RC=1 sends "$@" && grep -q "$REFUSAL" "$tmp/err"; }
+waits() { sends "$@" && grep -q -- '--wait --until working' "$HERDR_LOG.args"; }
+check "prompt is sent with --wait so a dropped prompt is noticed" waits 0 '' 1 --name x --base main --kind pi
+check "a stalled prompt is resent and then succeeds" sends 2 '' 3 --name x --base main --kind pi
+REFUSAL='agent x (kind pi) in pane p9 did not receive the prompt' \
+  check "a prompt that never starts the agent fails naming the agent and pane" refused 9 '' 3 --name x --base main --kind pi
+REFUSAL='agent p1 in feat-a did not receive the prompt' \
+  check "--into also fails loudly when the prompt never starts the agent" refused 9 '' 3 --into feat-a
+check "a stall on an agent that is already working is not resent" \
+  sends 9 '{"agent_status":"working"}' 1 --name x --base main --kind claude
+check "a stall on an agent whose session file exists is not resent" \
+  sends 9 "{\"agent_status\":\"idle\",\"agent_session\":{\"kind\":\"path\",\"value\":\"$tmp/session.jsonl\"}}" 1 --name x --base main --kind pi
 
 exit "$failures"

@@ -159,6 +159,7 @@ Otherwise pass `--weight` and let `dispatch.sh` pick the agent and model from th
 
 Report the choice `dispatch.sh` prints to stderr. If it fails because Prometheus is unreachable (a host without the monitoring stack), rerun with `--kind claude`, adding `--model sonnet` for a light task.
 If it refuses because the prompt names files an open worktree already changes, send the task to that branch with `--into` when it is the same work, or rerun with `--allow-overlap` when it is unrelated and say so in the report.
+If it fails with "did not receive the prompt", the worktree and agent already exist: read the pane with the `herdr agent read` command it prints, then resend with `--into <branch>` instead of dispatching again.
 For a task that belongs to an existing worktree, run instead:
 
 ```bash

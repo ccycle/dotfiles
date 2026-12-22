@@ -9,7 +9,9 @@ Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kin
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
 <kind> agent in it (see `herdr agent start --help` for kinds), and send it the
-prompt in <path>. Does not wait for the agent.
+prompt in <path>. Waits only until the agent starts working on the prompt,
+resending it up to three times, and fails naming the agent and pane if it never
+does; it does not wait for the task to finish.
 
 The prompt ends with two notes: this checkout's HEAD (the commit the prompt's
 evidence was read at, asking the agent to check the cited paths for later
@@ -85,6 +87,24 @@ build_prompt() {
   printf '\n\nUnless the task above says otherwise, when your work is finished, push the branch and open a PR (if none is open yet) for the forge that `git remote get-url origin` points at, per ~/.claude/rules/loop-engineering.md: use the forgejo-create-pr skill for Forgejo (it starts the reflect skill itself), or `gh pr create` for GitHub followed by `/reflect`.'
 }
 
+received_by() {
+  local agent
+  agent=$(herdr agent get "$1" | jq -c ".result.agent") || return 1
+  case $(jq -r ".agent_status" <<<"$agent") in working | blocked) return 0 ;; esac
+  [ "$(jq -r ".agent_session.kind // empty" <<<"$agent")" = path ] && [ -s "$(jq -r ".agent_session.value" <<<"$agent")" ]
+}
+
+deliver() {
+  local target=$1 text=$2 attempt
+  for attempt in 1 2 3; do
+    herdr agent prompt "$target" "$text" --wait --until working --until blocked --until "done" --timeout 20000 >/dev/null && return 0
+    received_by "$target" && return 0
+    printf "dispatch: agent %s did not start on the prompt (attempt %s/3)\n" "$target" "$attempt" >&2
+    sleep 3
+  done
+  return 1
+}
+
 if [ -n "$into" ]; then
   for v in name base kind model summary weight allow_overlap; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
@@ -98,7 +118,8 @@ if [ -n "$into" ]; then
   working | blocked) die "agent in $into is $status; try again when it is idle" ;;
   esac
   target=$(jq -r '.pane_id' <<<"$agent")
-  herdr agent prompt "$target" "$(build_prompt "$head_commit")"
+  deliver "$target" "$(build_prompt "$head_commit")" ||
+    die "agent $target in $into did not receive the prompt; inspect it with: herdr agent read $target"
   printf 'Sent prompt to existing agent %s (%s, was %s)\n' "$target" "$into" "$status"
   exit 0
 fi
@@ -159,5 +180,6 @@ agent_args=()
 [ -z "$model" ] || agent_args+=(--model "$model")
 herdr agent start "$name" --kind "$kind" --pane "$pane_id" ${agent_args[@]+-- "${agent_args[@]}"}
 
-herdr agent prompt "$name" "$prompt"
+deliver "$name" "$prompt" ||
+  die "agent $name (kind $kind) in pane $pane_id did not receive the prompt; inspect it with: herdr agent read $name"
 printf 'Dispatched %s (base %s, kind %s) in pane %s\n' "$name" "$base" "$kind" "$pane_id"
