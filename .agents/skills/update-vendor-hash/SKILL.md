@@ -1,6 +1,6 @@
 ---
 name: update-vendor-hash
-description: Refresh a stale `vendorHash` on a buildGoModule package (gcx, gwq) after a flake.lock bump advances its go.mod deps. Use when a build fails with a vendorHash mismatch or "inconsistent vendoring" error.
+description: Fix Go package builds (gcx, gwq) that break after a flake.lock bump, by refreshing a stale `vendorHash`, moving to a newer Go builder, or narrowing `subPackages`. Use when a build fails with a vendorHash mismatch, "inconsistent vendoring", "go.mod requires go >=", or "main module ... does not contain package".
 ---
 
 # Update vendorHash
@@ -9,7 +9,7 @@ description: Refresh a stale `vendorHash` on a buildGoModule package (gcx, gwq) 
 
 [modules/grafana/drv.nix](../../../modules/grafana/drv.nix) (gcx) and [modules/git/gwq/drv.nix](../../../modules/git/gwq/drv.nix) (gwq) build Go
 CLIs straight from an upstream flake input (`inputs.gcx`, `inputs.gwq`, both
-`flake = false`) via `buildGoModule`. Unlike this repo's npm packages
+`flake = false`) via a `buildGo*Module` builder. Unlike this repo's npm packages
 (`importNpmLock` reads per-package hashes straight from `package-lock.json`)
 or Rust packages (`cargoLock.lockFile` reads per-crate hashes straight from
 `Cargo.lock`), Go's vendor directory has no such lockfile-derived path in
@@ -25,6 +25,36 @@ matches the current input's `go.mod`/`go.sum`):
   — happens instead of a hash mismatch when a stale vendor tree for the old
   hash was reused from the store/binary cache, so fetching succeeds but the
   Go build step fails.
+
+## Other build failures after a bump
+
+These two are not stale hashes, so `nix-update` alone does not fix them.
+
+### `go: go.mod requires go >= X`
+
+```
+go: go.mod requires go >= 1.27.3 (running go 1.26.10; GOTOOLCHAIN=local)
+```
+
+The new revision needs a newer Go than the package's builder has, and the go-modules step fails.
+List the versioned builders in nixpkgs:
+
+```bash
+nix eval --impure --raw --expr 'let p = (builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.aarch64-darwin; in builtins.concatStringsSep " " (builtins.filter (n: builtins.match "buildGo1.*Module" n != null) (builtins.attrNames p))'
+```
+
+In the package's `drv.nix`, replace both the argument and the call with a builder that is new enough, such as `buildGo127Module`.
+Changing `drv.nix` covers every `callPackage` site.
+Then run the workflow below.
+
+### `main module ... does not contain package ...`
+
+```
+main module ... does not contain package .../experimental/sandbox
+```
+
+Upstream added a test-only package and a nested module that the default build of all packages picks up.
+Build only the CLI package in `drv.nix`, for example `subPackages = [ "cmd/gcx" ];` for gcx.
 
 ## Workflow
 
@@ -51,7 +81,8 @@ Run only for whichever package's flake input actually advanced (check
 git diff -- modules/grafana/drv.nix modules/git/gwq/drv.nix
 ```
 
-Only the `vendorHash` line should change. Then run the repo's normal checks:
+Apart from a fix from "Other build failures after a bump", only the `vendorHash` line should change.
+Then run the repo's normal checks:
 
 ```bash
 nix fmt -- modules/grafana/drv.nix modules/git/gwq/drv.nix
