@@ -167,6 +167,7 @@
                 nixfmt.enable = true;
                 oxfmt.enable = true;
                 shfmt.enable = true;
+                shfmt.indent_size = 2;
                 taplo.enable = true;
               };
             };
