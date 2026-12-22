@@ -40,12 +40,10 @@ in
       if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$systemConfig" ]; then
         ${config.nix.package}/bin/nix-env --profile /nix/var/nix/profiles/system --set "$systemConfig"
       fi
-      ${pkgs.bash}/bin/bash ${./defer-reload.sh} \
+      ${pkgs.bash}/bin/bash ${./defer-reload.sh} '${cominLabel}' \
         '${config.system.build.launchd}/Library/LaunchDaemons/${cominLabel}.plist' \
         '${installedCominPlist}' '${reloadPendingMarker}'
     '';
-
-    launchd.daemons.comin.serviceConfig.EnvironmentVariables.COMIN_RELOADS_ITSELF_AFTER_DEPLOY = "1";
 
     launchd.daemons.comin-reload.serviceConfig = {
       ProgramArguments = [

@@ -214,15 +214,18 @@ Reproduced with a throwaway user launchd job whose own child runs unload, then l
 
 The reload therefore runs after the deployment and outside comin's job:
 
-1. comin's job carries `COMIN_RELOADS_ITSELF_AFTER_DEPLOY=1`, which the activation inherits.
-   [defer-reload.sh](defer-reload.sh), run from `preActivation`, then copies the new plist into `/Library/LaunchDaemons` before nix-darwin compares it, so nix-darwin sees no change and leaves comin running, and it creates `/var/run/comin-reload-pending`.
+1. [defer-reload.sh](defer-reload.sh), run from `preActivation`, checks that the activation runs in comin's process tree (comin's pid from `launchctl print` is one of its ancestors).
+   It then copies the new plist into `/Library/LaunchDaemons` before nix-darwin compares it, so nix-darwin sees no change and leaves comin running, and it creates `/var/run/comin-reload-pending`.
 2. comin runs its `postDeploymentCommand` after it has recorded the deployment, whether or not activation succeeded; that command kickstarts `org.nixos.comin-reload`.
 3. That daemon, a launchd job of its own that comin's bootout cannot kill, runs [reload.sh](reload.sh): when the marker exists, it boots comin out and bootstraps it from the new plist, retrying the bootstrap because one issued right after a bootout can fail while launchd is still tearing the job down.
 
-The environment variable is what limits the deferral to activations run by a comin that will run that post-deployment command.
-A manual `darwin-rebuild switch` lacks it and keeps nix-darwin's synchronous reload, which is safe there because the rebuild does not run inside comin's job.
+The ancestry check is what limits the deferral to activations run by a comin that will run that post-deployment command.
+A manual `darwin-rebuild switch` is not a descendant of comin and keeps nix-darwin's synchronous reload, which is safe there because the rebuild does not run inside comin's job.
 The marker lives in `/var/run`, so a reboot, which starts comin from the plist on disk anyway, clears it.
 [self-reload.test.sh](self-reload.test.sh) covers both scripts with a fake `launchctl`.
+
+Rejected: marking comin's activations with an environment variable on comin's job.
+nix-darwin's `activate` starts with `#!/usr/bin/env -i`, so the variable never reaches `preActivation`; the deferral never fired and every self-update from 2026-12-12 to 2026-12-22 left comin unloaded.
 
 The deploy that introduces this mechanism still runs under a comin started from the old plist, without the variable or the post-deployment command, so it unloads comin once more; recover it as the [service-ops skill](../../.agents/skills/service-ops/SKILL.md) describes.
 If `org.nixos.comin-reload` fails, comin stays on its old definition, or unloaded if the bootstrap failed; `/var/log/comin-reload.log` shows why.

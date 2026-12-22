@@ -9,6 +9,7 @@ failures=0
 mkdir -p "$work/bin"
 cat >"$work/bin/launchctl" <<'SH'
 #!/usr/bin/env bash
+if [ "$1" = print ]; then [ -z "${COMIN_PID:-}" ] || printf "\tpid = %s\n" "$COMIN_PID"; exit 0; fi
 echo "$*" >>"$LAUNCHCTL_LOG"
 [ "$1" != bootstrap ] || [ ! -e "$BOOTSTRAP_FAILS" ]
 SH
@@ -31,16 +32,23 @@ expect() {
   fi
 }
 
-defer() { "$dir/defer-reload.sh" "$work/new.plist" "$work/installed.plist" "$work/marker" 2>/dev/null; }
+defer() { "$dir/defer-reload.sh" com.github.nlewo.comin "$work/new.plist" "$work/installed.plist" "$work/marker" 2>/dev/null; }
 reload() { "$dir/reload.sh" com.github.nlewo.comin "$work/installed.plist" "$work/marker" 2>/dev/null; }
 
 reset
-unset COMIN_RELOADS_ITSELF_AFTER_DEPLOY
+unset COMIN_PID
 defer
-expect "manual rebuild leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
+expect "an unloaded comin leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
 
 reset
-export COMIN_RELOADS_ITSELF_AFTER_DEPLOY=1
+/bin/sleep 30 &
+export COMIN_PID=$!
+defer
+kill "$COMIN_PID"
+expect "a rebuild outside comin's process tree leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
+
+reset
+export COMIN_PID=$$
 defer
 expect "under comin the new plist is installed before nix-darwin compares it" test "$(cat "$work/installed.plist")" = new
 expect "under comin the reload is marked pending" test -e "$work/marker"
