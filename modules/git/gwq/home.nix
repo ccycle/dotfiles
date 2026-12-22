@@ -1,9 +1,4 @@
-{ pkgs-unstable, inputs, ... }:
-let
-  gwq = pkgs-unstable.callPackage ./drv.nix {
-    src = inputs.gwq;
-  };
-in
+{ inputs, system, ... }:
 {
-  home.packages = [ gwq ];
+  home.packages = [ inputs.self.packages.${system}.gwq ];
 }

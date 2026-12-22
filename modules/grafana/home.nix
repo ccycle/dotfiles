@@ -1,7 +1,4 @@
-{ pkgs, inputs, ... }:
-let
-  gcx = pkgs.callPackage ./drv.nix { src = inputs.gcx; };
-in
+{ inputs, system, ... }:
 {
-  home.packages = [ gcx ];
+  home.packages = [ inputs.self.packages.${system}.gcx ];
 }

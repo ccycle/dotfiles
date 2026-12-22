@@ -85,6 +85,13 @@ function check_no_downstream_names() {
   echo ""
 }
 
+function check_drv_call_sites() {
+  echo "=== 📦 Checking drv.nix call sites ==="
+  python3 "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-drv-call-sites.py" "${REPO_ROOT}"
+  echo "✅ Every drv.nix has one call site."
+  echo ""
+}
+
 function check_herdr_config() {
   echo "=== 🖥️ Checking herdr config ==="
   "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-herdr-config.sh" "${REPO_ROOT}/modules/herdr/config.toml"
@@ -422,6 +429,7 @@ check_no_override_input
 
 # 2.56. downstream consuming-flake names
 check_no_downstream_names
+check_drv_call_sites
 
 check_herdr_config
 

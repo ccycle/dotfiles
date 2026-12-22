@@ -117,9 +117,7 @@
           username = "ccycle";
           homeDirectory = "/Users/ccycle";
           tailscalePackage = inputs.tailscale.packages.${system}.tailscale;
-          gituiPackage = inputs.nixpkgs.legacyPackages.${system}.callPackage ./modules/gitui/drv.nix {
-            src = inputs.gitui;
-          };
+          gituiPackage = inputs.self.packages.${system}.gitui;
           herdrPackage = inputs.herdr.packages.${system}.default;
           hunkPackage = inputs.hunk.packages.${system}.default;
           piPackage = inputs.pi.packages.${system}.coding-agent;
@@ -134,10 +132,7 @@
           pkgs-unstable = mkPkgs inputs.nixpkgs-unstable;
           freshPackage = inputs.fresh.packages.${system}.default;
           worktrunkPackage = inputs.worktrunk.packages.${system}.default;
-          pyzoteroCliPackage =
-            inputs.nixpkgs.legacyPackages.${system}.python3Packages.callPackage
-              ./modules/python/pyzotero-cli/drv.nix
-              { src = inputs.pyzotero-cli; };
+          pyzoteroCliPackage = inputs.self.packages.${system}.pyzotero-cli;
         };
 
       personalHomeProfile =
