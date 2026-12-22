@@ -157,6 +157,15 @@ self-hosting loop, and a single remote still hits the race when a
 commit lands during a build.
 The patch can go once upstream comin merges #236.
 
+## GRPC socket group `admin`
+
+comin's CLI (`comin status`, `comin deployment submit-latest`) talks to the daemon over `/run/comin-grpc.sock`.
+Upstream chowns that socket to `services.comin.grpc.unix_socket_group`, which defaults to `users`, a group macOS does not have.
+The lookup fails, comin logs `failed to lookup group users` and never serves GRPC, so every CLI call fails while deployments keep working.
+The socket group is `admin`: those users can already `sudo`, so the socket gives them no new power.
+Rejected: `staff`, which would let every local account trigger deployments.
+Rejected: an empty group (no chown), which leaves the socket to root and puts `sudo` back in front of every CLI call.
+
 ## Keep `/nix/var/nix/profiles/system` on the deployed generation
 
 comin records each deployment in its own profile, `system-profiles/comin`, and leaves `/nix/var/nix/profiles/system` on the last manual `darwin-rebuild switch`.

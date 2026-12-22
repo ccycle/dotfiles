@@ -68,6 +68,7 @@ in
         exec /bin/launchctl kickstart system/${config.launchd.daemons.comin-reload.serviceConfig.Label}
       '';
       sshAllowedSignersPath = "/etc/comin/allowed_signers";
+      grpc.unix_socket_group = "admin";
 
       # Loopback-bound, scraped by Prometheus via the same host-gateway
       # pattern as node-exporter/Caddy - see modules/monitoring/prometheus.yml.
