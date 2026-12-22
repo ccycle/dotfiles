@@ -11,10 +11,11 @@ Run inside the herdr worktree whose task just finished, before it is removed: th
 ## 1. Wait for the merge
 
 Take the PR number from this conversation (the PR this session opened); if there is none, ask the user.
+Take `<remote>` from the same conversation: the git remote the PR's branch was pushed to (`git push ... <remote>`), which is not always `origin` (a clone may push to GitHub as `origin` and to Forgejo as `forgejo`).
 Start [scripts/wait-for-merge.sh](scripts/wait-for-merge.sh) as a background Bash command (`run_in_background`) and end the turn; its completion wakes this session:
 
 ```bash
-~/.claude/skills/reflect/scripts/wait-for-merge.sh <N>
+~/.claude/skills/reflect/scripts/wait-for-merge.sh <remote> <N>
 ```
 
 The script only polls the PR state; it does not rebase, force-push, or merge when the base branch moves (final fast-forward rebasing happens serially at merge time via `triage-prs` or an explicit rebase).
@@ -22,14 +23,14 @@ The script only polls the PR state; it does not rebase, force-push, or merge whe
 - Exit 0, merged into the base branch its output names: fast-forward that branch's checkout (skills link into it), then continue below.
   If the fast-forward exits non-zero, relay its error to the user and continue anyway.
   ```bash
-  ~/.claude/skills/reflect/scripts/fast-forward-base.sh <base>
+  ~/.claude/skills/reflect/scripts/fast-forward-base.sh <remote> <base>
   ```
 - Exit 1, closed without merging: tell the user and stop.
 - Exit 2: relay its error and stop. If `gh` failed because `rbw` is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
 
 ## 2. Collect findings
 
-This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR comments and the failed CI runs (GitHub: `gh pr view <N> --comments` and `gh pr checks <N>`; Forgejo: `fj -H <host> pr view <N> comments` and `<api>/actions/runs?status=failure` filtered to this branch or `#<N>`; `<api>` is the output of `~/.claude/skills/forgejo-create-pr/scripts/api-url.sh origin` and `<host>` its host part), and the permission prompts the user answered, which the conversation does not show when approved ([scripts/human-decisions.sh](scripts/human-decisions.sh): one TSV row per approved or rejected tool call, with the rule or check that stopped it; under Antigravity CLI it can list only rejections, see [design.md](design.md)).
+This conversation already holds most of the evidence; every extra tool call re-sends all of it, so gather what it lacks in one Bash call: the PR comments and the failed CI runs (GitHub: `gh pr view <N> --comments` and `gh pr checks <N>`; Forgejo: `fj -H <host> pr view <N> comments` and `<api>/actions/runs?status=failure` filtered to this branch or `#<N>`; `<api>` is the output of `~/.claude/skills/forgejo-create-pr/scripts/api-url.sh <remote>` and `<host>` its host part), and the permission prompts the user answered, which the conversation does not show when approved ([scripts/human-decisions.sh](scripts/human-decisions.sh): one TSV row per approved or rejected tool call, with the rule or check that stopped it; under Antigravity CLI it can list only rejections, see [design.md](design.md)).
 Read a failed run's log only when the conversation does not explain the failure, and then only the tail of the failing step.
 
 List each place where work was lost:

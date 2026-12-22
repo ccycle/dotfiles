@@ -98,8 +98,7 @@ origin has exactly the branch tip as its head. GitHub's default merge styles
 report every such branch as unmerged. Requiring the head to equal the tip
 keeps commits pushed after the merge from being discarded.
 
-The host comes from origin, as in the reflect skill's
-[wait-for-merge.sh](../reflect/scripts/wait-for-merge.sh): `gh` for GitHub, the
+The host comes from origin: `gh` for GitHub, the
 `/api/v1` pull request list for other https hosts. The Forgejo query reads the
 50 most recent closed pull requests, so a squash-merged branch older than that
 reads as unmerged; the failure direction is a refusal, never a removal.

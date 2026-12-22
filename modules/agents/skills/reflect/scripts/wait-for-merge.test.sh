@@ -7,6 +7,7 @@ tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 skills="$tmp/skills"
 mkdir -p "$skills/forgejo-create-pr/scripts"
+cp "$here/../../forgejo-create-pr/scripts/api-url.sh" "$skills/forgejo-create-pr/scripts/"
 cat >"$skills/forgejo-create-pr/scripts/rebase-push.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/rebase-push-calls"
@@ -57,6 +58,7 @@ jq -nr --arg s "$state" \
 EOF
 cat >"$tmp/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "${@: -1}" >>"$STUB_DIR/curl-urls"
 n=$(($(cat "$STUB_DIR/polls") + 1))
 echo "$n" >"$STUB_DIR/polls"
 state=$(sed -n "${n}p" "$STUB_DIR/states")
@@ -96,7 +98,7 @@ setup() {
   git -C "$tmp/feature" commit -q -m feature
   git -C "$tmp/feature" push -q -u origin feature
   echo 0 >"$tmp/polls"
-  rm -f "$tmp/mergeable-calls" "$tmp/rebase-push-calls"
+  rm -f "$tmp/mergeable-calls" "$tmp/rebase-push-calls" "$tmp/curl-urls"
 }
 
 advance_base() {
@@ -109,7 +111,7 @@ advance_base() {
 conflicting_base() { advance_base f; }
 
 run_wait() {
-  (cd "$tmp/feature" && "$skills/reflect/scripts/wait-for-merge.sh" 7 --interval 0 "$@") >"$tmp/out" 2>&1
+  (cd "$tmp/feature" && "$skills/reflect/scripts/wait-for-merge.sh" "${REMOTE:-origin}" 7 --interval 0 "$@") >"$tmp/out" 2>&1
   echo $? >"$tmp/rc"
 }
 rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
@@ -140,7 +142,7 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url skill directory removed mid-wait: exits 0" rc_is 0
   check "$url skill directory removed mid-wait: directory is gone" test ! -e "$skills/reflect"
   base=$(sed -n "s/^PR #7 is merged into \(.*\)\.\$/\1/p" "$tmp/out")
-  (cd "$tmp/feature" && "$here/fast-forward-base.sh" "$base") >>"$tmp/out" 2>&1
+  (cd "$tmp/feature" && "$here/fast-forward-base.sh" origin "$base") >>"$tmp/out" 2>&1
   check "$url skill directory removed mid-wait: reported base fast-forwards the base checkout" base_checkout_current
 
   setup "$url"
@@ -184,6 +186,26 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   check "$url unexpected extra argument: usage error (exit 2)" rc_is 2
   check "$url unexpected extra argument: never polls" polls_are 0
 done
+
+setup https://forgejo.example.invalid/o/r
+git -C "$tmp/feature" remote rename origin forgejo
+git -C "$tmp/feature" remote add origin https://github.com/o/r
+printf 'merged\n' >"$tmp/states"
+REMOTE=forgejo run_wait
+check "Forgejo PR in a clone whose origin is GitHub: exits 0" rc_is 0
+check "Forgejo PR in a clone whose origin is GitHub: reports merged" grep -q "PR #7 is merged into main" "$tmp/out"
+check "Forgejo PR in a clone whose origin is GitHub: queries the Forgejo API" grep -qx "https://forgejo.example.invalid/api/v1/repos/o/r/pulls/7" "$tmp/curl-urls"
+
+setup https://github.com/o/r
+printf 'open\n' >"$tmp/states"
+(cd "$tmp/feature" && "$skills/reflect/scripts/wait-for-merge.sh" 7 --interval 0) >"$tmp/out" 2>&1
+echo $? >"$tmp/rc"
+check "missing remote argument: usage error (exit 2)" rc_is 2
+check "missing remote argument: never polls" polls_are 0
+
+REMOTE=nosuch run_wait
+check "unknown remote: exits 2" rc_is 2
+check "unknown remote: error lists the remotes to choose from" grep -q "origin" "$tmp/out"
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"

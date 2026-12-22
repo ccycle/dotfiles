@@ -3,11 +3,11 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: fast-forward-base.sh <base-branch>
+Usage: fast-forward-base.sh <remote> <base-branch>
 
-Fetch <base-branch> from origin and fast-forward the worktree of this
-repository that has it checked out (usually the main checkout) to
-origin/<base-branch>. Uncommitted changes that the fast-forward does not
+Fetch <base-branch> from <remote> (the remote the PR was merged on) and
+fast-forward the worktree of this repository that has it checked out
+(usually the main checkout) to <remote>/<base-branch>. Uncommitted changes that the fast-forward does not
 touch are kept.
 
 Never merges, rebases, or discards anything: when a fast-forward is not
@@ -31,10 +31,10 @@ case "${1:-}" in
   exit 1
   ;;
 esac
-[ $# -eq 1 ] || die "exactly one <base-branch> is expected"
-base=$1
+[ $# -eq 2 ] || die "<remote> and <base-branch> are expected"
+remote=$1 base=$2
 
-"$(dirname "$0")/../../forgejo-create-pr/scripts/git-fetch-retry.sh" origin "$base" || die "git fetch origin $base failed"
+"$(dirname "$0")/../../forgejo-create-pr/scripts/git-fetch-retry.sh" "$remote" "$base" || die "git fetch $remote $base failed"
 base_wt=$(git worktree list --porcelain | awk -v ref="branch refs/heads/$base" '/^worktree /{p=substr($0, 10)} $0 == ref {print p}')
 if [ -z "$base_wt" ]; then
   printf 'No worktree has %s checked out; nothing to fast-forward.\n' "$base"
@@ -52,10 +52,10 @@ report_dirty_files() {
   done < <(git -C "$base_wt" status --short --untracked-files=no | cut -c4-)
 }
 
-git -C "$base_wt" merge -q --ff-only "origin/$base" ||
+git -C "$base_wt" merge -q --ff-only "$remote/$base" ||
   {
     report_dirty_files
     false
   } ||
-  die "could not fast-forward $base_wt to origin/$base; it was left untouched. Resolve what blocks it there, then run: git -C '$base_wt' merge --ff-only origin/$base"
-printf '%s is at origin/%s (%s).\n' "$base_wt" "$base" "$(git -C "$base_wt" rev-parse --short HEAD)"
+  die "could not fast-forward $base_wt to $remote/$base; it was left untouched. Resolve what blocks it there, then run: git -C '$base_wt' merge --ff-only $remote/$base"
+printf '%s is at %s/%s (%s).\n' "$base_wt" "$remote" "$base" "$(git -C "$base_wt" rev-parse --short HEAD)"

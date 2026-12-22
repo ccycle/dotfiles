@@ -37,7 +37,7 @@ setup() {
   git -C "$tmp/feature" push -q origin feature:main
 }
 
-run_ff() { (cd "$tmp/feature" && "$here/fast-forward-base.sh" main) >"$tmp/out" 2>&1; }
+run_ff() { (cd "$tmp/feature" && "$here/fast-forward-base.sh" origin main) >"$tmp/out" 2>&1; }
 ff_fails() { ! run_ff; }
 main_at_origin() { [ "$(git -C "$tmp/main" rev-parse HEAD)" = "$(git -C "$tmp/main" rev-parse origin/main)" ]; }
 main_behind() { ! main_at_origin; }
@@ -90,7 +90,7 @@ STUB
 chmod +x "$tmp/stub/git"
 run_ff_fetch_fails() {
   : >"$tmp/fetch.log"
-  (cd "$tmp/feature" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" FETCH_LOG="$tmp/fetch.log" FETCH_FAILS="$1" "$here/fast-forward-base.sh" main) >"$tmp/out" 2>&1
+  (cd "$tmp/feature" && PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" FETCH_LOG="$tmp/fetch.log" FETCH_FAILS="$1" "$here/fast-forward-base.sh" origin main) >"$tmp/out" 2>&1
 }
 ff_fetch_fails() { ! run_ff_fetch_fails "$1"; }
 fetch_calls() { [ "$(wc -l <"$tmp/fetch.log" | tr -d " ")" -eq "$1" ]; }
@@ -103,6 +103,14 @@ setup
 check "fetch always fails: exits non-zero" ff_fetch_fails 99
 check "fetch always fails: clear error" out_has "git fetch origin main failed"
 check "fetch always fails: three attempts" fetch_calls 3
+
+setup
+git -C "$tmp/main" remote rename origin forgejo
+run_forgejo() { (cd "$tmp/feature" && "$here/fast-forward-base.sh" forgejo main) >"$tmp/out" 2>&1; }
+main_at_forgejo() { [ "$(git -C "$tmp/main" rev-parse HEAD)" = "$(git -C "$tmp/main" rev-parse forgejo/main)" ]; }
+check "remote other than origin: exits 0" run_forgejo
+check "remote other than origin: fast-forwarded to that remote's base" main_at_forgejo
+check "missing remote argument: usage error" eval '! (cd "$tmp/feature" && "$here/fast-forward-base.sh" main) >"$tmp/out" 2>&1'
 
 [ "$failures" -eq 0 ] || {
   echo "$failures check(s) failed"

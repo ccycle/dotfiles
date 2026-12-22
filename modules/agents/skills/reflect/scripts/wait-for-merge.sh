@@ -3,13 +3,14 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: wait-for-merge.sh <pr-number> [--interval <seconds>]
+Usage: wait-for-merge.sh <remote> <pr-number> [--interval <seconds>]
 
-Run from the PR's worktree. Poll pull request <pr-number> of the current
-repository's origin until it is no longer open, and print its base branch
-once it is merged; then fast-forward it with fast-forward-base.sh.
+Run from the PR's worktree. Poll pull request <pr-number> on the forge that
+<remote> (the remote the PR's branch was pushed to, e.g. origin or forgejo)
+points at until it is no longer open, and print its base branch once it is
+merged; then fast-forward it with fast-forward-base.sh <remote> <base>.
 Strictly watches PR state: never rebases, force-pushes, or merges when the
-base branch moves. The host is taken from origin:
+base branch moves. The host is taken from <remote>'s URL:
 
   github.com        gh pr view (state)
   other https host  Forgejo/Gitea API /api/v1/repos/<owner>/<repo>/pulls/<n>
@@ -17,7 +18,7 @@ base branch moves. The host is taken from origin:
 Exit status:
   0  merged (the last line names the base branch)
   1  closed without merging
-  2  usage error, unsupported origin, or repeated failed status queries in a
+  2  usage error, unknown or unsupported remote, or repeated failed status queries in a
      row (e.g. gh cannot read its token because rbw is locked); a single
      failed query is retried after the interval
 
@@ -30,7 +31,7 @@ die() {
   exit 2
 }
 
-pr='' nargs=0 interval=60
+remote='' pr='' nargs=0 interval=60
 while [ $# -gt 0 ]; do
   case "$1" in
   --interval)
@@ -47,34 +48,35 @@ while [ $# -gt 0 ]; do
     ;;
   *)
     case $((nargs++)) in
-    0) pr=$1 ;;
+    0) remote=$1 ;;
+    1) pr=$1 ;;
     *) die "unexpected argument: $1" ;;
     esac
     shift
     ;;
   esac
 done
-[[ $pr =~ ^[0-9]+$ ]] || die "a numeric <pr-number> is required"
+[ -n "$remote" ] && [[ $pr =~ ^[0-9]+$ ]] || die "<remote> and a numeric <pr-number> are required; remotes: $(git remote | paste -sd ' ' -)"
 [[ $interval =~ ^[0-9]+$ ]] || die "--interval must be a number of seconds"
 
-origin=$(git config --get remote.origin.url) || die "no 'origin' remote"
-origin=${origin%.git}
+url=$(git config --get "remote.$remote.url") || die "no remote '$remote'; remotes: $(git remote | paste -sd ' ' -)"
+url=${url%.git}
 
-case "$origin" in
+case "$url" in
 https://github.com/* | https://*@github.com/* | git@github.com:*)
   command -v gh >/dev/null || die "gh not found in PATH"
+  repo=${url#*github.com[:/]}
   pr_state() {
-    gh pr view "$pr" --json state,baseRefName -q '"\(.state | ascii_downcase) \(.baseRefName)"'
+    gh pr view "$pr" -R "$repo" --json state,baseRefName -q '"\(.state | ascii_downcase) \(.baseRefName)"'
   }
   ;;
 https://*)
-  host=${origin%/*/*}
-  api="$host/api/v1/repos/${origin#"$host"/}/pulls/$pr"
+  api="$("$(dirname "$0")/../../forgejo-create-pr/scripts/api-url.sh" "$remote")/pulls/$pr" || exit 2
   pr_state() {
     curl -fsS "$api" | jq -er '"\(if .merged then "merged" else .state end) \(.base.ref)"'
   }
   ;;
-*) die "unsupported origin: $origin" ;;
+*) die "unsupported URL of remote '$remote': $url" ;;
 esac
 
 max_consecutive_failed_polls=3

@@ -17,6 +17,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - On such a machine, a failure naming `FJ_TOKEN_COMMAND` means rbw is locked or has no entry for the host: hand `rbw unlock` over with the herdr-tab-handoff skill.
 
 2. **Gather Context**
+   - Pick `<remote>`, the git remote whose URL is the Forgejo instance (`git remote -v`). It is not always `origin`: a clone may push to GitHub as `origin` and to Forgejo as `forgejo`. Every step below uses it.
    - Get the base branch (usually `main`).
    - Get the diff: `git diff <base>...HEAD --stat`.
    - Get commit messages: `git log <base>...HEAD --format="%s"`.
@@ -27,20 +28,20 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - If changes exist, commit them before proceeding (see the `smart-commit` skill for branching and message conventions).
 
 4. **Rebase onto the Base Branch**
-   - Run `git fetch origin <base>` to get the latest base branch.
-   - Record `git rev-parse HEAD`, then run `git rebase origin/<base>` to rebase the current branch.
+   - Run `git fetch <remote> <base>` to get the latest base branch.
+   - Record `git rev-parse HEAD`, then run `git rebase <remote>/<base>` to rebase the current branch.
    - If conflicts occur, resolve them and continue the rebase (`git rebase --continue`).
    - This keeps the PR branch up to date and avoids merge conflicts in the PR.
 
 5. **Push the Branch**
    - Before the first push, run the repository's local verification (for example the `verify-change` skill when the repo has one) on the current HEAD and fix what it reports. A run from before the step-4 rebase counts only when `git rev-parse HEAD` is unchanged by the rebase; when the rebase moved HEAD, run verification again, because commits from the base can break tests that passed before. Verifying locally surfaces CI-only failures such as formatter diffs instead of costing a push and a CI wait.
-   - Run `git push -u origin HEAD` (or the remote pointing at Forgejo).
-   - If the branch was pushed before, the rebase rewrote its history and a plain push is rejected. Push with `git push --force-with-lease origin HEAD` instead (see the `force-push` skill). If the remote branch is protected and rejects the force push, stop and hand over to the user.
+   - Run `git push -u <remote> HEAD`.
+   - If the branch was pushed before, the rebase rewrote its history and a plain push is rejected. Push with `git push --force-with-lease <remote> HEAD` instead (see the `force-push` skill). If the remote branch is protected and rejects the force push, stop and hand over to the user.
 
 6. **Create the PR**
-   - Name the host on every `fj` call and derive it from `origin`. `fj` otherwise picks the remote from the current branch's upstream: with a `github` remote it fails with `unexpected status code 410 Gone` when the upstream is GitHub and with `no repo info specified` when the branch has no upstream. Only `fj pr create` accepts `--repo`; other subcommands take `-H` alone:
+   - Name the host on every `fj` call and derive it from `<remote>`. `fj` otherwise picks the remote from the current branch's upstream: with a `github` remote it fails with `unexpected status code 410 Gone` when the upstream is GitHub and with `no repo info specified` when the branch has no upstream. Only `fj pr create` accepts `--repo`; other subcommands take `-H` alone:
      ```bash
-     api="$(~/.claude/skills/forgejo-create-pr/scripts/api-url.sh origin)"
+     api="$(~/.claude/skills/forgejo-create-pr/scripts/api-url.sh <remote>)"
      host="${api#https://}"; host="${host%%/*}"; repo="${api#*/api/v1/repos/}"
      ```
    - The title is a positional argument; there is no `--title` flag:
@@ -84,7 +85,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 8. **Monitor CI and Repair Failures**
    - Wait for CI to finish, not for a guessed delay: start [scripts/wait-for-ci.sh](scripts/wait-for-ci.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh`) on the PR's head commit as a background command whose exit notifies you (Claude Code: Bash with `run_in_background`), and do not schedule a wakeup or `sleep` for CI:
      ```bash
-     ~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh origin "$(git rev-parse HEAD)" 480 60
+     ~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh <remote> "$(git rev-parse HEAD)" 480 60
      ```
    - It exits as soon as the newest run of every workflow for that commit is terminal, printing them: exit 0 means every run passed, exit 1 means a run failed. Exit 6 means no run failed but one was cancelled (stopped by the server or runner): not a code failure, so do not look for one in the code; push a new commit to rerun it, or wait (see "When a run is cancelled, not red" in the repository's CI-investigation skill if present). Exit 3 (no run appeared) and exit 4 (timed out) mean CI did not run as expected; report them instead of re-waiting.
    - It reads the Actions runs API, not `fj actions tasks`. Forgejo creates every workflow run when the push arrives, but it creates a run's task only when a runner starts it (up to 88s later). Path-filtered workflows such as `lint.yaml` may not run at all. So the task list cannot tell when a commit's CI is complete.
@@ -96,7 +97,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 9. **Defer Final Rebase to Merge Time**
    - Once step 8's CI is green, stop rebasing. Do not run [scripts/mergeable.sh](scripts/mergeable.sh) or rebase again just because the base branch moved while CI was running: auto-rebasing every open PR on each base commit creates an O(N^2) CI storm.
-   - Final fast-forward rebasing happens serially, one PR at a time, at merge time — either via a repository's merge-time triage workflow (using [scripts/rebase-push.sh](scripts/rebase-push.sh)) or by explicitly running [scripts/mergeable.sh](scripts/mergeable.sh) (`~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh origin <N> '<verify-command>'`, where `<verify-command>` is the repository's local verification command) when ready to merge this PR.
+   - Final fast-forward rebasing happens serially, one PR at a time, at merge time — either via a repository's merge-time triage workflow (using [scripts/rebase-push.sh](scripts/rebase-push.sh)) or by explicitly running [scripts/mergeable.sh](scripts/mergeable.sh) (`~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh <remote> <N> '<verify-command>'`, where `<verify-command>` is the repository's local verification command) when ready to merge this PR.
    - Never merge the PR yourself.
 
 10. **Triage Review Comments**
@@ -110,7 +111,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 11. **Reflect After Merge**
 
-- When `HERDR_ENV=1`, start the reflect skill for this PR right after steps 8 and 10, without asking; it waits for the merge in the background.
+- When `HERDR_ENV=1`, start the reflect skill for this PR and `<remote>` right after steps 8 and 10, without asking; it waits for the merge in the background.
 - Review comments that arrive while it waits go through step 10; the wait keeps running.
 
 ## Sources
