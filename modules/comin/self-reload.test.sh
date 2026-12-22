@@ -9,7 +9,12 @@ failures=0
 mkdir -p "$work/bin"
 cat >"$work/bin/launchctl" <<'SH'
 #!/usr/bin/env bash
-if [ "$1" = print ]; then [ -z "${COMIN_PID:-}" ] || printf "\tpid = %s\n" "$COMIN_PID"; exit 0; fi
+if [ "$1" = print ]; then
+  [ -z "${PRINT_STATUS:-}" ] || exit "$PRINT_STATUS"
+  [ -n "${COMIN_PID:-}" ] || exit 113
+  printf "\tpid = %s\n" "$COMIN_PID"
+  exit 0
+fi
 echo "$*" >>"$LAUNCHCTL_LOG"
 [ "$1" != bootstrap ] || [ ! -e "$BOOTSTRAP_FAILS" ]
 SH
@@ -38,7 +43,14 @@ reload() { "$dir/reload.sh" com.github.nlewo.comin "$work/installed.plist" "$wor
 reset
 unset COMIN_PID
 defer
+status=$?
+expect "an unloaded comin does not abort the activation" test "$status" -eq 0
 expect "an unloaded comin leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
+
+reset
+PRINT_STATUS=1 defer
+status=$?
+expect "any other launchctl failure still aborts the activation" test "$status" -ne 0
 
 reset
 /bin/sleep 30 &
