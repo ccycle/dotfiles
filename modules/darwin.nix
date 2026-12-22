@@ -34,6 +34,7 @@
     ./nix/darwin.nix
     ./obsidian/darwin.nix
     ./opencloud/darwin.nix
+    ./pf/darwin.nix
     ./pinentry/darwin.nix
     ./pocket-id/darwin.nix
     ./power/darwin.nix

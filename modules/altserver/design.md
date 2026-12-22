@@ -66,6 +66,9 @@ documentation for this module.)
 - Refresh only succeeds while the iPhone is on the same physical Wi-Fi network as `mac-mini-m4-pro`. More
   than 7 consecutive days away from that network lets the signing certificate lapse; the app stops
   launching until the phone returns and AltServer re-signs it.
+- On a host with the [pf module](../pf/design.md) enabled, AltServer's randomly chosen listening port is blocked from
+  the LAN, so Wi-Fi refresh fails there and refresh needs a USB connection to the Mac
+  ([AltStore FAQ: AltServer](https://faq.altstore.io/altstore-classic/altserver)).
 - Free Personal Team: up to 10 new App IDs per rolling 7 days. Re-signing an already-registered App ID
   (routine refresh) does not consume this quota — only creating a new one does.
 - **At most 3 apps active at once with a non-developer Apple ID** ("You cannot activate more than 3 apps

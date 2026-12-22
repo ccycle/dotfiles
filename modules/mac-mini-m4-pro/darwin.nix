@@ -52,6 +52,20 @@
   services.opencloud.image = "opencloud-unzip-server:latest";
   services.caddy.enable = true;
   custom.dnsmasq.enable = true;
+  custom.pf = {
+    enable = true;
+    tailscaleUdpPort = 41641;
+    hostVmSubnets = [
+      "192.168.64.0/24"
+      "192.168.138.0/23"
+    ];
+    lanTcpAllow = [
+      {
+        source = "192.168.10.0/24";
+        port = 22;
+      }
+    ];
+  };
   services.immich.enable = true;
   custom.kiac.enable = true;
   # The LAN router, same resolver the host itself uses (scutil --dns).
