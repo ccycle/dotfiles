@@ -62,6 +62,15 @@ The rm guard treats a whole quoted, expansion-free argument as data when the com
 - A `#` starts a comment only at the start of a word, as in the shell, and the comment ends at its newline, so the next line is still scanned. A quoted multi-line argument is one word, so a newline inside quotes does not end the command.
 - The guard still misses a data program that writes `rm -r` into a file which a later command runs, for example `sed ... > x.sh; ./x.sh`. Writing the file with the Edit tool and then running it has the same gap, and the guard has never covered it.
 
+## Deployed Skill Path Guard
+
+[main-checkout-edit-guard.py](hooks/main-checkout-edit-guard.py) also denies edits under the deployed skill directories from a linked worktree of this repository, because those paths are symlinks into the main checkout and a path that does not exist there is silently created as a stray tree.
+It shares that hook, not a new one, so it needs no new `settings.json` entry (which could go live before the main checkout has the script) and reaches pi, opencode and Antigravity through the existing adapter.
+
+- The repository is recognized by its `modules/agents/skills` directory, so a consuming flake's or another project's worktree is unaffected.
+- The main checkout is excluded: a symlinked skill path stays inside that session's own checkout.
+- Limit: only the file tools are checked, not shell redirections.
+
 ## New PR Registration Hook
 
 [register-new-pr.py](hooks/register-new-pr.py) runs `herdr-contents sync --force` after a Bash call that runs `fj ... pr create` or `gh pr create`, because a skill step that tells the agent to register the PR was skipped in practice. Sync discovers the branch's PR itself, so the hook does not parse the PR URL out of `fj` or `gh` output, and one path covers both forges.
