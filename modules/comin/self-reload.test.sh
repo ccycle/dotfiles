@@ -37,37 +37,40 @@ expect() {
   fi
 }
 
-defer() { "$dir/defer-reload.sh" com.github.nlewo.comin "$work/new.plist" "$work/installed.plist" "$work/marker" 2>/dev/null; }
+defer_in_activate_env() {
+  /usr/bin/env -i PATH="$work/bin:/usr/bin:/bin:/usr/sbin:/sbin" COMIN_PID="${COMIN_PID:-}" PRINT_STATUS="${PRINT_STATUS:-}" \
+    "$BASH" "$dir/defer-reload.sh" com.github.nlewo.comin "$work/new.plist" "$work/installed.plist" "$work/marker" 2>/dev/null
+}
 reload() { "$dir/reload.sh" com.github.nlewo.comin "$work/installed.plist" "$work/marker" 2>/dev/null; }
 
 reset
 unset COMIN_PID
-defer
+defer_in_activate_env
 status=$?
 expect "an unloaded comin does not abort the activation" test "$status" -eq 0
 expect "an unloaded comin leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
 
 reset
-PRINT_STATUS=1 defer
+PRINT_STATUS=1 defer_in_activate_env
 status=$?
 expect "any other launchctl failure still aborts the activation" test "$status" -ne 0
 
 reset
 /bin/sleep 30 &
 export COMIN_PID=$!
-defer
+defer_in_activate_env
 kill "$COMIN_PID"
 expect "a rebuild outside comin's process tree leaves the reload to nix-darwin" test "$(cat "$work/installed.plist")" = old -a ! -e "$work/marker"
 
 reset
 export COMIN_PID=$$
-defer
+defer_in_activate_env
 expect "under comin the new plist is installed before nix-darwin compares it" test "$(cat "$work/installed.plist")" = new
 expect "under comin the reload is marked pending" test -e "$work/marker"
 
 reset
 echo new >"$work/installed.plist"
-defer
+defer_in_activate_env
 expect "an unchanged plist marks nothing" test ! -e "$work/marker"
 
 reset
