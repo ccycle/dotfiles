@@ -59,18 +59,17 @@
   system.startup.chime = false;
 
   # https://discourse.nixos.org/t/ssl-ca-cert-error-on-macos/31171/11
-  # Always regenerate so the cert stays fresh and is recreated if deleted.
-  system.activationScripts."ssl-ca-cert-fix".text = ''
+  # nix-darwin runs only its fixed activation script names, so this must be preActivation:
+  # https://github.com/nix-darwin/nix-darwin/blob/master/modules/system/activation-scripts.nix
+  system.activationScripts.preActivation.text = ''
     echo "Regenerating /etc/nix/ca_cert.pem from macOS keychain..."
-    security export -t certs -f pemseq \
-      -k /System/Library/Keychains/SystemRootCertificates.keychain \
-      -o /tmp/nix-certs-root.pem
-    security export -t certs -f pemseq \
-      -k /Library/Keychains/System.keychain \
-      -o /tmp/nix-certs-system.pem 2>/dev/null || cp /dev/null /tmp/nix-certs-system.pem
-    cat /tmp/nix-certs-root.pem /tmp/nix-certs-system.pem > /etc/nix/ca_cert.pem
-    rm -f /tmp/nix-certs-root.pem /tmp/nix-certs-system.pem
-    echo "Done."
+    {
+      security export -t certs -f pemseq \
+        -k /System/Library/Keychains/SystemRootCertificates.keychain
+      security export -t certs -f pemseq \
+        -k /Library/Keychains/System.keychain 2>/dev/null || true
+    } > /etc/nix/ca_cert.pem.tmp
+    mv /etc/nix/ca_cert.pem.tmp /etc/nix/ca_cert.pem
   '';
 
   # This is the main part
