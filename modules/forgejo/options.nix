@@ -611,7 +611,7 @@ in
           # (every JS-based action, including actions/checkout's own
           # post-run hook, needs it to execute - confirmed live: "Cannot
           # find: node in PATH" failed a run before this was added).
-          export PATH="/run/current-system/sw/bin:${pkgs.nodejs}/bin:$PATH"
+          export PATH="/run/current-system/sw/bin:${pkgs.nodejs}/bin:${pkgs.yq-go}/bin:$PATH"
 
           until [ -f "$CONFIG_FILE" ]; do
             echo "Waiting for forgejo-runner-bootstrap to write $CONFIG_FILE..."
