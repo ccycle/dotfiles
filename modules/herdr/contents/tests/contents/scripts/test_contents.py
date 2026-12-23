@@ -673,5 +673,20 @@ esac
             self.assertIn("+transform-header(cat ", binds[f"--bind={key}"])
 
 
+    def test_sync_notify_shows_herdr_notification(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "feat", "focused": True, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git"), "repo_name": "repo"}},
+        ])
+        out = io.StringIO()
+        with mock.patch.object(contents, "sync_all_workspaces", return_value=(3, 1)), redirect_stdout(out):
+            contents.main(["sync", "--all", "--force", "--notify"])
+        self.assertEqual(out.getvalue().strip(), "synced 3 workspace(s), updated 1")
+        self.assertIn(
+            "notification show Synced workspace contents --body synced 3 workspace(s), updated 1",
+            self.herdr_log.read_text(encoding="utf-8"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

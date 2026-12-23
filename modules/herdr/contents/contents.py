@@ -925,6 +925,10 @@ def cmd_note(args):
     print(str(np))
 
 
+def notify_sync(message):
+    run_cmd([herdr_bin(), "notification", "show", "Synced workspace contents", "--body", message], timeout=2)
+
+
 def cmd_sync(args):
     sync_all = args.all
     state = {}
@@ -933,10 +937,13 @@ def cmd_sync(args):
         sync_all = state.get("mode") == "all"
     if sync_all:
         checked, updated = sync_all_workspaces(force=args.force)
+        message = f"synced {checked} workspace(s), updated {updated}"
+        if args.notify:
+            notify_sync(message)
         if args.json:
             print(json.dumps({"checked": checked, "updated": updated}))
         else:
-            print(f"synced {checked} workspace(s), updated {updated}")
+            print(message)
         return
     if args.state_file:
         ws_id = state.get("current_ws")
@@ -944,10 +951,13 @@ def cmd_sync(args):
     else:
         ctx = resolve_target(args.workspace, args.cwd)
     entry, changed = sync_entry(ctx, force=args.force)
+    message = f"{ctx['entry_key']}: sync {'updated' if changed else 'unchanged'}"
+    if args.notify:
+        notify_sync(message)
     if args.json:
         print(json.dumps({"changed": changed, "entry": entry}, ensure_ascii=False))
     else:
-        print(f"{ctx['entry_key']}: sync {'updated' if changed else 'unchanged'}")
+        print(message)
 
 
 def format_entry_human(entry):
@@ -1606,6 +1616,7 @@ def build_parser():
     add_target_flags(p_sync)
     p_sync.add_argument("--all", action="store_true", help="Sync all open worktree workspaces")
     p_sync.add_argument("--force", action="store_true")
+    p_sync.add_argument("--notify", action="store_true", help="Show a herdr notification with the sync result")
     p_sync.add_argument("--json", action="store_true")
     p_sync.add_argument("--state-file")
     p_sync.set_defaults(func=cmd_sync)

@@ -130,6 +130,12 @@ height = "80%"
 command = "herdr-contents picker --mode all"
 
 [[keys.command]]
+key = "prefix+ctrl+u"
+type = "shell"
+description = "sync all workspace links"
+command = "herdr-contents sync --all --force --notify"
+
+[[keys.command]]
 key = "prefix+space"
 type = "popup"
 description = "command palette"
