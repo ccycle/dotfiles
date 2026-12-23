@@ -79,6 +79,12 @@ https://*)
 *) die "unsupported URL of remote '$remote': $url" ;;
 esac
 
+sync_herdr_contents() {
+  command -v herdr-contents >/dev/null || return 0
+  herdr-contents sync --force --cwd "$PWD" >/dev/null 2>&1 ||
+    printf 'wait-for-merge: herdr-contents sync failed; the sidebar badge may be stale\n' >&2
+}
+
 max_consecutive_failed_polls=3
 failed_polls=0
 while :; do
@@ -94,10 +100,12 @@ while :; do
   read -r state base <<<"$pr_info"
   case "$state" in
   merged)
+    sync_herdr_contents
     printf 'PR #%s is merged into %s.\n' "$pr" "$base"
     exit 0
     ;;
   closed)
+    sync_herdr_contents
     printf 'PR #%s was closed without merging.\n' "$pr"
     exit 1
     ;;

@@ -87,7 +87,6 @@ The full list is one keypress away (prefix+b toggles the sidebar), and navigatio
 The calm top screen works only if moving between agents is cheap.
 The local [link plugin](link-plugin/herdr-plugin.toml) makes a Ctrl+click on a link in any pane focus the workspace it names.
 It never creates, closes, or starts anything.
-The same plugin also refreshes the focused workspace's [herdr-contents](contents/design.md) PR state on `workspace.focused`.
 
 Links name a workspace by its label, not its ID.
 Labels survive a server restart and a worktree reopen; IDs change when a worktree is reopened.

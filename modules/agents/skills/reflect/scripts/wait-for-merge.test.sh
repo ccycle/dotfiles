@@ -78,7 +78,11 @@ fi
 jq -n --arg s "$api_state" --argjson m "$merged" \
   '{state: $s, merged: $m, base: {ref: "main"}}'
 EOF
-chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
+cat >"$tmp/bin/herdr-contents" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "$PWD" "$*" >>"$STUB_DIR/contents-calls"
+EOF
+chmod +x "$tmp/bin/gh" "$tmp/bin/curl" "$tmp/bin/herdr-contents"
 
 setup() {
   local url=$1
@@ -98,7 +102,7 @@ setup() {
   git -C "$tmp/feature" commit -q -m feature
   git -C "$tmp/feature" push -q -u origin feature
   echo 0 >"$tmp/polls"
-  rm -f "$tmp/mergeable-calls" "$tmp/rebase-push-calls" "$tmp/curl-urls"
+  rm -f "$tmp/mergeable-calls" "$tmp/rebase-push-calls" "$tmp/curl-urls" "$tmp/contents-calls"
 }
 
 advance_base() {
@@ -114,6 +118,7 @@ run_wait() {
   (cd "$tmp/feature" && "$skills/reflect/scripts/wait-for-merge.sh" "${REMOTE:-origin}" 7 --interval 0 "$@") >"$tmp/out" 2>&1
   echo $? >"$tmp/rc"
 }
+contents_synced_once() { [ "$(cat "$tmp/contents-calls" 2>/dev/null)" = "$tmp/feature sync --force --cwd $tmp/feature" ]; }
 rc_is() { [ "$(cat "$tmp/rc")" = "$1" ]; }
 polls_are() { [ "$(cat "$tmp/polls")" = "$1" ]; }
 base_in_head() { git --git-dir="$tmp/origin.git" merge-base --is-ancestor main feature; }
@@ -126,12 +131,14 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   run_wait
   check "$url on top of base: keeps waiting until closed (exit 1)" rc_is 1
   check "$url on top of base: polled three times" polls_are 3
+  check "$url closed: syncs herdr-contents once for the worktree" contents_synced_once
 
   setup "$url"
   printf 'open\nmerged\n' >"$tmp/states"
   run_wait
   check "$url merged: exits 0" rc_is 0
   check "$url merged: polled twice" polls_are 2
+  check "$url merged: syncs herdr-contents once for the worktree" contents_synced_once
   check "$url merged: reports the base branch with no sibling scripts present" grep -qx "PR #7 is merged into main." "$tmp/out"
 
   setup "$url"

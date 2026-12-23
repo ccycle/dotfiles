@@ -8,7 +8,7 @@ Attach a per-workspace link collection, one-line summary, and optional Markdown 
 
 - Replacing the server-wide scratchpad ([config.toml](../config.toml) `prefix+m`) or the Obsidian zettelkasten vault.
 - Scraping arbitrary URLs from agent terminal output; only explicit CLI writes and deterministic workflow boundaries add links so reverse lookup stays high-signal.
-- Running a background sync daemon or poller; PR sync runs when the picker opens and when a workspace gains focus, bounded by a per-entry TTL cache (`PR_SYNC_TTL_SECONDS`).
+- Running a background sync daemon or poller; PR sync runs at the events that change or read PR state (picker open, PR CLI calls by an agent, the end of a merge wait), bounded by a per-entry TTL cache (`PR_SYNC_TTL_SECONDS`).
 
 ## Why This Structure
 
@@ -29,5 +29,5 @@ Attach a per-workspace link collection, one-line summary, and optional Markdown 
 - **`{q}` in the add-link binding:** fzf skips an `execute` action when nothing matches unless its template contains `{q}`. Passing the query keeps `ctrl-a` usable on an empty or filtered-out list (it falls back to the current workspace), and a query that looks like a URL pre-fills the URL prompt.
 - **Pre-filled edit prompts:** On a TTY, edit prompts insert the current value through readline so it can be changed in place or cleared. Without a TTY, they show it as a bracketed default that an empty answer keeps, which means a field cannot be cleared there.
 - **Edits keep `norm_url` unique:** Editing a link to a URL whose `norm_url` is already in the entry merges the two links rather than leaving duplicates, since reverse lookup and deduplication assume one link per `norm_url`.
-- **Sync on workspace focus, not on a timer:** The [link plugin](../link-plugin/herdr-plugin.toml) runs `herdr-contents sync` for the focused workspace on herdr's `workspace.focused` event, so the sidebar badge of the workspace being looked at is fresh without querying every workspace periodically. The TTL and terminal-state skip in `sync_entry` bound the traffic to at most one forge request per non-terminal PR per TTL window, and only for workspaces actually visited.
-- **Every sync attempt is persisted:** A worktree without links still gets an entry file holding `last_pr_sync_at`, otherwise the TTL never applies to it and each focus lists the forge's PRs again. Entries with no link, summary, or note are skipped in `all` mode, so these files do not add empty rows.
+- **Sync at PR events, not on workspace focus:** A herdr plugin hook on `workspace.focused` (the only herdr 0.9.5 event hook; `config.toml` has none) would refresh any workspace on visit, but it adds a plugin to maintain and must be re-linked after each manifest change. The Claude Code hook [register-new-pr.py](../../claude/hooks/register-new-pr.py) and the reflect skill's [wait-for-merge.sh](../../agents/skills/reflect/scripts/wait-for-merge.sh) cover the moments PR state changes; a change made by hand outside an agent shows up when the picker opens.
+- **Every sync attempt is persisted:** A worktree without links still gets an entry file holding `last_pr_sync_at`, otherwise the TTL never applies to it and every sync lists the forge's PRs again. Entries with no link, summary, or note are skipped in `all` mode, so these files do not add empty rows.

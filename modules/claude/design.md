@@ -64,7 +64,7 @@ It shares that hook, not a new one, so it needs no new `settings.json` entry (wh
 
 ## New PR Registration Hook
 
-[register-new-pr.py](hooks/register-new-pr.py) runs `herdr-contents sync --force` after a Bash call that runs `fj ... pr create` or `gh pr create`, because a skill step that tells the agent to register the PR was skipped in practice. Sync discovers the branch's PR itself, so the hook does not parse the PR URL out of `fj` or `gh` output, and one path covers both forges.
+[register-new-pr.py](hooks/register-new-pr.py) runs `herdr-contents sync --force` after a Bash call that runs `fj` or `gh` `pr create`, `pr merge`, `pr close`, or `pr ready`, because a skill step that tells the agent to register the PR was skipped in practice, and the sidebar badge otherwise kept a stale state until the picker opened. After `pr view`, `pr status`, `pr checks`, or `pr list` it syncs without `--force`, so frequent reads stay within the TTL. The file keeps its name because a rename of a store-deployed hook breaks the deploy in between. Sync discovers the branch's PR itself, so the hook does not parse the PR URL out of `fj` or `gh` output, and one path covers both forges.
 
 - Rejected: a `create-pr.sh` wrapper in the forgejo-create-pr skill. It would reach every agent that uses the skill, but an agent that calls `fj pr create` directly bypasses it, which is the same omission the hook exists to stop, and it would not cover `gh`.
 - Rejected: wrapping the `fj` and `gh` binaries on `PATH`. It covers every agent, but it changes the CLIs for the user's own shell too and has to track their argument syntax.
