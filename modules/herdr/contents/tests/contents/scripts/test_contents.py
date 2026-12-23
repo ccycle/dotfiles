@@ -407,15 +407,17 @@ esac
     def test_sync_reports_pr_state_token(self):
         repo = self.root / "repo"
         init_git_repo(repo, "feat")
+        self.write_workspaces([
+            {"workspace_id": "w5", "label": "feat", "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
+        ])
         ctx = contents.resolve_target(None, str(repo))
-        ctx["workspace_id"] = "w5"
-        pr = {"url": "https://github.com/o/r/pull/9", "title": "Feat", "state": "draft"}
-        with mock.patch.object(contents, "discover_pr_for_branch", return_value=pr) as disc, mock.patch.object(contents, "lookup_pr_state", return_value="merged") as lookup:
-            contents.sync_entry(ctx, force=True)
-            self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
-                "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
+        url = "https://github.com/o/r/pull/9"
+        with mock.patch.object(contents, "lookup_pr_state", return_value="draft"), redirect_stdout(io.StringIO()):
+            contents.main(["add", "--cwd", str(repo), url, "--title", "Feat"])
+        self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"))
+        with mock.patch.object(contents, "lookup_pr_state", return_value="merged") as lookup:
             entry, _ = contents.sync_entry(ctx, force=True)
-        self.assertEqual(disc.call_count, 1)
         self.assertEqual(lookup.call_count, 1)
         self.assertEqual(entry["links"][0]["pr_state"], "merged")
         self.assertTrue(self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
@@ -434,7 +436,7 @@ esac
         with mock.patch.object(contents, "lookup_pr_state", return_value="open"), redirect_stdout(io.StringIO()):
             contents.cmd_add(args)
         ctx = contents.resolve_target(None, str(repo))
-        with mock.patch.object(contents, "discover_pr_for_branch", side_effect=AssertionError("discover called")), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+        with mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
             entry, changed = contents.sync_entry(ctx, force=True)
         self.assertFalse(changed)
         lookup.assert_called_once_with(url)
@@ -497,13 +499,12 @@ esac
             contents.main(["add", "--cwd", str(wt_merged), "https://github.com/o/r/pull/10"])
             contents.main(["add", "--cwd", str(wt_closed), "https://github.com/o/r/pull/11"])
 
-        with mock.patch.object(contents, "lookup_pr_state") as lookup, mock.patch.object(contents, "discover_pr_for_branch") as disc, redirect_stdout(io.StringIO()):
+        with mock.patch.object(contents, "lookup_pr_state") as lookup, redirect_stdout(io.StringIO()):
             contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_merged)), force=False)
             contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_merged)), force=True)
             contents.sync_entry(contents.resolve_target(cwd_arg=str(wt_closed)), force=True)
             contents.main(["sync", "--all", "--force"])
         self.assertEqual(lookup.call_count, 0)
-        self.assertEqual(disc.call_count, 0)
 
     def test_non_terminal_pr_queried_once_per_ttl(self):
         repo, wt = self.make_repo_with_worktree()
@@ -534,21 +535,18 @@ esac
         self.assertFalse(changed)
         self.assertEqual(lookup.call_count, 0)
 
-    def test_pr_discovery_without_links_queried_once_per_ttl_and_hidden_from_all_mode(self):
+    def test_sync_without_pr_links_skips_requests_and_persistence(self):
         repo, wt = self.make_repo_with_worktree()
         self.write_workspaces([
             {"workspace_id": "w2", "label": "feat", "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
         ])
         ctx = contents.resolve_target(cwd_arg=str(wt))
-        with mock.patch.object(contents, "discover_pr_for_branch", return_value=None) as disc:
-            with mock.patch.object(contents.time, "time", return_value=1000):
-                contents.sync_entry(ctx, force=False)
-            with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS - 1):
-                contents.sync_entry(ctx, force=False)
-            self.assertEqual(disc.call_count, 1)
-            with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS):
-                contents.sync_entry(ctx, force=False)
-            self.assertEqual(disc.call_count, 2)
+        with mock.patch.object(contents, "lookup_pr_state") as lookup, mock.patch.object(contents, "run_cmd") as run_cmd:
+            _, changed = contents.sync_entry(ctx, force=True)
+        self.assertFalse(changed)
+        self.assertEqual(lookup.call_count, 0)
+        self.assertEqual(run_cmd.call_count, 0)
+        self.assertFalse(contents.entry_path(ctx["entry_key"]).exists())
         self.assertEqual(contents.load_all_entries(), [])
 
     def test_failed_pr_lookup_keeps_stored_state(self):

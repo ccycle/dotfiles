@@ -584,74 +584,6 @@ def edit_link(entry, old_url, parsed=None, kind=None, title=None, base_dir=None)
     return target
 
 
-def discover_pr_for_branch(checkout_path, branch):
-    if not checkout_path or not branch or branch in ("main", "master"):
-        return None
-    proc = run_cmd(["git", "-C", checkout_path, "remote", "get-url", "origin"], timeout=2)
-    if not proc or proc.returncode != 0:
-        return None
-    remote_url = proc.stdout.strip()
-
-    gh_match = re.search(r"github\.com[:/]([^/]+)/([^/.]+?)(?:\.git)?$", remote_url)
-    if gh_match and shutil.which("gh"):
-        repo = f"{gh_match.group(1)}/{gh_match.group(2)}"
-        res = run_cmd(
-            [
-                "gh",
-                "pr",
-                "list",
-                "--repo",
-                repo,
-                "--head",
-                branch,
-                "--state",
-                "all",
-                "--json",
-                "number,title,url,state,isDraft",
-                "--limit",
-                "3",
-            ],
-            cwd=checkout_path,
-            timeout=4,
-        )
-        if res and res.returncode == 0 and res.stdout.strip():
-            try:
-                items = json.loads(res.stdout)
-                if items:
-                    pr = items[0]
-                    return {
-                        "url": pr["url"],
-                        "title": pr.get("title") or "",
-                        "state": pr_state_from_gh(pr),
-                    }
-            except json.JSONDecodeError:
-                return None
-        return None
-
-    fj_match = re.match(r"^(https://[^/]+)/([^/]+)/([^/]+?)(?:\.git)?$", remote_url)
-    if fj_match:
-        host, owner, repo = fj_match.groups()
-        curl = curl_bin()
-        for state in ("open", "closed"):
-            api_url = f"{host}/api/v1/repos/{owner}/{repo}/pulls?state={state}&limit=50"
-            res = run_cmd([curl, "-fsS", "--max-time", "3", api_url], timeout=4)
-            if not res or res.returncode != 0 or not res.stdout.strip():
-                continue
-            try:
-                items = json.loads(res.stdout)
-            except json.JSONDecodeError:
-                continue
-            for item in items:
-                head = item.get("head") or {}
-                if head.get("ref") == branch:
-                    return {
-                        "url": item.get("html_url") or f"{host}/{owner}/{repo}/pulls/{item.get('number')}",
-                        "title": item.get("title") or "",
-                        "state": pr_state_from_forgejo(item),
-                    }
-    return None
-
-
 def lookup_pr_state(url):
     gh_match = re.match(r"^https://github\.com/[^/]+/[^/]+/pull/\d+", url)
     if gh_match and shutil.which("gh"):
@@ -683,25 +615,17 @@ def sync_entry(ctx, force=False):
         refreshable = [
             item for item in pr_links if item.get("pr_state") not in TERMINAL_PR_STATES
         ]
-        if pr_links and not refreshable:
+        if not refreshable:
             return entry, False
         last_sync = entry.get("last_pr_sync_at") or 0
         if not force and (now_ts - int(last_sync)) < PR_SYNC_TTL_SECONDS:
             return entry, False
         entry["last_pr_sync_at"] = now_ts
         changed = False
-        if refreshable:
-            for item in refreshable:
-                state = lookup_pr_state(item["url"])
-                if state in PR_STATES and state != item.get("pr_state"):
-                    item["pr_state"] = state
-                    changed = True
-        else:
-            pr = discover_pr_for_branch(entry.get("checkout_path"), entry.get("branch"))
-            if pr:
-                parsed = normalize_url(pr["url"], base_dir=entry.get("checkout_path"))
-                link, _ = upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
-                link["pr_state"] = pr["state"]
+        for item in refreshable:
+            state = lookup_pr_state(item["url"])
+            if state in PR_STATES and state != item.get("pr_state"):
+                item["pr_state"] = state
                 changed = True
         save_entry(entry)
     if changed:
@@ -1191,7 +1115,7 @@ def cmd_preview(args):
     entry = load_entry(entry_key)
     if not entry:
         print(f"No recorded links or notes for {entry_key} yet.")
-        print("Press ctrl-a to add a link, ctrl-e to add a note, or ctrl-r to sync PR from git origin.")
+        print("Press ctrl-a to add a link or ctrl-e to add a note.")
         return
     enriched = enrich_entry(entry, index_workspaces(list_live_workspaces()))
 
@@ -1612,7 +1536,7 @@ def build_parser():
     p_note.add_argument("text", nargs="*")
     p_note.set_defaults(func=cmd_note)
 
-    p_sync = sub.add_parser("sync", help="Sync PR link from git origin branch")
+    p_sync = sub.add_parser("sync", help="Refresh PR state for linked PRs")
     add_target_flags(p_sync)
     p_sync.add_argument("--all", action="store_true", help="Sync all open worktree workspaces")
     p_sync.add_argument("--force", action="store_true")
