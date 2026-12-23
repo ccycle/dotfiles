@@ -606,6 +606,15 @@ def lookup_pr_state(url):
     return None
 
 
+def record_pr_state(entry, item):
+    if item["kind"] != "pr":
+        return
+    state = lookup_pr_state(item["url"])
+    if state in PR_STATES:
+        item["pr_state"] = state
+        entry["last_pr_sync_at"] = int(time.time())
+
+
 def sync_entry(ctx, force=False):
     key = ctx["entry_key"]
     now_ts = int(time.time())
@@ -779,11 +788,7 @@ def cmd_add(args):
             title=args.title,
             added_by=args.added_by or "agent",
         )
-        if item["kind"] == "pr":
-            state = lookup_pr_state(item["url"])
-            if state in PR_STATES:
-                item["pr_state"] = state
-                entry["last_pr_sync_at"] = int(time.time())
+        record_pr_state(entry, item)
         save_entry(entry)
     push_metadata(entry, ctx.get("workspace_id"))
     if args.json:
@@ -1280,7 +1285,8 @@ def picker_add_link(entry_key, ws_id, state, query):
     kind = prompt_kind(parsed["kind"])
     with locked_entry(entry_key):
         entry = load_entry(entry_key, ctx)
-        upsert_link(entry, parsed, kind=kind, title=title, added_by="user")
+        item, _ = upsert_link(entry, parsed, kind=kind, title=title, added_by="user")
+        record_pr_state(entry, item)
         save_entry(entry)
     push_metadata(entry, ws_id or None)
 

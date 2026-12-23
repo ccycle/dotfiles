@@ -651,6 +651,15 @@ esac
         self.run_picker_action("delete-link", issue_row, ["y"], state_file)
         self.assertEqual(links(), [("https://example.com/doc", "ref", "")])
 
+        pr_url = "https://github.com/o/r/pull/6"
+        with mock.patch.object(contents.time, "time", return_value=1000), mock.patch.object(contents, "lookup_pr_state", return_value="open") as lookup:
+            self.run_picker_action("add-link", ["", "empty", "", "", "", ""], [pr_url, "", ""], state_file)
+        lookup.assert_called_once_with(pr_url)
+        entry = contents.load_entry("ws__scratch")
+        self.assertEqual(entry["links"][-1]["pr_state"], "open")
+        self.assertEqual(entry["last_pr_sync_at"], 1000)
+        self.assertIn("--clear-token links_ref --clear-token pr_draft --token pr_open=PR#6", self.herdr_log.read_text(encoding="utf-8").splitlines()[-1])
+
         repo = self.root / "repo"
         init_git_repo(repo, "feat")
         with mock.patch.object(contents.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="")) as run:
