@@ -60,6 +60,8 @@ Skip findings whose fix would only be "be more careful": an improvement must cha
 
 Ask with AskUserQuestion (multiSelect), one option per improvement, most valuable first.
 Label each with its destination and put the evidence in the description.
+Offer every improvement, never only the first four: split them into questions of 2 to 4 options each (5 is 3 and 2), up to 4 questions per call, and ask further calls until none is left.
+With exactly one improvement, add a `Skip` option.
 Selecting an option is the approval to start it; do nothing for unselected ones.
 
 ## 5. Act
