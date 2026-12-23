@@ -97,6 +97,14 @@ check "wide layout puts key and description on one aligned line" perl -0777ne 'e
 COLUMNS=30 FZF_EXIT=130 "$palette" >/dev/null 2>&1
 check "narrow layout puts the description indented under the key" perl -0777ne 'exit !/prefix\+ctrl\+r\e\[0m\n    toggle reviewr/' "$FZF_INPUT"
 
+check "category headers appear in prefix+? order" perl -0777ne 'exit !/\e\[2mglobal\e.*\e\[2mworkspaces \/ tabs\e.*\e\[2mpanes\e.*\e\[2mcustom\e/s' "$FZF_INPUT"
+check "reload config is under global" perl -0777ne 'exit !/\e\[2mglobal\e\[0m\0[^\0]*reload config\0/' "$FZF_INPUT"
+check "toggle reviewr is under custom" perl -0777ne 'exit !/\e\[2mcustom\e.*toggle reviewr/s' "$FZF_INPUT"
+
+FZF_SELECT_MATCH="global" "$palette" >"$tmp/header.out" 2>&1
+check "selecting a header exits 0" [ "$?" -eq 0 ]
+check "selecting a header prints nothing" [ ! -s "$tmp/header.out" ]
+
 rm -f "$tmp/shell.out"
 FZF_SELECT_MATCH="focus back" "$palette" >/dev/null 2>&1
 waited=0
@@ -111,7 +119,7 @@ FZF_SELECT_MATCH="toggle reviewr" "$palette" >/dev/null 2>&1
 check "invokes plugin_action via herdr CLI" grep -qx "plugin action invoke persiyanov.reviewr.toggle" "$HERDR_CALLS"
 
 rm -f "$tmp/popup.out"
-FZF_SELECT_MATCH="prefix+m" "$palette" >/dev/null 2>&1
+FZF_SELECT_MATCH="ran-popup" "$palette" >/dev/null 2>&1
 check "executes popup command" grep -qx "ran-popup" "$tmp/popup.out"
 
 real_fzf="$(nix build --no-link --print-out-paths --inputs-from "$repo_root" 'nixpkgs#fzf^out')/bin/fzf" || exit 1
@@ -119,6 +127,8 @@ fzf_args=()
 while IFS= read -r arg; do fzf_args+=("$arg"); done <"$FZF_ARGS"
 "$real_fzf" "${fzf_args[@]}" --filter "split vertically" <"$FZF_INPUT" >"$tmp/filtered"
 check "typing a description filters to its row" grep -q "split pane vertically" "$tmp/filtered"
+"$real_fzf" "${fzf_args[@]}" --filter "pane" <"$FZF_INPUT" >"$tmp/filtered"
+check "filtering never lands on a category header" bash -c '! grep -q "^header" "$0"' "$tmp/filtered"
 check "lists a built-in action with herdr's default key" perl -0777ne 'exit !/prefix\+v\e\[0m +split pane vertically/' "$FZF_INPUT"
 check "lists a built-in action with the configured key" perl -0777ne 'exit !/prefix\+d\e\[0m +remove worktree/' "$FZF_INPUT"
 

@@ -89,46 +89,17 @@ def split_pane(direction):
     call("pane.split", target_pane_id=pane_id(), direction=direction, focus=True)
 
 
+CATEGORIES = ("global", "workspaces / tabs", "panes", "custom")
+
 BUILTIN_ACTIONS = {
-    "new_tab": ("new tab", lambda: call("tab.create", workspace_id=workspace_id(), focus=True)),
-    "rename_tab": (
-        "rename tab",
-        lambda: with_text("new tab name", lambda text: call("tab.rename", tab_id=tab_id(), label=text)),
-    ),
-    "previous_tab": ("previous tab", lambda: focus_tab(-1)),
-    "next_tab": ("next tab", lambda: focus_tab(1)),
-    "close_tab": ("close tab", lambda: confirmed("close this tab?", lambda: call("tab.close", tab_id=tab_id()))),
-    "split_vertical": ("split pane vertically", lambda: split_pane("right")),
-    "split_horizontal": ("split pane horizontally", lambda: split_pane("down")),
-    "focus_pane_left": ("focus pane left", lambda: focus_pane("left")),
-    "focus_pane_down": ("focus pane down", lambda: focus_pane("down")),
-    "focus_pane_up": ("focus pane up", lambda: focus_pane("up")),
-    "focus_pane_right": ("focus pane right", lambda: focus_pane("right")),
-    "cycle_pane_next": ("next pane", lambda: cycle_pane(1)),
-    "cycle_pane_previous": ("previous pane", lambda: cycle_pane(-1)),
-    "zoom": ("zoom pane", lambda: call("pane.zoom", pane_id=pane_id())),
-    "rename_pane": (
-        "rename pane",
-        lambda: with_text("new pane name", lambda text: call("pane.rename", pane_id=pane_id(), label=text)),
-    ),
-    "edit_scrollback": ("edit scrollback", lambda: call("pane.edit_scrollback", pane_id=pane_id())),
-    "clear_pane": ("clear pane", lambda: call("pane.clear", pane_id=pane_id())),
-    "close_pane": ("close pane", lambda: confirmed("close this pane?", lambda: call("pane.close", pane_id=pane_id()))),
+    "reload_config": ("global", "reload config", lambda: call("server.reload_config")),
     "new_workspace": (
+        "workspaces / tabs",
         "new workspace",
         lambda: call("workspace.create", source_workspace_id=workspace_id(), focus=True),
     ),
-    "rename_workspace": (
-        "rename workspace",
-        lambda: with_text(
-            "new workspace name", lambda text: call("workspace.rename", workspace_id=workspace_id(), label=text)
-        ),
-    ),
-    "close_workspace": (
-        "close workspace",
-        lambda: confirmed("close this workspace?", lambda: call("workspace.close", workspace_id=workspace_id())),
-    ),
     "new_worktree": (
+        "workspaces / tabs",
         "new worktree",
         lambda: with_text(
             "new branch name",
@@ -136,12 +107,50 @@ BUILTIN_ACTIONS = {
         ),
     ),
     "remove_worktree": (
+        "workspaces / tabs",
         "remove worktree",
         lambda: confirmed(
             "remove this worktree checkout?", lambda: call("worktree.remove", workspace_id=workspace_id())
         ),
     ),
-    "reload_config": ("reload config", lambda: call("server.reload_config")),
+    "rename_workspace": (
+        "workspaces / tabs",
+        "rename workspace",
+        lambda: with_text(
+            "new workspace name", lambda text: call("workspace.rename", workspace_id=workspace_id(), label=text)
+        ),
+    ),
+    "close_workspace": (
+        "workspaces / tabs",
+        "close workspace",
+        lambda: confirmed("close this workspace?", lambda: call("workspace.close", workspace_id=workspace_id())),
+    ),
+    "new_tab": ("workspaces / tabs", "new tab", lambda: call("tab.create", workspace_id=workspace_id(), focus=True)),
+    "rename_tab": (
+        "workspaces / tabs",
+        "rename tab",
+        lambda: with_text("new tab name", lambda text: call("tab.rename", tab_id=tab_id(), label=text)),
+    ),
+    "previous_tab": ("workspaces / tabs", "previous tab", lambda: focus_tab(-1)),
+    "next_tab": ("workspaces / tabs", "next tab", lambda: focus_tab(1)),
+    "close_tab": ("workspaces / tabs", "close tab", lambda: confirmed("close this tab?", lambda: call("tab.close", tab_id=tab_id()))),
+    "split_vertical": ("panes", "split pane vertically", lambda: split_pane("right")),
+    "split_horizontal": ("panes", "split pane horizontally", lambda: split_pane("down")),
+    "close_pane": ("panes", "close pane", lambda: confirmed("close this pane?", lambda: call("pane.close", pane_id=pane_id()))),
+    "rename_pane": (
+        "panes",
+        "rename pane",
+        lambda: with_text("new pane name", lambda text: call("pane.rename", pane_id=pane_id(), label=text)),
+    ),
+    "edit_scrollback": ("panes", "edit scrollback", lambda: call("pane.edit_scrollback", pane_id=pane_id())),
+    "clear_pane": ("panes", "clear pane", lambda: call("pane.clear", pane_id=pane_id())),
+    "zoom": ("panes", "zoom pane", lambda: call("pane.zoom", pane_id=pane_id())),
+    "focus_pane_left": ("panes", "focus pane left", lambda: focus_pane("left")),
+    "focus_pane_down": ("panes", "focus pane down", lambda: focus_pane("down")),
+    "focus_pane_up": ("panes", "focus pane up", lambda: focus_pane("up")),
+    "focus_pane_right": ("panes", "focus pane right", lambda: focus_pane("right")),
+    "cycle_pane_next": ("panes", "next pane", lambda: cycle_pane(1)),
+    "cycle_pane_previous": ("panes", "previous pane", lambda: cycle_pane(-1)),
 }
 
 
@@ -158,8 +167,9 @@ def load_builtin_entries(configured_keys):
             "type": "builtin",
             "description": description,
             "command": action,
+            "category": category,
         }
-        for action, (description, _) in BUILTIN_ACTIONS.items()
+        for action, (category, description, _) in BUILTIN_ACTIONS.items()
     ]
 
 
@@ -185,16 +195,19 @@ def load_entries(config_path):
                 "type": action_type,
                 "description": description,
                 "command": command,
+                "category": "custom",
             }
         )
-    return entries + load_builtin_entries(keys)
+    return load_builtin_entries(keys) + entries
 
 
 BOLD = "\x1b[1m"
+DIM = "\x1b[2m"
 RESET = "\x1b[0m"
 COLUMN_GAP = 2
 FZF_CHROME_WIDTH = 3
 STACKED_INDENT = "    "
+HEADER_ID = "header"
 
 
 def format_rows(entries, columns):
@@ -204,20 +217,26 @@ def format_rows(entries, columns):
     desc_width = max(len(entry["description"]) for entry in entries)
     stacked = key_width + COLUMN_GAP + desc_width > columns - FZF_CHROME_WIDTH
     rows = []
-    for index, entry in enumerate(entries):
-        key = f"{BOLD}{entry['key']}{RESET}"
-        if stacked:
-            description = textwrap.fill(
-                entry["description"],
-                width=columns - FZF_CHROME_WIDTH,
-                initial_indent=STACKED_INDENT,
-                subsequent_indent=STACKED_INDENT,
-            )
-            body = f"{key}\n{description}"
-        else:
-            padding = " " * (key_width + COLUMN_GAP - len(entry["key"]))
-            body = f"{key}{padding}{entry['description']}"
-        rows.append(f"{index}\t{body}")
+    for category in CATEGORIES:
+        members = [(index, entry) for index, entry in enumerate(entries) if entry["category"] == category]
+        if not members:
+            continue
+        spacer = "\n" if rows else ""
+        rows.append(f"{HEADER_ID}\t{spacer}\t{DIM}{category}{RESET}")
+        for index, entry in members:
+            key = f"{BOLD}{entry['key']}{RESET}"
+            if stacked:
+                description = textwrap.fill(
+                    entry["description"],
+                    width=columns - FZF_CHROME_WIDTH,
+                    initial_indent=STACKED_INDENT,
+                    subsequent_indent=STACKED_INDENT,
+                )
+                body = f"{key}\n{description}"
+            else:
+                padding = " " * (key_width + COLUMN_GAP - len(entry["key"]))
+                body = f"{key}{padding}{entry['description']}"
+            rows.append(f"{index}\t{body}")
     return rows
 
 
@@ -225,7 +244,7 @@ def execute_entry(entry):
     action_type = entry["type"]
     command = entry["command"]
     if action_type == "builtin":
-        BUILTIN_ACTIONS[command][1]()
+        BUILTIN_ACTIONS[command][2]()
         return 0
     if action_type == "shell":
         subprocess.Popen(
@@ -264,6 +283,10 @@ def pick_entry(entries):
         "--footer=enter run · esc close",
         "--delimiter=\t",
         "--with-nth=2..",
+        "--nth=1",
+        "--tabstop=1",
+        "--bind=load:pos(2)",
+        f"--bind=enter:transform:case {{1}} in {HEADER_ID}) echo ignore;; *) echo accept;; esac",
     ]
     result = subprocess.run(
         fzf_args,
@@ -278,8 +301,10 @@ def pick_entry(entries):
     selected = result.stdout.strip()
     if not selected:
         return None
-    index = int(selected.split("\t", 1)[0])
-    return entries[index]
+    row_id = selected.split("\t", 1)[0]
+    if row_id == HEADER_ID:
+        return None
+    return entries[int(row_id)]
 
 
 def main(argv):
