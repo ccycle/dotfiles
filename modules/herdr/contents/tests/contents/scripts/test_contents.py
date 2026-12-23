@@ -315,7 +315,7 @@ esac
             ]
         )
         for i in range(20):
-            self.write_entry({"entry_key": f"gone-{i}", "repo_key": repo_key, "branch": f"gone-{i}", "checkout_path": f"/nonexistent/gone-{i}", "links": []})
+            self.write_entry({"entry_key": f"gone-{i}", "repo_key": repo_key, "branch": f"gone-{i}", "checkout_path": f"/nonexistent/gone-{i}", "links": [{"url": f"https://github.com/o/r/issues/{i}", "ref": f"Issue#{i}", "kind": "issue"}]})
         self.write_entry({"entry_key": "moved-feat", "repo_key": repo_key, "branch": "feat", "checkout_path": "/nonexistent/old-feat", "links": [{"url": "https://github.com/o/r/pull/1", "ref": "PR#1", "kind": "pr"}]})
         self.write_entry({"entry_key": "main", "repo_key": repo_key, "branch": "main", "checkout_path": str(repo), "summary": "main summary", "links": []})
         self.write_entry({"entry_key": "ws__scratch", "workspace_label": "scratch", "summary": "scratch summary", "links": []})
@@ -533,6 +533,23 @@ esac
             _, changed = contents.sync_entry(ctx, force=False)
         self.assertFalse(changed)
         self.assertEqual(lookup.call_count, 0)
+
+    def test_pr_discovery_without_links_queried_once_per_ttl_and_hidden_from_all_mode(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.write_workspaces([
+            {"workspace_id": "w2", "label": "feat", "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
+        ])
+        ctx = contents.resolve_target(cwd_arg=str(wt))
+        with mock.patch.object(contents, "discover_pr_for_branch", return_value=None) as disc:
+            with mock.patch.object(contents.time, "time", return_value=1000):
+                contents.sync_entry(ctx, force=False)
+            with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS - 1):
+                contents.sync_entry(ctx, force=False)
+            self.assertEqual(disc.call_count, 1)
+            with mock.patch.object(contents.time, "time", return_value=1000 + contents.PR_SYNC_TTL_SECONDS):
+                contents.sync_entry(ctx, force=False)
+            self.assertEqual(disc.call_count, 2)
+        self.assertEqual(contents.load_all_entries(), [])
 
     def test_failed_pr_lookup_keeps_stored_state(self):
         repo, wt = self.make_repo_with_worktree()

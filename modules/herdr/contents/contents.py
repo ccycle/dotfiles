@@ -703,8 +703,7 @@ def sync_entry(ctx, force=False):
                 link, _ = upsert_link(entry, parsed, kind="pr", title=pr.get("title"), added_by="auto-sync")
                 link["pr_state"] = pr["state"]
                 changed = True
-        if changed or entry_path(key).exists():
-            save_entry(entry)
+        save_entry(entry)
     if changed:
         push_metadata(entry, ctx.get("workspace_id"))
     return entry, changed
@@ -766,6 +765,8 @@ def load_all_entries(include_archived=False, workspaces=None):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            continue
+        if not (raw.get("links") or raw.get("summary") or note_text_for(raw).strip()):
             continue
         enriched = enrich_entry(raw, index)
         if not include_archived and enriched["live_status"] == "removed":
