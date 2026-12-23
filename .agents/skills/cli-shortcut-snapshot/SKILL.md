@@ -1,6 +1,6 @@
 ---
 name: cli-shortcut-snapshot
-description: VHS-based CLI shortcut test and recording. --check mode runs structural assertions against the TUI's text snapshot (replaces the former pytest Tier B). Default mode records .webm for human review.
+description: VHS-based CLI shortcut test and recording, and herdr-drive.py to send keys to a throwaway herdr and read its workspace/tab/pane state. --check mode runs structural assertions against the TUI's text snapshot (replaces the former pytest Tier B). Default mode records .webm for human review.
 ---
 
 # CLI Shortcut Snapshot
@@ -39,6 +39,19 @@ The gallery logic (failure leaves the published gallery untouched, escaping, sta
 [gallery.test.sh](../../../tests/cli-shortcut-snapshot/scripts/gallery.test.sh), which stubs VHS and publishes to a temp directory (`GALLERY_DIR`).
 
 Defaults to `tests/cli-shortcut-snapshot/tapes/herdr-reviewr-toggle.tape`.
+
+## Checking herdr State After Keys
+
+VHS only sees the screen. To check what a keybinding or popup did to the session, run
+[herdr-drive.py](scripts/herdr-drive.py): it starts a throwaway herdr with the given config,
+sends each input, prints the focused workspace/tab/pane and the tab and pane lists, then removes everything it made.
+
+```bash
+.agents/skills/cli-shortcut-snapshot/scripts/herdr-drive.py --screen modules/herdr/config.toml . \
+  '\x02' ' ' 'split pane vertically' '\r'
+```
+
+The config's directory is linked as `~/.config/herdr/scripts`, so bindings run the checkout's scripts.
 
 ## Adding a New Test
 

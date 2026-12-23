@@ -161,8 +161,8 @@ Non-goals: landing in `top` on every attach (herdr restores the last focus, and 
 
 ## Isolated Testing
 
-Testing keybindings or link handlers without touching the live session requires an isolated server:
+Keybindings, popups and link handlers are tested against a throwaway server driven by [herdr-drive.py](../../.agents/skills/cli-shortcut-snapshot/scripts/herdr-drive.py), never the live session.
 
-- Set `HOME` and `XDG_CONFIG_HOME` under a short path (such as `/private/tmp/hk`); longer scratchpad paths exceed the `sun_path` socket-length limit.
-- Unset `HERDR_*` and `SSH_AUTH_SOCK` and pass `--session <name>`. Never stop a test server using `HERDR_SESSION=<name>` alone from inside a live pane, because the inherited `HERDR_SOCKET_PATH` wins and stops the user's `default` session; confirm the test socket via `status server` before stopping it.
-- Drive keybindings from Python `pty.fork()` (`TIOCSWINSZ`, ~4 s drain, raw key bytes, plus a plain control key such as `\x07` to distinguish harness failure from binding failure). Simulate Ctrl+click via the socket method `pane.link.activate {pane_id, viewport_row, col}`, because pty-injected mouse bytes do not reach the client.
+- Never stop a test server with `HERDR_SESSION=<name>` from inside a live pane: the inherited `HERDR_SOCKET_PATH` wins and stops the user's `default` session.
+- When a binding seems dead, also send a plain control key such as `\x07` to tell a harness failure from a binding failure.
+- Simulate Ctrl+click with the socket method `pane.link.activate {pane_id, viewport_row, col}`, because pty-injected mouse bytes do not reach the client.
