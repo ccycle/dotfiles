@@ -46,15 +46,19 @@ The reference for the installed version (`herdr --version`) is `docs/next/websit
 A custom prefix+o fzf picker was built and debugged before anyone noticed it duplicated the built-in Go to navigator (`keys.goto`), and was removed in PR #181.
 A custom key stays only when no built-in does the job, as with prefix+i.
 
-## Custom Command Palette
+## Command Palette
 
 Every `[[keys.command]]` entry in [config.toml](config.toml) carries a `description` so `prefix+?` shows its purpose instead of `custom command`.
-herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [command-palette.py](command-palette.py) inside a popup to pick and run any custom command via `fzf`.
+herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [command-palette.py](command-palette.py) inside a popup to pick and run custom commands and built-in actions via `fzf`.
 
 - [command-palette.py](command-palette.py) reads `config.toml` directly via `tomllib` so adding or editing a custom command updates the palette without maintaining a second command list.
 - `shell` entries start detached in a new session, `plugin_action` entries invoke `herdr plugin action invoke`, and `popup` or `pane` entries `exec` in place because herdr allows only one open popup at a time.
 - The list mirrors the `prefix+?` overlay (bold key, plain description, no type column or preview) so both screens read alike; when the popup is too narrow for one line per command, as on an iPhone SSH client, each description moves under its key, as the overlay does.
-- Built-in `keys.*` actions stay out of the palette: herdr has no CLI or socket method to trigger arbitrary built-in keybindings.
+- herdr has no method that triggers a built-in `keys.*` action by name, so the palette reproduces those the socket API can express.
+  Actions that exist only in the client UI (help, settings, detach, the workspace picker, Go to, resize mode, the sidebar toggle) stay out rather than appear as rows that do nothing; `prefix+?` lists them.
+  One-step moves that are unbound by default (pane resize, tab reorder) also stay out: repeating them through a popup is slower than binding a key.
+- Key labels of built-in actions come from `herdr --default-config` overlaid with `config.toml`, so a rebind or a herdr upgrade does not leave stale labels.
+- Closing or removing asks for confirmation even where the native key does not, because one row off in a filtered list is an easier mistake than a wrong chord.
 
 ## Pane Focus History
 

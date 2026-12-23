@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import json
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import textwrap
@@ -25,11 +28,147 @@ def sanitize_cell(text):
     return " ".join(text.replace("\t", " ").splitlines()).strip()
 
 
+def herdr_bin():
+    return os.environ.get("HERDR_BIN_PATH", "").strip() or "herdr"
+
+
+def call(method, **params):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.connect(os.environ["HERDR_SOCKET_PATH"])
+        with sock.makefile("rw") as stream:
+            stream.write(json.dumps({"id": method, "method": method, "params": params}) + "\n")
+            stream.flush()
+            response = json.loads(stream.readline())
+    if "error" in response:
+        raise RuntimeError(f"{method}: {response['error']['message']}")
+    return response["result"]
+
+
+def workspace_id():
+    return os.environ["HERDR_ACTIVE_WORKSPACE_ID"]
+
+
+def tab_id():
+    return os.environ["HERDR_ACTIVE_TAB_ID"]
+
+
+def pane_id():
+    return os.environ["HERDR_ACTIVE_PANE_ID"]
+
+
+def with_text(prompt, action):
+    text = input(f"{prompt}: ").strip()
+    if text:
+        action(text)
+
+
+def confirmed(question, action):
+    if input(f"{question} [y/N] ").strip().lower() == "y":
+        action()
+
+
+def neighbour(ids, current, step):
+    return ids[(ids.index(current) + step) % len(ids)]
+
+
+def focus_tab(step):
+    ids = [tab["tab_id"] for tab in call("tab.list", workspace_id=workspace_id())["tabs"]]
+    call("tab.focus", tab_id=neighbour(ids, tab_id(), step))
+
+
+def cycle_pane(step):
+    ids = [pane["pane_id"] for pane in call("pane.list")["panes"] if pane["tab_id"] == tab_id()]
+    call("pane.focus", pane_id=neighbour(ids, pane_id(), step))
+
+
+def focus_pane(direction):
+    call("pane.focus_direction", pane_id=pane_id(), direction=direction)
+
+
+def split_pane(direction):
+    call("pane.split", target_pane_id=pane_id(), direction=direction, focus=True)
+
+
+BUILTIN_ACTIONS = {
+    "new_tab": ("new tab", lambda: call("tab.create", workspace_id=workspace_id(), focus=True)),
+    "rename_tab": (
+        "rename tab",
+        lambda: with_text("new tab name", lambda text: call("tab.rename", tab_id=tab_id(), label=text)),
+    ),
+    "previous_tab": ("previous tab", lambda: focus_tab(-1)),
+    "next_tab": ("next tab", lambda: focus_tab(1)),
+    "close_tab": ("close tab", lambda: confirmed("close this tab?", lambda: call("tab.close", tab_id=tab_id()))),
+    "split_vertical": ("split pane vertically", lambda: split_pane("right")),
+    "split_horizontal": ("split pane horizontally", lambda: split_pane("down")),
+    "focus_pane_left": ("focus pane left", lambda: focus_pane("left")),
+    "focus_pane_down": ("focus pane down", lambda: focus_pane("down")),
+    "focus_pane_up": ("focus pane up", lambda: focus_pane("up")),
+    "focus_pane_right": ("focus pane right", lambda: focus_pane("right")),
+    "cycle_pane_next": ("next pane", lambda: cycle_pane(1)),
+    "cycle_pane_previous": ("previous pane", lambda: cycle_pane(-1)),
+    "zoom": ("zoom pane", lambda: call("pane.zoom", pane_id=pane_id())),
+    "rename_pane": (
+        "rename pane",
+        lambda: with_text("new pane name", lambda text: call("pane.rename", pane_id=pane_id(), label=text)),
+    ),
+    "edit_scrollback": ("edit scrollback", lambda: call("pane.edit_scrollback", pane_id=pane_id())),
+    "clear_pane": ("clear pane", lambda: call("pane.clear", pane_id=pane_id())),
+    "close_pane": ("close pane", lambda: confirmed("close this pane?", lambda: call("pane.close", pane_id=pane_id()))),
+    "new_workspace": (
+        "new workspace",
+        lambda: call("workspace.create", source_workspace_id=workspace_id(), focus=True),
+    ),
+    "rename_workspace": (
+        "rename workspace",
+        lambda: with_text(
+            "new workspace name", lambda text: call("workspace.rename", workspace_id=workspace_id(), label=text)
+        ),
+    ),
+    "close_workspace": (
+        "close workspace",
+        lambda: confirmed("close this workspace?", lambda: call("workspace.close", workspace_id=workspace_id())),
+    ),
+    "new_worktree": (
+        "new worktree",
+        lambda: with_text(
+            "new branch name",
+            lambda text: call("worktree.create", workspace_id=workspace_id(), branch=text, focus=True),
+        ),
+    ),
+    "remove_worktree": (
+        "remove worktree",
+        lambda: confirmed(
+            "remove this worktree checkout?", lambda: call("worktree.remove", workspace_id=workspace_id())
+        ),
+    ),
+    "reload_config": ("reload config", lambda: call("server.reload_config")),
+}
+
+
+def load_default_keys():
+    result = subprocess.run([herdr_bin(), "--default-config"], check=True, capture_output=True, text=True)
+    return dict(re.findall(r'^# (\w+) = "([^"]*)"', result.stdout, re.MULTILINE))
+
+
+def load_builtin_entries(configured_keys):
+    keys = load_default_keys() | configured_keys
+    return [
+        {
+            "key": sanitize_cell(format_key_label(keys[action])),
+            "type": "builtin",
+            "description": description,
+            "command": action,
+        }
+        for action, (description, _) in BUILTIN_ACTIONS.items()
+    ]
+
+
 def load_entries(config_path):
     if not config_path.is_file():
         raise RuntimeError(f"herdr config not found: {config_path}")
     data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    raw_commands = data.get("keys", {}).get("command", [])
+    keys = data.get("keys", {})
+    raw_commands = keys.get("command", [])
     entries = []
     for item in raw_commands:
         command = str(item.get("command", ""))
@@ -48,7 +187,7 @@ def load_entries(config_path):
                 "command": command,
             }
         )
-    return entries
+    return entries + load_builtin_entries(keys)
 
 
 BOLD = "\x1b[1m"
@@ -85,6 +224,9 @@ def format_rows(entries, columns):
 def execute_entry(entry):
     action_type = entry["type"]
     command = entry["command"]
+    if action_type == "builtin":
+        BUILTIN_ACTIONS[command][1]()
+        return 0
     if action_type == "shell":
         subprocess.Popen(
             ["/bin/sh", "-c", command],
@@ -95,8 +237,7 @@ def execute_entry(entry):
         )
         return 0
     if action_type == "plugin_action":
-        herdr_bin = os.environ.get("HERDR_BIN_PATH", "").strip() or "herdr"
-        subprocess.run([herdr_bin, "plugin", "action", "invoke", command], check=True)
+        subprocess.run([herdr_bin(), "plugin", "action", "invoke", command], check=True)
         return 0
     if action_type in ("popup", "pane"):
         os.execv("/bin/sh", ["/bin/sh", "-c", command])
@@ -105,8 +246,6 @@ def execute_entry(entry):
 
 def pick_entry(entries):
     rows = format_rows(entries, shutil.get_terminal_size().columns)
-    if not rows:
-        raise RuntimeError("no custom commands configured in keys.command")
     fzf_args = [
         "fzf",
         "--read0",
@@ -125,7 +264,6 @@ def pick_entry(entries):
         "--footer=enter run · esc close",
         "--delimiter=\t",
         "--with-nth=2..",
-        "--nth=2..",
     ]
     result = subprocess.run(
         fzf_args,
@@ -159,6 +297,10 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv))
+    except (EOFError, KeyboardInterrupt):
+        sys.exit(0)
     except Exception as exc:
         print(f"command-palette: {exc}", file=sys.stderr)
+        if sys.stdin.isatty():
+            input("press enter to close")
         sys.exit(1)
