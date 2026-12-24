@@ -47,7 +47,16 @@
   home.file."${config.home.homeDirectory}/.config/herdr/top.env".source =
     config.lib.file.mkOutOfStoreSymlink config.custom.herdr.top.envFile;
 
-  home.file.".local/bin/herdr-install-plugins".source = ./install-plugins.sh;
+  home.file.".local/bin/herdr-install-plugins".source =
+    pkgs.writeShellScript "herdr-install-plugins" ''
+      PATH="${pkgs.jq}/bin:$PATH" exec ${pkgs.bash}/bin/bash ${./install-plugins.sh} \
+        "${herdrPackage}/bin/herdr" "${./plugins.json}" "${./sync-local-plugins.sh}" "$@"
+    '';
+
+  home.activation.herdr-local-plugins-sync = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./sync-local-plugins.sh} \
+      "${herdrPackage}/bin/herdr" "${./plugins.json}"
+  '';
 
   # herdr ships a built-in agent-state integration for pi (writes
   # ~/.pi/agent/extensions/herdr-agent-state.ts), analogous to the Claude
