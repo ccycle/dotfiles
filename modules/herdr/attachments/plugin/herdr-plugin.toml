@@ -1,0 +1,44 @@
+id = "herdr-attachments"
+name = "Workspace Attachments"
+description = "Per-workspace links, notes, PR status sidebar tokens, and cross-workspace search"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["macos", "linux"]
+
+[[events]]
+on = "workspace.focused"
+command = ["./bin/herdr-attachments", "plugin-event", "workspace-focused"]
+
+[[panes]]
+id = "picker-current"
+title = "Workspace links and notes"
+placement = "popup"
+width = "90%"
+height = "80%"
+command = ["./bin/herdr-attachments", "picker", "--mode", "current"]
+
+[[panes]]
+id = "picker-all"
+title = "Search all workspace links"
+placement = "popup"
+width = "90%"
+height = "80%"
+command = ["./bin/herdr-attachments", "picker", "--mode", "all"]
+
+[[actions]]
+id = "picker-current"
+title = "Workspace links and notes"
+contexts = ["workspace"]
+command = ["./bin/herdr-attachments", "plugin-open-picker", "current"]
+
+[[actions]]
+id = "picker-all"
+title = "Search all workspace links"
+contexts = ["workspace"]
+command = ["./bin/herdr-attachments", "plugin-open-picker", "all"]
+
+[[actions]]
+id = "sync-all"
+title = "Sync all workspace attachments"
+contexts = ["workspace", "global"]
+command = ["./bin/herdr-attachments", "sync", "--all", "--force", "--notify"]

@@ -8,22 +8,95 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use regex::Regex;
 use serde_json::Value;
 
+use crate::config::{AppConfig, ForgeCli, ForgeConfig};
 use crate::git_ws::{
     context_from_workspace, index_workspaces, list_live_workspaces, match_workspace_for_entry,
 };
 use crate::model::{
-    BADGE_TOKENS, Entry, Link, LinkKind, PR_SYNC_TTL_SECONDS, PrState, TargetContext, badge_tokens,
+    BADGE_TOKENS, Entry, Link, LinkKind, PrState, TargetContext, badge_tokens,
 };
 use crate::proc_util::{curl_bin, herdr_bin, run_cmd, which};
 use crate::store::{entry_path, load_entry_strict, lock_entry, save_entry};
 
 const MAX_SYNC_WORKERS: usize = 8;
+const SYNC_PROGRESS_SOURCE: &str = "herdr-attachments-sync";
+const SYNC_PROGRESS_TOKEN: &str = "attachments_sync";
+const SYNC_PROGRESS_GLYPH: &str = "↻";
+const SYNC_PROGRESS_TTL_MS: &str = "30000";
 
 fn now_epoch_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+struct SyncProgressGuard {
+    workspace_id: Option<String>,
+    active: bool,
+}
+
+impl SyncProgressGuard {
+    fn start(workspace_id: Option<&str>, show_progress: bool) -> Self {
+        if !show_progress {
+            return Self {
+                workspace_id: None,
+                active: false,
+            };
+        }
+        let Some(ws_id) = workspace_id.filter(|s| !s.is_empty()) else {
+            return Self {
+                workspace_id: None,
+                active: false,
+            };
+        };
+        let hb = herdr_bin();
+        let token_arg = format!("{SYNC_PROGRESS_TOKEN}={SYNC_PROGRESS_GLYPH}");
+        let _ = run_cmd(
+            &hb,
+            &[
+                "workspace",
+                "report-metadata",
+                ws_id,
+                "--source",
+                SYNC_PROGRESS_SOURCE,
+                "--token",
+                &token_arg,
+                "--ttl-ms",
+                SYNC_PROGRESS_TTL_MS,
+            ],
+            None,
+            2,
+        );
+        Self {
+            workspace_id: Some(ws_id.to_string()),
+            active: true,
+        }
+    }
+}
+
+impl Drop for SyncProgressGuard {
+    fn drop(&mut self) {
+        if self.active
+            && let Some(ref ws_id) = self.workspace_id
+        {
+            let hb = herdr_bin();
+            let _ = run_cmd(
+                &hb,
+                &[
+                    "workspace",
+                    "report-metadata",
+                    ws_id,
+                    "--source",
+                    SYNC_PROGRESS_SOURCE,
+                    "--clear-token",
+                    SYNC_PROGRESS_TOKEN,
+                ],
+                None,
+                2,
+            );
+        }
+    }
 }
 
 pub fn pr_state_from_gh(item: &Value) -> Option<PrState> {
@@ -49,47 +122,61 @@ pub fn pr_state_from_forgejo(item: &Value) -> Option<PrState> {
     PrState::from_str(&state_raw.to_lowercase()).ok()
 }
 
-pub fn lookup_pr_state(url: &str) -> Option<PrState> {
-    static GH_RE: OnceLock<Regex> = OnceLock::new();
-    let gh_re = GH_RE.get_or_init(|| {
-        Regex::new(r"^https://github\.com/[^/]+/[^/]+/pull/\d+").expect("valid gh regex")
+pub fn lookup_pr_state(url: &str, forges: &BTreeMap<String, ForgeConfig>) -> Option<PrState> {
+    static HOST_PATH_RE: OnceLock<Regex> = OnceLock::new();
+    let host_path_re = HOST_PATH_RE.get_or_init(|| {
+        Regex::new(r"^https://([^/]+)(/[^?#]*)").expect("valid host path regex")
     });
-    if let Some(m) = gh_re.find(url)
-        && which("gh").is_some()
-    {
-        let res = run_cmd(
-            "gh",
-            &["pr", "view", m.as_str(), "--json", "state,isDraft"],
-            None,
-            4,
-        )?;
-        if res.success() {
-            let val: Value = serde_json::from_str(&res.stdout).ok()?;
-            return pr_state_from_gh(&val);
-        }
-        return None;
-    }
+    let caps = host_path_re.captures(url)?;
+    let host = caps[1].to_lowercase();
+    let path = &caps[2];
+    let forge = forges.get(&host)?;
 
-    static FJ_RE: OnceLock<Regex> = OnceLock::new();
-    let fj_re = FJ_RE.get_or_init(|| {
-        Regex::new(r"^(https://[^/]+)/([^/]+)/([^/]+)/pulls/(\d+)").expect("valid fj regex")
-    });
-    if let Some(caps) = fj_re.captures(url) {
-        let api_url = format!(
-            "{}/api/v1/repos/{}/{}/pulls/{}",
-            &caps[1], &caps[2], &caps[3], &caps[4]
-        );
-        let curl = curl_bin();
-        let res = run_cmd(&curl, &["-fsS", "--max-time", "3", &api_url], None, 4)?;
-        if res.success() {
-            let val: Value = serde_json::from_str(&res.stdout).ok()?;
-            return pr_state_from_forgejo(&val);
+    match forge.cli {
+        ForgeCli::Gh => {
+            static GH_PATH_RE: OnceLock<Regex> = OnceLock::new();
+            let gh_re = GH_PATH_RE.get_or_init(|| {
+                Regex::new(r"^/([^/]+/[^/]+)/pull/(\d+)").expect("valid gh path regex")
+            });
+            let path_caps = gh_re.captures(path)?;
+            if which("gh").is_none() {
+                return None;
+            }
+            let pr_url = format!("https://{}/{}/pull/{}", &caps[1], &path_caps[1], &path_caps[2]);
+            let res = run_cmd(
+                "gh",
+                &["pr", "view", &pr_url, "--json", "state,isDraft"],
+                None,
+                4,
+            )?;
+            if res.success() {
+                let val: Value = serde_json::from_str(&res.stdout).ok()?;
+                return pr_state_from_gh(&val);
+            }
+            None
+        }
+        ForgeCli::Fj => {
+            static FJ_PATH_RE: OnceLock<Regex> = OnceLock::new();
+            let fj_re = FJ_PATH_RE.get_or_init(|| {
+                Regex::new(r"^/([^/]+)/([^/]+)/pulls/(\d+)").expect("valid fj path regex")
+            });
+            let path_caps = fj_re.captures(path)?;
+            let api_url = format!(
+                "https://{}/api/v1/repos/{}/{}/pulls/{}",
+                &caps[1], &path_caps[1], &path_caps[2], &path_caps[3]
+            );
+            let curl = curl_bin();
+            let res = run_cmd(&curl, &["-fsS", "--max-time", "3", &api_url], None, 4)?;
+            if res.success() {
+                let val: Value = serde_json::from_str(&res.stdout).ok()?;
+                return pr_state_from_forgejo(&val);
+            }
+            None
         }
     }
-    None
 }
 
-pub fn record_pr_state(entry: &mut Entry, link_idx: usize) {
+pub fn record_pr_state(entry: &mut Entry, link_idx: usize, config: &AppConfig) {
     let (kind, url) = match entry.links.get(link_idx) {
         Some(item) => (item.kind, item.url.clone()),
         None => return,
@@ -97,7 +184,7 @@ pub fn record_pr_state(entry: &mut Entry, link_idx: usize) {
     if kind != LinkKind::Pr {
         return;
     }
-    if let Some(state) = lookup_pr_state(&url)
+    if let Some(state) = lookup_pr_state(&url, &config.forges)
         && let Some(item) = entry.links.get_mut(link_idx)
     {
         item.pr_state = Some(state);
@@ -143,7 +230,11 @@ fn is_refreshable_pr(item: &Link) -> bool {
     item.kind == LinkKind::Pr && !item.pr_state.is_some_and(PrState::is_terminal)
 }
 
-pub fn refresh_pr_states(ctx: &TargetContext, force: bool) -> Result<(Entry, bool), String> {
+fn refresh_pr_states(
+    ctx: &TargetContext,
+    force: bool,
+    config: &AppConfig,
+) -> Result<(Entry, bool, Option<SyncProgressGuard>), String> {
     let now_ts = now_epoch_secs();
     let _guard = lock_entry(&ctx.entry_key)?;
     let mut entry = load_entry_strict(&ctx.entry_key, Some(ctx))?
@@ -156,17 +247,18 @@ pub fn refresh_pr_states(ctx: &TargetContext, force: bool) -> Result<(Entry, boo
         .map(|(i, _)| i)
         .collect();
     if refreshable_indices.is_empty() {
-        return Ok((entry, false));
+        return Ok((entry, false, None));
     }
     let last_sync = entry.last_pr_sync_at.unwrap_or(0);
-    if !force && (now_ts - last_sync) < PR_SYNC_TTL_SECONDS {
-        return Ok((entry, false));
+    if !force && (now_ts - last_sync) < config.sync.ttl_seconds {
+        return Ok((entry, false, None));
     }
+    let progress = SyncProgressGuard::start(ctx.workspace_id.as_deref(), config.sync.show_progress);
     entry.last_pr_sync_at = Some(now_ts);
     let mut changed = false;
     for idx in refreshable_indices {
         let url = entry.links[idx].url.clone();
-        if let Some(state) = lookup_pr_state(&url)
+        if let Some(state) = lookup_pr_state(&url, &config.forges)
             && entry.links[idx].pr_state != Some(state)
         {
             entry.links[idx].pr_state = Some(state);
@@ -174,11 +266,15 @@ pub fn refresh_pr_states(ctx: &TargetContext, force: bool) -> Result<(Entry, boo
         }
     }
     save_entry(&mut entry)?;
-    Ok((entry, changed))
+    Ok((entry, changed, Some(progress)))
 }
 
-pub fn sync_entry(ctx: &TargetContext, force: bool) -> Result<(Entry, bool), String> {
-    let (entry, changed) = refresh_pr_states(ctx, force)?;
+pub fn sync_entry(
+    ctx: &TargetContext,
+    force: bool,
+    config: &AppConfig,
+) -> Result<(Entry, bool), String> {
+    let (entry, changed, _progress) = refresh_pr_states(ctx, force, config)?;
     let stale = ctx.tokens.as_ref().is_some_and(|shown| {
         let filtered: BTreeMap<String, String> = shown
             .iter()
@@ -193,7 +289,7 @@ pub fn sync_entry(ctx: &TargetContext, force: bool) -> Result<(Entry, bool), Str
     Ok((entry, changed))
 }
 
-pub fn sync_all_workspaces(force: bool) -> Result<(usize, usize), String> {
+pub fn sync_all_workspaces(force: bool, config: &AppConfig) -> Result<(usize, usize), String> {
     let workspaces = list_live_workspaces();
     let mut targets = Vec::new();
     for ws in &workspaces {
@@ -212,7 +308,7 @@ pub fn sync_all_workspaces(force: bool) -> Result<(usize, usize), String> {
     if checked <= 1 {
         let mut updated = 0;
         for ctx in &targets {
-            if sync_entry(ctx, force)?.1 {
+            if sync_entry(ctx, force, config)?.1 {
                 updated += 1;
             }
         }
@@ -229,7 +325,7 @@ pub fn sync_all_workspaces(force: bool) -> Result<(usize, usize), String> {
                     while let idx = next_idx.fetch_add(1, Ordering::Relaxed)
                         && idx < targets.len()
                     {
-                        if sync_entry(&targets[idx], force)?.1 {
+                        if sync_entry(&targets[idx], force, config)?.1 {
                             updated.fetch_add(1, Ordering::Relaxed);
                         }
                     }
@@ -239,7 +335,10 @@ pub fn sync_all_workspaces(force: bool) -> Result<(usize, usize), String> {
             .collect();
         handles
             .into_iter()
-            .map(|h| h.join().unwrap_or_else(|_| Err("sync worker panicked".to_string())))
+            .map(|h| {
+                h.join()
+                    .unwrap_or_else(|_| Err("sync worker panicked".to_string()))
+            })
             .collect()
     });
     for res in results {

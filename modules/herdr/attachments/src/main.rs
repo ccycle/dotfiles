@@ -1,6 +1,8 @@
+mod config;
 mod git_ws;
 mod model;
 mod picker;
+mod plugin;
 mod proc_util;
 mod store;
 mod sync;
@@ -13,6 +15,7 @@ use std::process::{Command, ExitCode};
 use clap::{Args, Parser, Subcommand};
 use serde_json::json;
 
+use crate::config::AppConfig;
 use crate::git_ws::{
     enrich_entry, index_workspaces, list_live_workspaces, load_all_entries, resolve_target,
     resolve_target_with_workspaces,
@@ -22,6 +25,7 @@ use crate::picker::{
     cmd_picker, cmd_picker_header, cmd_picker_lines, cmd_picker_toggle, cmd_preview,
     linked_md_body, perform_picker_action,
 };
+use crate::plugin::{PluginEvent, cmd_plugin_event, cmd_plugin_open_picker};
 use crate::store::{
     load_entry_strict, lock_entry, note_path, note_text_for, notes_dir, save_entry,
 };
@@ -127,7 +131,17 @@ enum Commands {
     Picker {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long, value_enum, default_value_t = PickerMode::Current)]
+        #[arg(long, value_enum)]
+        mode: Option<PickerMode>,
+    },
+    #[command(hide = true)]
+    PluginEvent {
+        #[arg(value_enum)]
+        event: PluginEvent,
+    },
+    #[command(hide = true)]
+    PluginOpenPicker {
+        #[arg(value_enum)]
         mode: PickerMode,
     },
     #[command(hide = true)]
@@ -262,6 +276,7 @@ fn entry_matches_query(enriched: &EnrichedEntry, query: &str) -> bool {
 }
 
 fn run(cli: Cli) -> Result<(), String> {
+    let config = AppConfig::load()?;
     match cli.command {
         Commands::SetSummary {
             target,
@@ -311,7 +326,7 @@ fn run(cli: Cli) -> Result<(), String> {
                     (item.url.clone(), created)
                 };
                 if let Some(idx) = entry.links.iter().position(|l| l.url == item_url) {
-                    record_pr_state(&mut entry, idx);
+                    record_pr_state(&mut entry, idx, &config);
                 }
                 let item = entry
                     .links
@@ -400,7 +415,7 @@ fn run(cli: Cli) -> Result<(), String> {
                     base_dir,
                 )?;
                 if entry.links[idx].kind == LinkKind::Pr && entry.links[idx].pr_state.is_none() {
-                    record_pr_state(&mut entry, idx);
+                    record_pr_state(&mut entry, idx, &config);
                 }
                 let item = entry.links[idx].clone();
                 save_entry(&mut entry)?;
@@ -501,7 +516,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 state = Some(parsed);
             }
             if sync_all {
-                let (checked, updated) = sync_all_workspaces(force)?;
+                let (checked, updated) = sync_all_workspaces(force, &config)?;
                 let message = format!("synced {checked} workspace(s), updated {updated}");
                 if notify {
                     notify_sync(&message);
@@ -528,7 +543,7 @@ fn run(cli: Cli) -> Result<(), String> {
             } else {
                 resolve_target(target.workspace.as_deref(), target.cwd.as_deref())?
             };
-            let (entry, changed) = sync_entry(&ctx, force)?;
+            let (entry, changed) = sync_entry(&ctx, force, &config)?;
             let verb = if changed { "updated" } else { "unchanged" };
             let message = format!("{}: sync {verb}", ctx.entry_key);
             if notify {
@@ -597,7 +612,19 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         }
         Commands::Picker { target, mode } => {
-            cmd_picker(target.workspace.as_deref(), target.cwd.as_deref(), mode)?;
+            let resolved_mode = mode.unwrap_or(config.picker.default_mode);
+            cmd_picker(
+                target.workspace.as_deref(),
+                target.cwd.as_deref(),
+                resolved_mode,
+                &config,
+            )?;
+        }
+        Commands::PluginEvent { event } => {
+            cmd_plugin_event(event, &config)?;
+        }
+        Commands::PluginOpenPicker { mode } => {
+            cmd_plugin_open_picker(mode)?;
         }
         Commands::PickerLines { state_file } => {
             cmd_picker_lines(&state_file)?;
@@ -647,6 +674,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 ],
                 state_file.as_deref(),
                 &query,
+                &config,
             );
         }
     }

@@ -24,7 +24,7 @@ else
 fi
 EOF
 chmod +x "$root/bin/gh"
-export PATH="$root/bin:$PATH" HERDR_ATTACHMENTS_STATE_DIR="$root/state" PR_FIXTURE="$root/pr.json"
+export PATH="$root/bin:$PATH" HERDR_ATTACHMENTS_STATE_DIR="$root/state" HERDR_PLUGIN_CONFIG_DIR="$contents_dir" PR_FIXTURE="$root/pr.json"
 
 herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
 "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null 2>&1

@@ -1,0 +1,3 @@
+title: herdr-attachments のワークスペース移動時同期と同期中トークン表示
+description: ワークスペースへフォーカスを移すと workspace.focused フックで自動同期が走り、同期中だけ attachments_sync (↻) が表示され、完了後に PR#412 が open から merged へ切り替わる。
+transcript: no

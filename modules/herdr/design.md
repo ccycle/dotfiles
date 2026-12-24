@@ -6,8 +6,8 @@ Install herdr itself and its repo-managed configuration declaratively, while her
 
 ## Non-Goals
 
-- Installing, updating, or pinning herdr plugins during activation.
-- Packaging herdr plugins as Nix derivations.
+- Installing, updating, or pinning third-party herdr plugins during activation.
+- Packaging third-party herdr plugins as Nix derivations. First-party plugins authored in this repository (such as [herdr-attachments](attachments/design.md)) are built with Nix and deployed by home-manager into `~/.config/herdr/*-plugin/`, where only `herdr plugin link` runs manually once per manifest change.
 
 ## Why This Structure
 

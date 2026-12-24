@@ -8,6 +8,7 @@ use std::str::FromStr;
 use rustyline::error::ReadlineError;
 use tempfile::Builder;
 
+use crate::config::AppConfig;
 use crate::git_ws::{
     context_from_workspace, enrich_entry, index_workspaces, list_live_agents,
     list_live_workspaces, load_all_entries, resolve_target_with_workspaces,
@@ -622,6 +623,7 @@ fn picker_add_link(
     mut ws_id: String,
     state: &PickerState,
     query: &str,
+    config: &AppConfig,
 ) -> Result<(), PromptErr> {
     if entry_key.is_empty() {
         entry_key = state.current_key.clone().unwrap_or_default();
@@ -670,7 +672,7 @@ fn picker_add_link(
         .url
         .clone();
         if let Some(idx) = entry.links.iter().position(|l| l.url == item_url) {
-            record_pr_state(&mut entry, idx);
+            record_pr_state(&mut entry, idx, config);
         }
         save_entry(&mut entry).map_err(PromptErr::Value)?;
         entry
@@ -684,6 +686,7 @@ fn picker_edit_link(
     action_type: &str,
     url: &str,
     ws_id: &str,
+    config: &AppConfig,
 ) -> Result<(), PromptErr> {
     let Some((entry, item)) = selected_link(entry_key, action_type, url)? else {
         return Ok(());
@@ -715,7 +718,7 @@ fn picker_edit_link(
         )
         .map_err(PromptErr::Value)?;
         if entry.links[idx].kind == LinkKind::Pr && entry.links[idx].pr_state.is_none() {
-            record_pr_state(&mut entry, idx);
+            record_pr_state(&mut entry, idx, config);
         }
         save_entry(&mut entry).map_err(PromptErr::Value)?;
         entry
@@ -783,6 +786,7 @@ pub fn perform_picker_action(
     fields: &[&str],
     state_file: Option<&str>,
     query: &str,
+    config: &AppConfig,
 ) {
     let f = |idx: usize| fields.get(idx).copied().unwrap_or("");
     let entry_key = f(0);
@@ -796,11 +800,17 @@ pub fn perform_picker_action(
         "add-link" => {
             let state = load_picker_state(state_file);
             run_interactive(|| {
-                picker_add_link(entry_key.to_string(), ws_id.to_string(), &state, query)
+                picker_add_link(
+                    entry_key.to_string(),
+                    ws_id.to_string(),
+                    &state,
+                    query,
+                    config,
+                )
             });
         }
         "edit-link" => {
-            run_interactive(|| picker_edit_link(entry_key, action_type, url, ws_id));
+            run_interactive(|| picker_edit_link(entry_key, action_type, url, ws_id, config));
         }
         "delete-link" => {
             run_interactive(|| picker_delete_link(entry_key, action_type, url, ws_id));
@@ -863,7 +873,7 @@ pub fn perform_picker_action(
                 if action_type == "link" && !url.is_empty() {
                     open_url(url);
                 } else if !entry_key.is_empty() {
-                    perform_picker_action("edit-note", fields, state_file, "");
+                    perform_picker_action("edit-note", fields, state_file, "", config);
                 }
                 return;
             }
@@ -925,13 +935,14 @@ pub fn cmd_picker(
     workspace_arg: Option<&str>,
     cwd_arg: Option<&str>,
     mode: PickerMode,
+    config: &AppConfig,
 ) -> Result<(), String> {
     let ctx = resolve_picker_context(workspace_arg, cwd_arg)?;
     if mode == PickerMode::All {
-        let _ = sync_all_workspaces(false);
+        let _ = sync_all_workspaces(false, config);
     }
     if mode != PickerMode::All || ctx.workspace_id.as_deref().is_none_or(str::is_empty) {
-        let _ = sync_entry(&ctx, false);
+        let _ = sync_entry(&ctx, false, config);
     }
 
     let self_bin = shell_quote(
@@ -1047,9 +1058,9 @@ pub fn cmd_picker(
     let sf_raw = state_file.to_string_lossy();
     let sf_str = Some(sf_raw.as_ref());
     match pressed_key {
-        "ctrl-o" => perform_picker_action("open-url", &selected, sf_str, ""),
-        "ctrl-y" => perform_picker_action("copy-url", &selected, sf_str, ""),
-        _ => perform_picker_action("default", &selected, sf_str, ""),
+        "ctrl-o" => perform_picker_action("open-url", &selected, sf_str, "", config),
+        "ctrl-y" => perform_picker_action("copy-url", &selected, sf_str, "", config),
+        _ => perform_picker_action("default", &selected, sf_str, "", config),
     }
     Ok(())
 }

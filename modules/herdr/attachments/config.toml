@@ -1,0 +1,13 @@
+[sync]
+on_focus = true
+ttl_seconds = 300
+show_progress = true
+
+[picker]
+default_mode = "current"
+
+[forges."forgejo.mac-mini-m4-pro.internal"]
+cli = "fj"
+
+[forges."github.com"]
+cli = "gh"

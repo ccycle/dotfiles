@@ -176,12 +176,17 @@ exit "$rc"
         self.gitconfig = self.root / "gitconfig"
         self.gitconfig.write_text("", encoding="utf-8")
         (self.home_dir / ".curlrc").write_text("proxy = http://127.0.0.1:1\n", encoding="utf-8")
+        self.config_dir = self.home_dir / ".config" / "herdr" / "plugins" / "config" / "herdr-attachments"
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+        self.config_file = self.config_dir / "config.toml"
+        self.write_config()
 
         self.base_env = {
             **os.environ,
             "HOME": str(self.home_dir),
             "PATH": f"{self.bin_dir}:{os.environ.get('PATH', '')}",
             "HERDR_ATTACHMENTS_STATE_DIR": str(self.state_dir),
+            "HERDR_PLUGIN_CONFIG_DIR": str(self.config_dir),
             "HERDR_BIN_PATH": str(herdr_stub),
             "HERDR_WORKSPACE_ID": "",
             "GIT_CONFIG_GLOBAL": str(self.gitconfig),
@@ -190,6 +195,35 @@ exit "$rc"
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def write_config(
+        self,
+        *,
+        on_focus=True,
+        ttl_seconds=PR_SYNC_TTL_SECONDS,
+        show_progress=True,
+        default_mode="current",
+    ):
+        self.config_file.write_text(
+            f"""[sync]
+on_focus = {"true" if on_focus else "false"}
+ttl_seconds = {ttl_seconds}
+show_progress = {"true" if show_progress else "false"}
+
+[picker]
+default_mode = "{default_mode}"
+
+[forges."forgejo.example.internal"]
+cli = "fj"
+
+[forges."forgejo.mac-mini-m4-pro.internal"]
+cli = "fj"
+
+[forges."github.com"]
+cli = "gh"
+""",
+            encoding="utf-8",
+        )
 
     def run_cli(self, args, *, env_extra=None, stdin_text=None, check=True):
         env = {**self.base_env, **(env_extra or {})}
@@ -596,8 +630,11 @@ exec "{REAL_GIT}" "$@"
         url = "https://github.com/o/r/pull/9"
         self.set_gh_response({"state": "OPEN", "isDraft": True})
         self.run_cli(["add", "--cwd", str(repo), url, "--title", "Feat"])
+        def last_badge_report():
+            return [l for l in self.herdr_log.read_text(encoding="utf-8").splitlines() if "--source herdr-attachments " in l][-1]
+
         self.assertTrue(
-            self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            last_badge_report().endswith(
                 "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"
             )
         )
@@ -608,7 +645,7 @@ exec "{REAL_GIT}" "$@"
         self.assertEqual(len(self.gh_calls()), 1)
         self.assertEqual(synced["entry"]["links"][0]["pr_state"], "merged")
         self.assertTrue(
-            self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            last_badge_report().endswith(
                 "--clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#9 --clear-token pr_closed"
             )
         )
@@ -623,7 +660,7 @@ exec "{REAL_GIT}" "$@"
         ])
         self.run_cli(["sync", "--force", "--cwd", str(repo)])
         self.assertTrue(
-            self.herdr_log.read_text(encoding="utf-8").rstrip().endswith(
+            last_badge_report().endswith(
                 "--token links_ref=PR#9 --clear-token pr_draft --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"
             )
         )
@@ -787,9 +824,15 @@ exec "{REAL_GIT}" "$@"
         styled = {cell["token"]: cell["fg"] for row in rows for cell in row if isinstance(cell, dict)}
         self.assertEqual(
             styled,
-            {"$pr_draft": "#8b949e", "$pr_open": "#3fb950", "$pr_merged": "#a371f7", "$pr_closed": "#f85149"},
+            {
+                "$attachments_sync": "#e3b341",
+                "$pr_draft": "#8b949e",
+                "$pr_open": "#3fb950",
+                "$pr_merged": "#a371f7",
+                "$pr_closed": "#f85149",
+            },
         )
-        self.assertEqual({f"$pr_{s}" for s in PR_STATES}, set(styled))
+        self.assertTrue({f"$pr_{s}" for s in PR_STATES}.issubset(set(styled)))
 
     def test_edit_cli_keeps_unspecified_fields(self):
         repo = self.root / "repo"
@@ -1071,6 +1114,79 @@ exec "{REAL_GIT}" "$@"
             check=True,
         )
         self.assertEqual(self.herdr_calls("workspace list"), 1)
+
+    def test_missing_config_or_missing_key_fails_at_startup(self):
+        missing = self.run_cli(
+            ["find", "--json"],
+            env_extra={"HERDR_PLUGIN_CONFIG_DIR": str(self.root / "no-such-dir")},
+            check=False,
+        )
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("missing or unreadable config file", missing.stderr)
+
+        self.config_file.write_text("[sync]\non_focus = true\n", encoding="utf-8")
+        incomplete = self.run_cli(["find", "--json"], check=False)
+        self.assertEqual(incomplete.returncode, 2)
+        self.assertIn("invalid config", incomplete.stderr)
+
+    def test_focus_event_syncs_with_ttl_and_progress_token(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.write_workspaces([
+            {"workspace_id": "w2", "label": "feat", "tokens": {"pr_draft": "PR#15"}, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
+        ])
+        self.set_gh_response({"state": "OPEN", "isDraft": True})
+        added = json.loads(self.run_cli(["add", "--cwd", str(wt), "https://github.com/o/r/pull/15", "--json"]).stdout)
+        entry_key = added["entry_key"]
+
+        event_env = {"HERDR_PLUGIN_EVENT_JSON": json.dumps({"data": {"workspace_id": "w2"}})}
+        self.gh_log.write_text("", encoding="utf-8")
+        self.herdr_log.write_text("", encoding="utf-8")
+        self.set_gh_response({"state": "OPEN", "isDraft": False})
+        self.run_cli(["plugin-event", "workspace-focused"], env_extra=event_env)
+        self.assertEqual(self.gh_calls(), [])
+
+        entry = self.load_entry(entry_key)
+        entry["last_pr_sync_at"] = int(time.time()) - PR_SYNC_TTL_SECONDS
+        self.write_entry(entry)
+        self.herdr_log.write_text("", encoding="utf-8")
+        self.run_cli(["plugin-event", "workspace-focused"], env_extra=event_env)
+        self.assertEqual(len(self.gh_calls()), 1)
+        log_lines = self.herdr_log.read_text(encoding="utf-8").splitlines()
+        set_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments-sync --token attachments_sync=↻ --ttl-ms 30000" in l)
+        badge_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments " in l and "--token pr_open=PR#15" in l)
+        clear_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments-sync --clear-token attachments_sync" in l)
+        self.assertLess(set_idx, badge_idx)
+        self.assertLess(badge_idx, clear_idx)
+
+        self.write_config(on_focus=False)
+        entry = self.load_entry(entry_key)
+        entry["last_pr_sync_at"] = int(time.time()) - PR_SYNC_TTL_SECONDS
+        self.write_entry(entry)
+        self.gh_log.write_text("", encoding="utf-8")
+        self.run_cli(["plugin-event", "workspace-focused"], env_extra=event_env)
+        self.assertEqual(self.gh_calls(), [])
+
+        self.write_config(on_focus=True, show_progress=False)
+        self.herdr_log.write_text("", encoding="utf-8")
+        self.run_cli(["plugin-event", "workspace-focused"], env_extra=event_env)
+        self.assertEqual(len(self.gh_calls()), 1)
+        self.assertNotIn("attachments_sync", self.herdr_log.read_text(encoding="utf-8"))
+
+    def test_picker_default_mode_and_plugin_open_picker(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        self.write_config(default_mode="all")
+        self.install_fzf_stub()
+        self.run_cli(["picker", "--cwd", str(repo)])
+        fzf_cmd = json.loads(self.fzf_argv_file.read_text(encoding="utf-8"))
+        self.assertTrue(any(arg.startswith("--header=ALL WORKSPACES") for arg in fzf_cmd))
+
+        self.herdr_log.write_text("", encoding="utf-8")
+        self.run_cli(["plugin-open-picker", "current"], env_extra={"HERDR_PLUGIN_ID": "herdr-attachments", "HERDR_WORKSPACE_ID": "w1"})
+        self.assertIn(
+            "plugin pane open --plugin herdr-attachments --entrypoint picker-current --focus --workspace w1",
+            self.herdr_log.read_text(encoding="utf-8"),
+        )
 
 
 if __name__ == "__main__":

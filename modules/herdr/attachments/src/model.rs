@@ -9,7 +9,6 @@ use serde_json::Value;
 use crate::store::resolve_note_path;
 
 pub const SCHEMA_VERSION: u32 = 1;
-pub const PR_SYNC_TTL_SECONDS: i64 = 300;
 pub const ALLOWED_SCHEMES: &[&str] = &["http", "https", "herdr", "obsidian", "file"];
 pub const BADGE_TOKENS: &[&str] = &["links_ref", "pr_draft", "pr_open", "pr_merged", "pr_closed"];
 

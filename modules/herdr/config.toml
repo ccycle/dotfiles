@@ -20,6 +20,7 @@ rows = [
     "workspace",
   ],
   [
+    { token = "$attachments_sync", fg = "#e3b341", dim = false },
     { token = "$pr_draft", fg = "#8b949e", dim = false },
     { token = "$pr_open", fg = "#3fb950", dim = false },
     { token = "$pr_merged", fg = "#a371f7", dim = false },
@@ -115,25 +116,21 @@ command = "$HOME/.config/herdr/scripts/open-top.sh"
 
 [[keys.command]]
 key = "prefix+u"
-type = "popup"
+type = "plugin_action"
 description = "workspace links and notes"
-width = "90%"
-height = "80%"
-command = "herdr-attachments picker --mode current"
+command = "herdr-attachments.picker-current"
 
 [[keys.command]]
 key = "prefix+shift+u"
-type = "popup"
+type = "plugin_action"
 description = "search all workspace links"
-width = "90%"
-height = "80%"
-command = "herdr-attachments picker --mode all"
+command = "herdr-attachments.picker-all"
 
 [[keys.command]]
 key = "prefix+ctrl+u"
-type = "shell"
+type = "plugin_action"
 description = "sync all workspace links"
-command = "herdr-attachments sync --all --force --notify"
+command = "herdr-attachments.sync-all"
 
 [[keys.command]]
 key = "prefix+space"
