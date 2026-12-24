@@ -13,3 +13,5 @@ Ctrl+B
 Sleep 300ms
 Type " "
 Sleep 2500ms
+Type "reviewr"
+Sleep 1s
