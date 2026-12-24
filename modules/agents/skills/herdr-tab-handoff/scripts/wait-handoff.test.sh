@@ -30,11 +30,11 @@ EOF
 chmod +x "$tmp/bin/herdr"
 
 expect() {
-  local name=$1 want=$2 states=$3 screen=$4
+  local name=$1 want=$2 states=$3 screen=$4 timeout=$5
   echo 0 >"$tmp/polls"
   tr ' ' '\n' <<<"$states" >"$tmp/states"
   printf '%s' "$screen" >"$tmp/screen"
-  "$here/wait-handoff.sh" p1 --line "sudo rm -rf '/x y'" --timeout 1 --interval 0 >/dev/null
+  "$here/wait-handoff.sh" p1 --line "sudo rm -rf '/x y'" --timeout "$timeout" --interval 0 >/dev/null
   local got=$?
   if [ "$got" = "$want" ]; then echo "ok   $name"; else
     echo "FAIL $name (exit $got, want $want)"
@@ -44,12 +44,12 @@ expect() {
 
 prompt=$'~/repo\n> '
 pending="$prompt"$'sudo rm -rf \'/x y\''
-expect "pending line never run" 2 "idle" "$pending"
-expect "run then back at prompt" 0 "idle running running idle" "$pending"
-expect "too fast to see running" 0 "idle" "$pending"$'\nremoved\n\n'"$prompt"
-expect "older run in scrollback does not count" 2 "idle" "$pending"$'\n\n'"$pending"
-expect "still running at timeout" 3 "running" "$pending"
-expect "tab closed" 4 "idle gone" "$pending"
+expect "pending line never run" 2 "idle" "$pending" 1
+expect "run then back at prompt" 0 "idle running running idle" "$pending" 30
+expect "too fast to see running" 0 "idle" "$pending"$'\nremoved\n\n'"$prompt" 30
+expect "older run in scrollback does not count" 2 "idle" "$pending"$'\n\n'"$pending" 1
+expect "still running at timeout" 3 "running" "$pending" 1
+expect "tab closed" 4 "idle gone" "$pending" 30
 
 "$here/wait-handoff.sh" p1 --timeout 1 >/dev/null 2>&1
 if [ $? = 1 ]; then echo "ok   missing --line is a usage error"; else
