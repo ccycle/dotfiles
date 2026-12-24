@@ -139,6 +139,8 @@ The top screen is one workspace labelled `top` whose tabs each run a chat agent 
 It only takes requests: every change goes to its own herdr worktree, so top is always free for the next one.
 herdr restores workspaces across restarts, so nothing keeps it alive; prefix+shift+t ([open-top.sh](open-top.sh)) focuses it, recreates it when it was closed, and opens a new tab with another agent when top already has one.
 prefix+t ([prompt-top.sh](prompt-top.sh)) captures a request in a popup and submits it to a new agent in its own unfocused top tab, so requests do not pile into one conversation and an idea costs no context switch.
+Ideas arrive while another is being written and herdr allows one popup at a time, so the popup itself holds several drafts.
+It uses fzf as the line editor rather than `read -e`, because only fzf can save the line on every keystroke and so keep it when the popup is closed or killed.
 It does not wait for the reply or for delivery: the popup closes on submit, because waiting for an agent to start would hold up the work it was meant not to interrupt.
 Delivery therefore outlives the popup, and herdr kills a popup's plain background jobs, so it ignores SIGHUP.
 Nobody is watching it, so a failure raises a toast and keeps the text on disk; deliveries take turns because concurrent ones would claim the same agent name.

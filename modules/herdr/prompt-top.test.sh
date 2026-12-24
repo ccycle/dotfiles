@@ -29,10 +29,56 @@ case $1 in notification) exit 0 ;; esac
 [ -z "${BLOCKED-}" ] || { echo agent_blocked >&2; exit 1; }
 echo '{"result":{}}'
 STUB
+cat >"$tmp/drive.py" <<'PY'
+import fcntl, os, pty, select, signal, struct, sys, termios, time
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:2])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 12, 100, 0, 0))
+
+screen = b""
+
+
+def settle(first):
+    global screen
+    wait = first
+    while select.select([fd], [], [], wait)[0]:
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            return False
+        if not chunk:
+            return False
+        screen += chunk
+        if b"\x1b[6n" in chunk:
+            os.write(fd, b"\x1b[1;1R")
+        wait = 0.5
+    return True
+
+
+alive = settle(10)
+for key in sys.argv[2:]:
+    if key == "HANGUP":
+        os.kill(pid, signal.SIGHUP)
+        break
+    if alive:
+        os.write(fd, key.encode())
+        alive = settle(2)
+if alive and "HANGUP" not in sys.argv:
+    os.kill(pid, signal.SIGKILL)
+os.close(fd)
+status = os.waitpid(pid, 0)[1]
+sys.stdout.buffer.write(screen)
+sys.exit(os.waitstatus_to_exitcode(status) & 0xFF)
+PY
 chmod +x "$tmp/bin/"*
-runtime_inputs=$(nix build --inputs-from "$(git -C "$here" rev-parse --show-toplevel)" \
-  nixpkgs#bashInteractive --no-link --print-out-paths | grep -v -- '-man$' | sed 's|$|/bin|' | paste -sd: -)
-export PATH="$tmp/bin:$runtime_inputs:$PATH" CALLS="$tmp/calls" XDG_STATE_HOME="$tmp/state"
+command -v fzf >/dev/null || PATH="$(nix build --inputs-from "$here" nixpkgs#fzf --no-link --print-out-paths | grep -v -- '-man$')/bin:$PATH"
+export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
+drafts="$tmp/state/herdr/prompt-top-drafts"
+
+enter=$'\r' new=$'\x0e' next=$'\t' esc=$'\x1b' intr=$'\x03' clear=$'\x15'
+
 unsent="$tmp/state/herdr/prompt-top-unsent"
 delivered() {
   for _ in {1..100}; do
@@ -41,78 +87,78 @@ delivered() {
   done
   return 1
 }
-
 run() {
   : >"$CALLS"
-  out=$(printf "$1" | "$tmp/bin/prompt-top.sh" 2>&1)
+  out=$(python3 "$tmp/drive.py" "$tmp/bin/prompt-top.sh" "$@")
   status=$?
 }
+sent() {
+  delivered && [ "$(grep '^agent prompt' "$CALLS")" = "agent prompt w2:p1 $1" ]
+}
+saved() { [ "$(cat "$drafts")" = "$(printf '%s\n' "$@")" ]; }
 
-for input in '' '\n' '  \t \n'; do
-  run "$input"
+for input in '' '  '; do
+  run "$input" "$enter"
   check "'$input': exits 0" [ "$status" -eq 0 ]
   check "'$input': calls nothing" [ ! -s "$CALLS" ]
 done
 
-run_tty() {
-  : >"$CALLS"
-  python3 - "$tmp/bin/prompt-top.sh" "$@" <<'PY'
-import os, pty, select, sys, time
-
-pid, fd = pty.fork()
-if pid == 0:
-    os.execv(sys.argv[1], sys.argv[1:2])
-
-def wait(seconds):
-    end = time.time() + seconds
-    while time.time() < end:
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
-            sys.exit(os.waitstatus_to_exitcode(status))
-        if select.select([fd], [], [], 0.05)[0]:
-            try:
-                os.read(fd, 1000)
-            except OSError:
-                time.sleep(0.05)
-
-wait(1)
-for keys in sys.argv[2:]:
-    os.write(fd, keys.encode())
-    wait(0.5)
-wait(5)
-os.kill(pid, 9)
-sys.exit("prompt-top.sh did not exit")
-PY
-  status=$?
-}
-
-run_tty $'\e'
-check "Esc on empty prompt: exits 0" [ "$status" -eq 0 ]
-check "Esc on empty prompt: calls nothing" [ ! -s "$CALLS" ]
-run_tty idea $'\e[D' $'\e'
-check "Esc mid-text: exits 0" [ "$status" -eq 0 ]
-check "Esc mid-text: calls nothing" [ ! -s "$CALLS" ]
-run_tty ac $'\e[D' b $'\r'
-check "popup on a pty exits 0" [ "$status" -eq 0 ]
+run 'fix the "quoted" $thing' "$enter"
+check "submit exits 0" [ "$status" -eq 0 ]
 check "popup closes before delivery" [ ! -s "$CALLS" ]
 check "delivery survives the popup's hangup" delivered
-check "arrow keys still edit" grep -qx 'agent prompt w2:p1 abc' "$CALLS"
-
-run 'fix the "quoted" $thing\n'
-check "submit exits 0" [ "$status" -eq 0 ]
-check "delivery finishes" delivered
 check "starts a new top agent, then submits to its pane" [ "$(cat "$CALLS")" = 'open-top --background
 agent prompt w2:p1 fix the "quoted" $thing' ]
 check "delivered text is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
 
+run ac $'\e[D' b "$enter"
+check "arrow keys edit the line" sent abc
+
+run 'first idea' "$new" 'second idea' "$enter"
+check "set aside, then the current draft is sent" sent 'second idea'
+run "$enter"
+check "the other draft is shown next time and sent" sent 'first idea'
+
+run 'alpha' "$new" 'beta' "$next" ' more' "$enter"
+check "Tab switches drafts and edits stick" sent 'alpha more'
+run "$enter"
+check "the draft switched away from is kept" sent 'beta'
+
+for cancel in "$esc" "$intr" HANGUP; do
+  rm -f "$drafts"
+  run 'kept one' "$new" 'half written' "$cancel"
+  check "cancel: sends nothing" [ ! -s "$CALLS" ]
+  check "cancel: both drafts are saved" saved 'half written' 'kept one'
+  run "$enter"
+  check "reopen: the current draft reappears" sent 'half written'
+  run "$enter"
+  check "reopen: the set-aside draft reappears" sent 'kept one'
+done
+
+rm -f "$drafts"
+run 'kept' "$new" "$esc"
+run "$enter"
+check "a set-aside draft is shown after an empty input was cancelled" sent 'kept'
+
+run 'discard me' "$clear" "$esc"
+run "$enter"
+check "a cleared draft is gone" [ ! -s "$CALLS" ]
+
+rm -f "$drafts"
+run 'one' "$new" 'two' "$new" 'three' "$new" 'four' "$new" 'five' "$esc"
+run "$esc"
+check "set-aside drafts are drawn as stacked cards" grep -q '┌─ one ' <<<"$out"
+check "cards beyond three are counted" grep -q '(+1) three' <<<"$out"
+rm -f "$drafts"
+
 export BLOCKED=1
-run 'idea\n'
+run 'idea' "$enter"
 check "submit to a blocked agent still closes" [ "$status" -eq 0 ]
 check "failed delivery finishes" delivered
 sleep 0.5
 check "failure is notified" grep -q '^notification show .*agent_blocked' "$CALLS"
 check "failed text is kept" grep -qx idea "$unsent"/prompt.*.failed
-run ''
+run "$esc"
 check "next popup points at the kept text" grep -qF "$unsent" <<<"$out"
 
 [ "$failures" -eq 0 ] && echo "all passed" || {
