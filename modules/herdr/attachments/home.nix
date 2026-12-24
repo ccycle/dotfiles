@@ -1,6 +1,7 @@
 {
   config,
   herdrPackage,
+  lib,
   pkgs,
   ...
 }:
@@ -11,8 +12,12 @@ in
 {
   home.packages = [ herdrAttachments ];
 
-  home.file."${config.home.homeDirectory}/.config/herdr/attachments-plugin/herdr-plugin.toml".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/attachments/plugin/herdr-plugin.toml";
+  home.activation.herdr-attachments-manifest =
+    lib.hm.dag.entryBetween [ "herdr-plugins-install" ] [ "linkGeneration" ]
+      ''
+        run ${pkgs.coreutils}/bin/install -D -m 644 ${./plugin/herdr-plugin.toml} \
+          "${config.home.homeDirectory}/.config/herdr/attachments-plugin/herdr-plugin.toml"
+      '';
 
   home.file."${config.home.homeDirectory}/.config/herdr/attachments-plugin/bin/herdr-attachments".source =
     "${herdrAttachments}/bin/herdr-attachments";
