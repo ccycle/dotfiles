@@ -605,6 +605,18 @@ def edit_link(entry, old_url, parsed=None, kind=None, title=None, base_dir=None)
     return target
 
 
+def move_link_in_entry(entry, url, direction):
+    links = entry.get("links") or []
+    idx = next((i for i, item in enumerate(links) if item.get("url") == url), None)
+    if idx is None:
+        return False
+    new_idx = idx + direction
+    if new_idx < 0 or new_idx >= len(links):
+        return False
+    links[idx], links[new_idx] = links[new_idx], links[idx]
+    return True
+
+
 def lookup_pr_state(url):
     gh_match = re.match(r"^https://github\.com/[^/]+/[^/]+/pull/\d+", url)
     if gh_match and shutil.which("gh"):
@@ -1090,7 +1102,7 @@ def render_picker_lines(state):
     return lines
 
 
-LINK_KEYS_HELP = "ctrl-a/l/d: add/edit/delete link | ctrl-e: note"
+LINK_KEYS_HELP = "ctrl-a/l/d: add/edit/delete link | shift-up/down: reorder | ctrl-e: note"
 
 
 def render_picker_header(state):
@@ -1386,6 +1398,20 @@ def perform_picker_action(action, fields, state_file=None, query=""):
         run_interactive(picker_delete_link, entry_key, action_type, url, ws_id)
         return
 
+    if action in ("move-up", "move-down"):
+        if not entry_key or action_type != "link" or not url:
+            return
+        direction = -1 if action == "move-up" else 1
+        moved = False
+        with locked_entry(entry_key):
+            entry = load_entry(entry_key)
+            if entry and move_link_in_entry(entry, url, direction):
+                save_entry(entry)
+                moved = True
+        if moved:
+            push_metadata(entry, ws_id or None)
+        return
+
     if action == "edit-note":
         if not entry_key:
             return
@@ -1471,10 +1497,14 @@ def cmd_picker(args):
     state_file.write_text(json.dumps(state), encoding="utf-8")
     toggle = f"{self_bin} picker-toggle --state-file {state_file} --lines-file {lines_file} --header-file {header_file}"
     reload_lines = f"reload({self_bin} picker-lines --state-file {state_file})"
+    reload_lines_sync = f"reload-sync({self_bin} picker-lines --state-file {state_file})"
     fields = "{1} {2} {3} {4} {5} {6}"
 
     def action_bind(key, action, extra=""):
         return f"--bind={key}:execute({self_bin} picker-action --state-file {state_file}{extra} {action} {fields})+{reload_lines}"
+
+    def silent_move_bind(key, action):
+        return f"--bind={key}:track-current+execute-silent({self_bin} picker-action --state-file {state_file} {action} {fields})+{reload_lines_sync}"
 
     try:
         lines = render_picker_lines(state)
@@ -1487,6 +1517,7 @@ def cmd_picker(args):
             "--layout=reverse",
             "--border=none",
             "--delimiter=\t",
+            "--id-nth=1,2,3",
             "--with-nth=7..",
             f"--header={header}",
             f"--preview={self_bin} preview {{1}} {{3}}",
@@ -1499,6 +1530,8 @@ def cmd_picker(args):
             action_bind("ctrl-a", "add-link", " --query={q}"),
             action_bind("ctrl-l", "edit-link"),
             action_bind("ctrl-d", "delete-link"),
+            silent_move_bind("shift-up", "move-up"),
+            silent_move_bind("shift-down", "move-down"),
         ]
         proc = subprocess.run(
             fzf_cmd,

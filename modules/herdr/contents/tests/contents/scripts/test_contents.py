@@ -690,6 +690,56 @@ esac
             self.assertIn("+reload(cat ", binds[f"--bind={key}"])
             self.assertIn("+transform-header(cat ", binds[f"--bind={key}"])
 
+    def test_move_link_in_entry_and_picker_reorder(self):
+        repo, wt = self.make_repo_with_worktree()
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "feat", "agent_status": "working", "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
+        ])
+        pr_a = "https://github.com/o/r/pull/1"
+        pr_b = "https://github.com/o/r/pull/2"
+        doc_c = "https://example.com/doc"
+        contents.main(["add", "--cwd", str(wt), pr_a, "--title", "First"])
+        contents.main(["add", "--cwd", str(wt), pr_b, "--title", "Second"])
+        contents.main(["add", "--cwd", str(wt), doc_c, "--title", "Third"])
+        ctx = contents.resolve_target(cwd_arg=str(wt))
+        key = ctx["entry_key"]
+
+        def link_urls():
+            return [l["url"] for l in contents.load_entry(key)["links"]]
+
+        self.herdr_log.write_text("", encoding="utf-8")
+        contents.perform_picker_action("move-up", [key, "link", pr_a, "w1", str(wt), "open"])
+        self.assertEqual(link_urls(), [pr_a, pr_b, doc_c])
+        self.assertEqual(self.herdr_calls("workspace report-metadata"), 0)
+
+        contents.perform_picker_action("move-down", [key, "link", doc_c, "w1", str(wt), "open"])
+        self.assertEqual(link_urls(), [pr_a, pr_b, doc_c])
+        self.assertEqual(self.herdr_calls("workspace report-metadata"), 0)
+
+        contents.perform_picker_action("move-up", [key, "note", "", "w1", str(wt), "open"])
+        self.assertEqual(link_urls(), [pr_a, pr_b, doc_c])
+
+        contents.perform_picker_action("move-up", [key, "link", pr_b, "w1", str(wt), "open"])
+        self.assertEqual(link_urls(), [pr_b, pr_a, doc_c])
+        self.assertIn("workspace report-metadata w1 --source herdr-contents --token links_ref=PR#2 +2", self.herdr_log.read_text(encoding="utf-8"))
+
+        contents.perform_picker_action("move-down", [key, "link", pr_b, "w1", str(wt), "open"])
+        self.assertEqual(link_urls(), [pr_a, pr_b, doc_c])
+        self.assertIn("workspace report-metadata w1 --source herdr-contents --token links_ref=PR#1 +2", self.herdr_log.read_text(encoding="utf-8"))
+
+        lines = contents.render_picker_lines({"mode": "current", "archived": False, "current_key": key, "current_ws": "w1"})
+        self.assertEqual([line.split("\t")[2] for line in lines], [pr_a, pr_b, doc_c])
+
+        with mock.patch.object(contents.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="")) as run:
+            contents.main(["picker", "--cwd", str(wt)])
+        fzf_cmd = next(c.args[0] for c in run.call_args_list if c.args and c.args[0][:1] == ["fzf"])
+        self.assertIn("--id-nth=1,2,3", fzf_cmd)
+        binds = {arg.split(":", 1)[0]: arg for arg in fzf_cmd if arg.startswith("--bind=")}
+        for k, act in (("shift-up", "move-up"), ("shift-down", "move-down")):
+            self.assertIn(f"track-current+execute-silent(", binds[f"--bind={k}"])
+            self.assertIn(f"{act} {{1}} {{2}} {{3}} {{4}} {{5}} {{6}}", binds[f"--bind={k}"])
+            self.assertIn("+reload-sync(", binds[f"--bind={k}"])
+
 
     def sync_with_tokens(self, repo, tokens):
         self.write_workspaces([
