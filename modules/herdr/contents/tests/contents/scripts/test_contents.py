@@ -109,6 +109,17 @@ esac
         with self.assertRaises(ValueError):
             contents.normalize_url("https://example.com\nfoo")
 
+    def test_linear_issue_url_inference_dedupe_and_badge(self):
+        base = "https://linear.app/acme/issue/ABC-123"
+        entry = {"links": []}
+        for url in (f"{base}/fix-the-thing", base, f"{base}?comment=1", "https://linear.app/acme/issue/abc-123/renamed#c"):
+            parsed = contents.normalize_url(url)
+            self.assertEqual((parsed["kind"], parsed["ref"]), ("issue", "ABC-123"))
+            self.assertEqual(parsed["norm_url"], "linear.app/acme/issue/ABC-123")
+            contents.upsert_link(entry, parsed)
+        self.assertEqual(len(entry["links"]), 1)
+        self.assertEqual(contents.compute_badge(entry), "ABC-123")
+
     def test_two_repos_same_branch_distinct_keys_and_cwd_override(self):
         repo_a = self.root / "repo-a"
         repo_b = self.root / "repo-b"

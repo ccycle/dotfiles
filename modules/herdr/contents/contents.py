@@ -334,7 +334,16 @@ def normalize_url(raw_url, base_dir=None):
     )
     issue_match = re.match(r"^/([^/]+/[^/]+)/issues/([0-9]+)(?:/.*)?$", path)
 
-    if pr_match:
+    linear_match = netloc == "linear.app" and re.match(
+        r"^/([^/]+)/issue/([A-Za-z][A-Za-z0-9]*-[0-9]+)(?:/[^/]*)?$", path
+    )
+
+    if linear_match:
+        ref = linear_match.group(2).upper()
+        path = f"/{linear_match.group(1)}/issue/{ref}"
+        query = ""
+        inferred_kind = "issue"
+    elif pr_match:
         seg = "/pulls/" if "/pulls/" in path else "/pull/"
         path = f"/{pr_match.group(1)}{seg}{pr_match.group(2)}"
         query = ""
