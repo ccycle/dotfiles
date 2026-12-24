@@ -110,7 +110,7 @@ pane=$(herdr agent list | jq -r '.result.agents
 [[keys.command]]
 key = "prefix+t"
 type = "shell"
-description = "open top workspace"
+description = "open top agent tab"
 command = "$HOME/.config/herdr/scripts/open-top.sh"
 
 [[keys.command]]

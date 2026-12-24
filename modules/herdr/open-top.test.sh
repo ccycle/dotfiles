@@ -25,6 +25,7 @@ case "$1 $2" in
 "agent list") cat "$AG_JSON" ;;
 "pane list") printf '{"result":{"panes":[{"pane_id":"wX:p1"}]}}' ;;
 "agent start") ;;
+"tab create") printf '{"result":{"tab":{"tab_id":"tNEW"},"root_pane":{"pane_id":"w2:pNEW"}}}' ;;
 *) exit 1 ;;
 esac
 EOF
@@ -61,9 +62,16 @@ check "reuses an existing top" not_called "workspace create"
 check "focuses an existing top" called "workspace focus w2"
 check "starts the agent when top has none" called "agent start top --kind opencode --pane wX:p1 -- --agent top dispatcher"
 
-agents '{"workspace_id":"w2"}'
-run
-check "does not start a second agent" not_called "agent start"
+for case in 'top:' 'top-2:top' 'top-3:top top-2'; do
+  want=${case%%:*}
+  list='{"workspace_id":"w2"}'
+  for used in ${case#*:}; do list+=",{\"workspace_id\":\"w1\",\"name\":\"$used\"}"; done
+  agents "$list"
+  run
+  check "$want: reuses top" not_called "workspace create"
+  check "$want: opens a new tab in top" called "tab create --workspace w2 --cwd /work/repo --focus"
+  check "$want: starts another agent in it" called "agent start $want --kind opencode --pane w2:pNEW -- --agent top dispatcher"
+done
 
 top_env '' claude --x
 check "fails when top_dir is empty" bash -c '! "$0" >/dev/null 2>&1' "$here/open-top.sh"
