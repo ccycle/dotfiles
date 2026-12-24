@@ -380,6 +380,7 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 
 SCRIPT_TESTS_MODE="auto"
+BUILD=1
 PROFILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -389,15 +390,18 @@ while [ "$#" -gt 0 ]; do
   --skip-script-tests)
     SCRIPT_TESTS_MODE="skip"
     ;;
+  --no-build)
+    BUILD=0
+    ;;
   -*)
     echo "❌ Unknown option: $1" >&2
-    echo "Usage: $0 [--script-tests|--skip-script-tests] [profile]" >&2
+    echo "Usage: $0 [--script-tests|--skip-script-tests] [--no-build | profile]" >&2
     exit 1
     ;;
   *)
     if [ -n "$PROFILE" ]; then
       echo "❌ Unexpected extra argument: $1" >&2
-      echo "Usage: $0 [--script-tests|--skip-script-tests] [profile]" >&2
+      echo "Usage: $0 [--script-tests|--skip-script-tests] [--no-build | profile]" >&2
       exit 1
     fi
     PROFILE="$1"
@@ -405,6 +409,10 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+if [ "$BUILD" -eq 0 ] && [ -n "$PROFILE" ]; then
+  echo "❌ --no-build skips every profile build; drop '${PROFILE}' or --no-build." >&2
+  exit 1
+fi
 
 check_untracked_files
 
@@ -456,6 +464,11 @@ check_recipients
 check_script_tests "${SCRIPT_TESTS_MODE}"
 
 # 3. Build every compatible profile (or only the one given as [profile])
+if [ "$BUILD" -eq 0 ]; then
+  echo "=== 🏗️ Skipping profile builds (--no-build; verify.yaml builds every profile on push) ==="
+  echo "🎉 Static checks passed. Push and let CI build the profiles."
+  exit 0
+fi
 echo "=== 📋 Discovering profiles in root flake ==="
 ROOT_CONFIGS=$(list_configs ".")
 echo "Found: $ROOT_CONFIGS"

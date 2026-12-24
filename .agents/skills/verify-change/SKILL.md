@@ -12,10 +12,12 @@ This skill provides a comprehensive check suite to ensure that your changes to t
 Run the verification script from the repository root:
 
 ```bash
-.agents/skills/verify-change/scripts/check.sh [--script-tests|--skip-script-tests] [profile]
+.agents/skills/verify-change/scripts/check.sh [--script-tests|--skip-script-tests] [--no-build | profile]
 ```
 
 Profiles are discovered from the flake's `darwinConfigurations`. If no profile is specified, all profiles compatible with the current system (architecture) are checked.
+
+Before opening or updating a PR, pass `--no-build`: it runs every check except the profile builds (steps 3 and 4), which [verify.yaml](../../../.forgejo/workflows/verify.yaml) runs on push. The builds take minutes locally and duplicate that CI job.
 
 ## Checks Performed
 

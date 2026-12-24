@@ -28,6 +28,7 @@ The [export-session-info-to-local-md skill](modules/agents/skills/export-session
 These dotfiles-specific rules extend `~/.claude/rules/loop-engineering.md`:
 
 - **Completion criteria (Nix):** Nix changes must pass `nix flake check` (or the [verify-change skill](.agents/skills/verify-change/SKILL.md)).
+- **Pre-PR verification:** Before pushing a PR branch, run [check.sh](.agents/skills/verify-change/scripts/check.sh) with `--no-build`; [verify.yaml](.forgejo/workflows/verify.yaml) builds every profile on push and the PR does not merge until it passes. Build locally (all profiles, or one with `[profile]`) only when you need the system output or are debugging a CI build failure.
 - **Reviewer deliverables (TUI):** For CLI/TUI shortcut changes, capture a snapshot or recording with the [cli-shortcut-snapshot skill](.agents/skills/cli-shortcut-snapshot/SKILL.md).
 - **Reversible launchd operations:** Restarting, kickstarting, printing, bootstrapping, or booting out launchd services defined by this repo (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the [service-ops skill](.agents/skills/service-ops/SKILL.md)) is reversible — run them without asking or a Herdr handoff, and report them afterwards.
 - **Token efficiency (Nix):** Because the directory structure mirrors the dependency graph, read only the target module and its parent aggregation file; read sibling modules only if the change depends on them.
