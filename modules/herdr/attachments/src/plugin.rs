@@ -68,7 +68,7 @@ pub fn cmd_plugin_open_picker(mode: PickerMode) -> Result<(), String> {
         PickerMode::Current => "picker-current",
         PickerMode::All => "picker-all",
     };
-    let mut args = vec![
+    let args = vec![
         "plugin".to_string(),
         "pane".to_string(),
         "open".to_string(),
@@ -78,12 +78,6 @@ pub fn cmd_plugin_open_picker(mode: PickerMode) -> Result<(), String> {
         entrypoint.to_string(),
         "--focus".to_string(),
     ];
-    if let Ok(ws_id) = env::var("HERDR_WORKSPACE_ID")
-        && !ws_id.is_empty()
-    {
-        args.push("--workspace".to_string());
-        args.push(ws_id);
-    }
     let hb = herdr_bin();
     let status = Command::new(&hb)
         .args(&args)

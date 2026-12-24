@@ -1183,10 +1183,9 @@ exec "{REAL_GIT}" "$@"
 
         self.herdr_log.write_text("", encoding="utf-8")
         self.run_cli(["plugin-open-picker", "current"], env_extra={"HERDR_PLUGIN_ID": "herdr-attachments", "HERDR_WORKSPACE_ID": "w1"})
-        self.assertIn(
-            "plugin pane open --plugin herdr-attachments --entrypoint picker-current --focus --workspace w1",
-            self.herdr_log.read_text(encoding="utf-8"),
-        )
+        herdr_log = self.herdr_log.read_text(encoding="utf-8")
+        self.assertIn("plugin pane open --plugin herdr-attachments --entrypoint picker-current --focus", herdr_log)
+        self.assertNotIn("--workspace", herdr_log)
 
 
 if __name__ == "__main__":
