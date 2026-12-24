@@ -232,6 +232,7 @@ def resolve_target(workspace_arg=None, cwd_arg=None):
                 "checkout_path": info["checkout_path"],
                 "workspace_id": ws.get("workspace_id") if ws else None,
                 "workspace_label": ws.get("label") if ws else Path(info["checkout_path"]).name,
+                "tokens": (ws.get("tokens") or {}) if ws else None,
             }
         label = ws.get("label") if ws else Path(os.path.realpath(cwd_arg)).name
         return {
@@ -243,6 +244,7 @@ def resolve_target(workspace_arg=None, cwd_arg=None):
             "checkout_path": os.path.realpath(cwd_arg),
             "workspace_id": ws.get("workspace_id") if ws else None,
             "workspace_label": label,
+            "tokens": (ws.get("tokens") or {}) if ws else None,
         }
 
     env_ws_id = os.environ.get("HERDR_WORKSPACE_ID")
@@ -274,6 +276,7 @@ def context_from_workspace(ws):
                 "checkout_path": real_checkout,
                 "workspace_id": ws.get("workspace_id"),
                 "workspace_label": ws.get("label"),
+                "tokens": ws.get("tokens") or {},
             }
         info = git_info(checkout_path)
         if info:
@@ -288,6 +291,7 @@ def context_from_workspace(ws):
                 "checkout_path": info["checkout_path"],
                 "workspace_id": ws.get("workspace_id"),
                 "workspace_label": ws.get("label"),
+                "tokens": ws.get("tokens") or {},
             }
     label = ws.get("label") or ws.get("workspace_id") or "workspace"
     return {
@@ -299,6 +303,7 @@ def context_from_workspace(ws):
         "checkout_path": checkout_path,
         "workspace_id": ws.get("workspace_id"),
         "workspace_label": label,
+        "tokens": ws.get("tokens") or {},
     }
 
 
@@ -466,6 +471,7 @@ def compute_badge(entry):
 
 PR_STATES = ("draft", "open", "merged", "closed")
 TERMINAL_PR_STATES = ("merged", "closed")
+BADGE_TOKENS = ("links_ref", *(f"pr_{s}" for s in PR_STATES))
 
 
 def pr_state_from_gh(item):
@@ -487,6 +493,14 @@ def primary_pr_link(entry):
     return next((item for item in entry.get("links") or [] if item.get("kind") == "pr" and item.get("ref")), None)
 
 
+def badge_tokens(entry):
+    badge = compute_badge(entry)
+    if not badge:
+        return {}
+    state = (primary_pr_link(entry) or {}).get("pr_state")
+    return {f"pr_{state}" if state in PR_STATES else "links_ref": badge}
+
+
 def push_metadata(entry, workspace_id=None):
     ws_id = workspace_id
     if not ws_id:
@@ -494,13 +508,11 @@ def push_metadata(entry, workspace_id=None):
         ws_id = ws.get("workspace_id") if ws else None
     if not ws_id:
         return
-    badge = compute_badge(entry)
-    state = (primary_pr_link(entry) or {}).get("pr_state")
-    badge_token = f"pr_{state}" if state in PR_STATES else "links_ref"
+    expected = badge_tokens(entry)
     cmd = [herdr_bin(), "workspace", "report-metadata", ws_id, "--source", "herdr-contents"]
-    for token in ("links_ref", *(f"pr_{s}" for s in PR_STATES)):
-        if badge and token == badge_token:
-            cmd.extend(["--token", f"{token}={badge}"])
+    for token in BADGE_TOKENS:
+        if token in expected:
+            cmd.extend(["--token", f"{token}={expected[token]}"])
         else:
             cmd.extend(["--clear-token", token])
     run_cmd(cmd, timeout=2)
@@ -625,6 +637,15 @@ def record_pr_state(entry, item):
 
 
 def sync_entry(ctx, force=False):
+    entry, changed = refresh_pr_states(ctx, force)
+    shown = ctx.get("tokens")
+    stale = shown is not None and {k: v for k, v in shown.items() if k in BADGE_TOKENS} != badge_tokens(entry)
+    if changed or stale:
+        push_metadata(entry, ctx.get("workspace_id"))
+    return entry, changed
+
+
+def refresh_pr_states(ctx, force):
     key = ctx["entry_key"]
     now_ts = int(time.time())
     with locked_entry(key):
@@ -646,8 +667,6 @@ def sync_entry(ctx, force=False):
                 item["pr_state"] = state
                 changed = True
         save_entry(entry)
-    if changed:
-        push_metadata(entry, ctx.get("workspace_id"))
     return entry, changed
 
 

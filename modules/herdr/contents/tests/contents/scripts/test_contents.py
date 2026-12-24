@@ -691,6 +691,42 @@ esac
             self.assertIn("+transform-header(cat ", binds[f"--bind={key}"])
 
 
+    def sync_with_tokens(self, repo, tokens):
+        self.write_workspaces([
+            {"workspace_id": "w7", "label": "repo", "tokens": tokens, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
+        ])
+        self.herdr_log.write_text("", encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            contents.main(["sync", "--all", "--force"])
+        return [line for line in self.herdr_log.read_text(encoding="utf-8").splitlines() if "report-metadata" in line]
+
+    def test_sync_clears_badge_of_links_removed_from_state_file(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        with redirect_stdout(io.StringIO()):
+            contents.main(["add", "--cwd", str(repo), "https://github.com/o/r/pull/1025"])
+        entry_file = next(contents.entries_dir().glob("*.json"))
+        entry = json.loads(entry_file.read_text(encoding="utf-8"))
+        entry["links"] = []
+        entry_file.write_text(json.dumps(entry), encoding="utf-8")
+
+        pushed = self.sync_with_tokens(repo, {"links_ref": "PR#1025 +10", "topic": "t"})
+        self.assertEqual(len(pushed), 1)
+        self.assertIn("--clear-token links_ref", pushed[0])
+        self.assertEqual(self.sync_with_tokens(repo, {"topic": "t"}), [])
+
+    def test_sync_replaces_badge_left_by_previous_branch(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        with mock.patch.object(contents, "lookup_pr_state", return_value="merged"), redirect_stdout(io.StringIO()):
+            contents.main(["add", "--cwd", str(repo), "https://github.com/o/r/pull/1027"])
+        self.assertEqual(self.sync_with_tokens(repo, {"pr_merged": "PR#1027"}), [])
+        subprocess.run(["git", "-C", str(repo), "switch", "-c", "master"], check=True, stderr=subprocess.DEVNULL)
+
+        pushed = self.sync_with_tokens(repo, {"pr_merged": "PR#1027"})
+        self.assertEqual(len(pushed), 1)
+        self.assertIn("--clear-token pr_merged", pushed[0])
+
     def test_sync_notify_shows_herdr_notification(self):
         repo, wt = self.make_repo_with_worktree()
         self.write_workspaces([
