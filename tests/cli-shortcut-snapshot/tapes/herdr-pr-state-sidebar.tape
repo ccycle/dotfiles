@@ -7,14 +7,15 @@ Set Height 700
 
 Type "herdr --session $SESSION_NAME"
 Enter
+Wait+Screen@60s /\]>/
 Sleep 2s
 
 Ctrl+B
-Sleep 300ms
+Wait+Screen /PREFIX/
 Type "b"
-Sleep 1s
+Wait+Screen /spaces/
 
 Type "modules/herdr/attachments/tests/pr-state-sidebar/scripts/fixture.sh"
 Enter
-Wait+Screen@60s /PR-STATE-DEMO-DONE/
+Wait+Screen@300s /PR-STATE-DEMO-DONE/
 Sleep 1s

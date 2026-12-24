@@ -71,6 +71,17 @@ Dependencies (`vhs`, `ttyd`, `ffmpeg`) are all plain prebuilt nixpkgs
 packages; `pkgs.vhs` pulls in `ttyd`/`ffmpeg` automatically.
 The `cli-shortcut-snapshot` devShell in `flake.nix` only needs to list `vhs`.
 
+## Waiting in Tapes
+
+VHS types on its own clock, and keys sent before the program that should read them is up get lost or truncated.
+A tape therefore gates each step on screen state (`Wait+Screen`), not on a `Sleep` long enough for a typical machine:
+a cold `cargo build` in a fresh worktree is enough to break a fixed delay.
+The marker must not appear in the typed command itself, or the wait passes immediately.
+
+herdr is the one case with no usable marker: on 0.9.5 the pane prompt is drawn before the client handles the prefix key,
+and a `Ctrl+B` sent in that window goes to the pane (lost at 300 ms after the prompt, handled at 600 ms).
+A short settle `Sleep` follows the prompt wait for this reason, and waiting for the `PREFIX` banner makes a lost prefix fail at that step.
+
 ## Structural Assertions (--check mode)
 
 Golden-file comparison was investigated and rejected: the reviewr panel

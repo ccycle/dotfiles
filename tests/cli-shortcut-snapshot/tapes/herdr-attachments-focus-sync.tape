@@ -5,18 +5,19 @@ Set FontSize 16
 Set Width 1200
 Set Height 700
 
-Type 'eval "$(modules/herdr/attachments/tests/focus-sync/scripts/setup.sh)"'
+Type 'eval "$(modules/herdr/attachments/tests/focus-sync/scripts/setup.sh)" && test -n "$FOCUS_DEMO_ROOT" && echo SETUP-"DONE"'
 Enter
-Sleep 2s
+Wait+Screen@300s /SETUP-DONE/
 
 Type 'herdr --session "$SESSION_NAME"'
 Enter
+Wait+Screen@60s /\]>/
 Sleep 2s
 
 Ctrl+B
-Sleep 300ms
+Wait+Screen /PREFIX/
 Type "b"
-Sleep 1s
+Wait+Screen /spaces/
 
 Type "modules/herdr/attachments/tests/focus-sync/scripts/trigger.sh"
 Enter

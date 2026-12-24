@@ -7,9 +7,11 @@ Set Height 700
 
 Type "herdr --session $SESSION_NAME"
 Enter
+Wait+Screen@60s /\]>/
 Sleep 2s
 
 Ctrl+B
-Sleep 300ms
+Wait+Screen /PREFIX/
 Type "/"
-Sleep 2500ms
+Wait+Screen /Search session content/
+Sleep 1s
