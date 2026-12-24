@@ -44,7 +44,7 @@ done
 
 run 'fix the "quoted" $thing\n'
 check "submit exits 0" [ "$status" -eq 0 ]
-check "ensures top, then submits to its pane" [ "$(cat "$CALLS")" = 'open-top --ensure-only
+check "starts a new top agent, then submits to its pane" [ "$(cat "$CALLS")" = 'open-top --background
 agent prompt w2:p1 fix the "quoted" $thing' ]
 
 export BLOCKED=1

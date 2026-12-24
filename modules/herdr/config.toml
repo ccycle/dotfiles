@@ -111,7 +111,7 @@ pane=$(herdr agent list | jq -r '.result.agents
 [[keys.command]]
 key = "prefix+t"
 type = "popup"
-description = "send a prompt to the top agent"
+description = "send a prompt to a new top agent"
 command = "$HOME/.config/herdr/scripts/prompt-top.sh"
 width = "70%"
 height = "25%"

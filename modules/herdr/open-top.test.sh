@@ -73,24 +73,26 @@ for case in 'top:' 'top-2:top' 'top-3:top top-2'; do
   check "$want: starts another agent in it" called "agent start $want --kind opencode --pane w2:pNEW -- --agent top dispatcher"
 done
 
-ensure() {
+background() {
   : >"$CALLS"
-  out=$("$here/open-top.sh" --ensure-only 2>/dev/null)
+  out=$("$here/open-top.sh" --background 2>/dev/null)
 }
 
 workspaces ''
 agents ''
-ensure
-check "ensure-only: creates a missing top" called "workspace create --cwd /work/repo --label top --no-focus"
-check "ensure-only: starts the agent" called "agent start top --kind opencode --pane wX:p1 -- --agent top dispatcher"
-check "ensure-only: does not focus" not_called "workspace focus"
-check "ensure-only: prints only the pane id" [ "$out" = wX:p1 ]
+background
+check "background: creates a missing top" called "workspace create --cwd /work/repo --label top --no-focus"
+check "background: starts the agent in the first pane" called "agent start top --kind opencode --pane wX:p1 -- --agent top dispatcher"
+check "background: does not focus" not_called "workspace focus"
+check "background: prints only the pane id" [ "$out" = wX:p1 ]
 
 workspaces '{"workspace_id":"w2","label":"top"}'
-agents '{"workspace_id":"w2","name":"top-2","pane_id":"w2:p2"},{"workspace_id":"w2","name":"top","pane_id":"w2:p1"}'
-ensure
-check "ensure-only: reuses the agent named top" [ "$out" = w2:p1 ]
-check "ensure-only: creates nothing when an agent runs" not_called "create\|agent start\|workspace focus"
+agents '{"workspace_id":"w2","name":"top","pane_id":"w2:p1"}'
+background
+check "background: opens an unfocused tab when an agent runs" called "tab create --workspace w2 --cwd /work/repo --no-focus"
+check "background: starts another agent in it" called "agent start top-2 --kind opencode --pane w2:pNEW -- --agent top dispatcher"
+check "background: does not focus the workspace" not_called "workspace focus"
+check "background: prints the new pane id" [ "$out" = w2:pNEW ]
 
 : >"$CALLS"
 check "rejects unknown arguments" bash -c '! "$0" --nope >/dev/null 2>&1' "$here/open-top.sh"

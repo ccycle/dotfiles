@@ -13,5 +13,5 @@ fail() {
   exit 1
 }
 
-pane=$("$(dirname "$0")/open-top.sh" --ensure-only) || fail "could not ensure the top agent"
+pane=$("$(dirname "$0")/open-top.sh" --background) || fail "could not start a new top agent"
 out=$(herdr agent prompt "$pane" "$text" 2>&1) || fail "$out"
