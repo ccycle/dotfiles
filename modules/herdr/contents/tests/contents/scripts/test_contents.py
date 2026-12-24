@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -790,6 +791,29 @@ esac
             "notification show Synced workspace contents --body synced 3 workspace(s), updated 1",
             self.herdr_log.read_text(encoding="utf-8"),
         )
+
+    def test_picker_subcommands_run_this_script_not_the_installed_binary(self):
+        installed = self.bin_dir / "herdr-contents"
+        installed.write_text("#!/bin/sh\n", encoding="utf-8")
+        installed.chmod(0o755)
+        real_run = subprocess.run
+        fzf_cmd = []
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[0] != "fzf":
+                return real_run(cmd, *args, **kwargs)
+            fzf_cmd.extend(cmd)
+            return subprocess.CompletedProcess(cmd, 1, stdout="")
+
+        args = mock.Mock(mode="current", workspace=None, cwd=str(self.root))
+        with mock.patch.object(contents, "sync_entry"), mock.patch.object(contents.subprocess, "run", side_effect=fake_run):
+            contents.cmd_picker(args)
+
+        joined = " ".join(fzf_cmd)
+        self_bin = shlex.join([sys.executable, "-I", os.path.abspath(contents.__file__)])
+        for sub in ("picker-action", "picker-lines", "picker-toggle", "preview", "sync"):
+            self.assertIn(f"{self_bin} {sub} ", joined)
+        self.assertNotIn(str(installed), joined)
 
 
 if __name__ == "__main__":

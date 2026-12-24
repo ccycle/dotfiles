@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1482,7 +1483,7 @@ def cmd_picker(args):
             sync_entry(ctx, force=False)
     except Exception:
         pass
-    self_bin = shutil.which("herdr-contents") or f"{sys.executable} -I {os.path.abspath(__file__)}"
+    self_bin = shlex.join([sys.executable, "-I", os.path.abspath(__file__)])
     work_dir = Path(tempfile.mkdtemp(prefix="herdr-contents-picker-"))
     state_file = work_dir / "state.json"
     lines_file = work_dir / "lines.txt"
