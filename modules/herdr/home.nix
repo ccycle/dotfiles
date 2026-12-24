@@ -38,6 +38,9 @@
   home.file."${config.home.homeDirectory}/.config/herdr/scripts/open-top.sh".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/open-top.sh";
 
+  home.file."${config.home.homeDirectory}/.config/herdr/scripts/prompt-top.sh".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/prompt-top.sh";
+
   home.file."${config.home.homeDirectory}/.config/herdr/scripts/command-palette.py".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/command-palette.py";
 

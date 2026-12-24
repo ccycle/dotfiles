@@ -136,7 +136,9 @@ A merged change reaches herdr only after the main checkout is fast-forwarded and
 
 The top screen is one workspace labelled `top` whose tabs each run a chat agent in a single pane, so with the sidebar hidden one agent is the whole screen.
 It only takes requests: every change goes to its own herdr worktree, so top is always free for the next one.
-herdr restores workspaces across restarts, so nothing keeps it alive; prefix+t ([open-top.sh](open-top.sh)) recreates it when it was closed, and opens a new tab with another agent when top already has one.
+herdr restores workspaces across restarts, so nothing keeps it alive; prefix+shift+t ([open-top.sh](open-top.sh)) focuses it, recreates it when it was closed, and opens a new tab with another agent when top already has one.
+prefix+t ([prompt-top.sh](prompt-top.sh)) captures a request in a popup and submits it to the running top agent without leaving the current pane, so an idea costs no context switch.
+It does not wait for the reply, and it takes input only, because attaching to the agent or starting one inside the popup would keep the popup open over the work it was meant not to interrupt.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
 The agent kind is therefore not checked at build time.

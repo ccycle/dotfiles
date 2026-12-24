@@ -64,7 +64,7 @@ check "starts the agent when top has none" called "agent start top --kind openco
 
 for case in 'top:' 'top-2:top' 'top-3:top top-2'; do
   want=${case%%:*}
-  list='{"workspace_id":"w2"}'
+  list='{"workspace_id":"w2","pane_id":"w2:p1"}'
   for used in ${case#*:}; do list+=",{\"workspace_id\":\"w1\",\"name\":\"$used\"}"; done
   agents "$list"
   run
@@ -72,6 +72,29 @@ for case in 'top:' 'top-2:top' 'top-3:top top-2'; do
   check "$want: opens a new tab in top" called "tab create --workspace w2 --cwd /work/repo --focus"
   check "$want: starts another agent in it" called "agent start $want --kind opencode --pane w2:pNEW -- --agent top dispatcher"
 done
+
+ensure() {
+  : >"$CALLS"
+  out=$("$here/open-top.sh" --ensure-only 2>/dev/null)
+}
+
+workspaces ''
+agents ''
+ensure
+check "ensure-only: creates a missing top" called "workspace create --cwd /work/repo --label top --no-focus"
+check "ensure-only: starts the agent" called "agent start top --kind opencode --pane wX:p1 -- --agent top dispatcher"
+check "ensure-only: does not focus" not_called "workspace focus"
+check "ensure-only: prints only the pane id" [ "$out" = wX:p1 ]
+
+workspaces '{"workspace_id":"w2","label":"top"}'
+agents '{"workspace_id":"w2","name":"top-2","pane_id":"w2:p2"},{"workspace_id":"w2","name":"top","pane_id":"w2:p1"}'
+ensure
+check "ensure-only: reuses the agent named top" [ "$out" = w2:p1 ]
+check "ensure-only: creates nothing when an agent runs" not_called "create\|agent start\|workspace focus"
+
+: >"$CALLS"
+check "rejects unknown arguments" bash -c '! "$0" --nope >/dev/null 2>&1' "$here/open-top.sh"
+check "rejects unknown arguments before calling herdr" [ ! -s "$CALLS" ]
 
 top_env '' claude --x
 check "fails when top_dir is empty" bash -c '! "$0" >/dev/null 2>&1' "$here/open-top.sh"

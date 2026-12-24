@@ -110,8 +110,16 @@ pane=$(herdr agent list | jq -r '.result.agents
 
 [[keys.command]]
 key = "prefix+t"
+type = "popup"
+description = "send a prompt to the top agent"
+command = "$HOME/.config/herdr/scripts/prompt-top.sh"
+width = "70%"
+height = "25%"
+
+[[keys.command]]
+key = "prefix+shift+t"
 type = "shell"
-description = "open top agent tab"
+description = "open top workspace"
 command = "$HOME/.config/herdr/scripts/open-top.sh"
 
 [[keys.command]]
