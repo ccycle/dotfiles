@@ -7,6 +7,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -119,6 +120,7 @@ def drive(directory, arguments):
     config_directory.mkdir(parents=True)
     shutil.copy(arguments.config, config_directory / "config.toml")
     (config_directory / "scripts").symlink_to(arguments.config.resolve().parent)
+    (directory / ".profile").write_text(f"export PATH={shlex.quote(os.environ['PATH'])}\n")
     session = directory.name
     server_socket = config_directory / "sessions" / session / "herdr.sock"
     environment = {

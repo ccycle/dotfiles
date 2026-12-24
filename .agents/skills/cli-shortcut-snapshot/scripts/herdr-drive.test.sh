@@ -34,6 +34,12 @@ cleaned() {
 check "palette splits the pane" grep -q 'panes=2' "$tmp/out"
 check "success leaves nothing behind" cleaned
 
+mkdir "$tmp/it's bin"
+printf '#!/bin/sh\necho resolved\n' >"$tmp/it's bin/herdr-drive-marker"
+chmod +x "$tmp/it's bin/herdr-drive-marker"
+PATH="$PATH:$tmp/it's bin" "$drive" "$config" "$repo_root" "herdr-drive-marker >$tmp/marker"'\r' >"$tmp/out" 2>&1
+check "pane keeps the caller's PATH" grep -qx resolved "$tmp/marker"
+
 check "fails when herdr cannot start" bash -c '! "$0" "$1" /nonexistent >"$2" 2>&1' "$drive" "$config" "$tmp/out"
 check "startup failure leaves nothing behind" cleaned
 
