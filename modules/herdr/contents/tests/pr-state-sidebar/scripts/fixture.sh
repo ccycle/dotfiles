@@ -22,6 +22,7 @@ export PATH="$root/bin:$PATH" HERDR_CONTENTS_STATE_DIR="$root/state" PR_FIXTURE=
 
 herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
 python3 -I "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null 2>&1
+python3 -I "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null
 for step in "draft OPEN true" "open OPEN false" "merged MERGED false"; do
   read -r name state draft <<<"$step"
   printf '[{"number":398,"title":"Demo","url":"https://github.com/demo/repo/pull/398","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
