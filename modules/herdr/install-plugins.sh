@@ -31,7 +31,6 @@ for entry in "${plugins[@]}"; do
 done
 
 local_plugins=(
-  "ccycle.links $HOME/.config/herdr/link-plugin"
   "herdr-attachments $HOME/.config/herdr/attachments-plugin"
 )
 

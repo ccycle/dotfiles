@@ -121,9 +121,9 @@ Whenever you present options to the user (a question dialog, a report, a plan, o
 
 Before writing any Japanese text — a chat reply, a file, a commit message, or an artifact — load the `japanese-writing` skill and follow it.
 
-## Workspace Contents Tracking
+## Workspace Attachments Tracking
 
-When running in a Herdr workspace or worktree and `herdr-attachments` is in `PATH`, keep the workspace's link collection current so the user can jump from any workspace to its PR, issue, report, or note (`prefix+u`) and reverse-lookup URLs (`prefix+shift+u`):
+When running in a Herdr workspace or worktree and `herdr-attachments` is in `PATH`, keep the workspace's link collection current so the user can jump from any workspace to its PR, issue, report, or note (`prefix+u`), reverse-lookup URLs (`prefix+shift+u`), sync on workspace focus, and Ctrl+click `herdr://workspace/<label>` links (all provided by the `herdr-attachments` plugin):
 
 - Set a one-line goal when starting from an issue, PR, alert, or prompt: `herdr-attachments set-summary "<goal>"`.
 - Record key links as they arise, including PR, issue, and ticket URLs the user gives you (GitHub, Forgejo, Linear, ...): `herdr-attachments add <url> --kind <pr|issue|report|preview|note|doc|ref> --title "<short title>"`. Always pass `--kind`: `pr` and `issue` are inferred only from GitHub/Forgejo PR and issue URLs and Linear issue URLs, so any other tracker URL is stored as `ref`.

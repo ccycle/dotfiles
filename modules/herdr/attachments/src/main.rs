@@ -25,7 +25,7 @@ use crate::picker::{
     cmd_picker, cmd_picker_header, cmd_picker_lines, cmd_picker_toggle, cmd_preview,
     linked_md_body, perform_picker_action,
 };
-use crate::plugin::{PluginEvent, cmd_plugin_event, cmd_plugin_open_picker};
+use crate::plugin::{PluginEvent, cmd_plugin_event, cmd_plugin_open_link, cmd_plugin_open_picker};
 use crate::store::{
     load_entry_strict, lock_entry, note_path, note_text_for, notes_dir, save_entry,
 };
@@ -144,6 +144,8 @@ enum Commands {
         #[arg(value_enum)]
         mode: PickerMode,
     },
+    #[command(hide = true)]
+    PluginOpenLink,
     #[command(hide = true)]
     PickerLines {
         #[arg(long = "state-file")]
@@ -626,6 +628,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Commands::PluginOpenPicker { mode } => {
             cmd_plugin_open_picker(mode)?;
         }
+        Commands::PluginOpenLink => {}
         Commands::PickerLines { state_file } => {
             cmd_picker_lines(&state_file)?;
         }
@@ -683,6 +686,15 @@ fn run(cli: Cli) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if matches!(cli.command, Commands::PluginOpenLink) {
+        return match cmd_plugin_open_link() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err((code, err)) => {
+                eprintln!("herdr-attachments: {err}");
+                ExitCode::from(code)
+            }
+        };
+    }
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

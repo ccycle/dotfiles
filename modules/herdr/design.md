@@ -85,7 +85,7 @@ The full list is one keypress away (prefix+b toggles the sidebar), and navigatio
 ## Links to Workspaces
 
 The calm top screen works only if moving between agents is cheap.
-The local [link plugin](link-plugin/herdr-plugin.toml) makes a Ctrl+click on a link in any pane focus the workspace it names.
+The [herdr-attachments plugin](attachments/plugin/herdr-plugin.toml) makes a Ctrl+click on a link in any pane focus the workspace it names.
 It never creates, closes, or starts anything.
 
 Links name a workspace by its label, not its ID.

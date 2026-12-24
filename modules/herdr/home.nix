@@ -35,9 +35,6 @@
   home.file."${config.home.homeDirectory}/.config/herdr/plugins/config/persiyanov.reviewr/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/reviewr-config.toml";
 
-  home.file."${config.home.homeDirectory}/.config/herdr/link-plugin".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/link-plugin";
-
   home.file."${config.home.homeDirectory}/.config/herdr/scripts/open-top.sh".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/open-top.sh";
 

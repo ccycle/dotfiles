@@ -3,7 +3,9 @@ set -euo pipefail
 
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(git -C "$SUITE_DIR" rev-parse --show-toplevel)"
-HANDLER="$REPO_ROOT/modules/herdr/link-plugin/open-link.sh"
+ATTACHMENTS_DIR="$REPO_ROOT/modules/herdr/attachments"
+cargo build --manifest-path "$ATTACHMENTS_DIR/Cargo.toml" --quiet
+HANDLER="$ATTACHMENTS_DIR/target/debug/herdr-attachments"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
@@ -18,7 +20,7 @@ chmod +x "$scratch/herdr"
 
 run() {
   : >"$scratch/log"
-  HERDR_BIN_PATH="$scratch/herdr" STUB_LOG="$scratch/log" HERDR_PLUGIN_CLICKED_URL="$1" "$HANDLER" 2>/dev/null
+  HERDR_BIN_PATH="$scratch/herdr" STUB_LOG="$scratch/log" HERDR_PLUGIN_CLICKED_URL="$1" "$HANDLER" plugin-open-link 2>/dev/null
 }
 
 expect() {

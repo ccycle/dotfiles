@@ -42,3 +42,15 @@ id = "sync-all"
 title = "Sync all workspace attachments"
 contexts = ["workspace", "global"]
 command = ["./bin/herdr-attachments", "sync", "--all", "--force", "--notify"]
+
+[[actions]]
+id = "open-link"
+title = "Open herdr link"
+contexts = ["workspace"]
+command = ["./bin/herdr-attachments", "plugin-open-link"]
+
+[[link_handlers]]
+id = "herdr-link"
+title = "Focus herdr workspace or agent"
+pattern = "^(herdr://|https?://herdr\\.invalid/)"
+action = "open-link"
