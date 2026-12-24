@@ -2,27 +2,21 @@
 
 ## Purpose
 
-Install herdr itself, its repo-managed configuration, and first-party local plugins declaratively, while third-party GitHub plugins stay declared in [plugins.json](plugins.json) but outside every `darwin-rebuild` and comin deploy.
+Install herdr itself, its repo-managed configuration, and any missing plugins declaratively during activation, while plugin upgrades stay manual via `herdr-install-plugins`.
 
 ## Non-Goals
 
-- Installing, updating, or pinning third-party GitHub herdr plugins during activation.
-- Packaging third-party herdr plugins as Nix derivations. First-party plugins authored in this repository (such as [herdr-attachments](attachments/design.md)) are built with Nix, deployed by home-manager into `~/.config/herdr/*-plugin/`, and automatically linked and pruned during activation.
+- Updating or pinning third-party herdr plugins during activation.
+- Packaging third-party herdr plugins as Nix derivations. First-party plugins authored in this repository (such as [herdr-attachments](attachments/design.md)) are built with Nix and deployed by home-manager into `~/.config/herdr/*-plugin/`.
 
 ## Why This Structure
 
-Third-party herdr plugins are installed by `herdr plugin install`, which clones a GitHub repository and runs the plugin's own build steps (shell scripts that download or compile binaries).
-That is a network fetch plus arbitrary upstream code, and it used to run inside home-manager activation on every deploy.
-Activation had no timeout, so a hung fetch or build stalled the whole deploy, and an install failure only printed a warning that nobody read in the comin log.
-Third-party plugins are therefore reconciled by `herdr-install-plugins` ([install-plugins.sh](install-plugins.sh)), a script the user runs by hand (with `--prune` to remove undeclared plugins).
-A broken third-party plugin shows up where the user is looking, and it cannot block configuration changes from reaching the hosts.
+`home.activation.herdr-plugins-install` runs [install-plugins.sh](install-plugins.sh) with `--missing-only`, which checks `herdr plugin list --json` by plugin ID and installs or links only plugins that are not yet registered, skipping existing ones without contacting GitHub.
+Upgrades remain manual by running `herdr-install-plugins` without `--missing-only`.
+If a first-time install fails during activation, it logs a warning instead of aborting the deploy.
 
-First-party local plugins and stale local registrations are declared in the same [plugins.json](plugins.json) and synced automatically during home-manager activation by [sync-local-plugins.sh](sync-local-plugins.sh).
-`herdr plugin link` and `herdr plugin uninstall` mutate `plugins.json` directly with no network access, no upstream build scripts, and no dependency on a running herdr server.
-Stale undeclared local plugins whose manifest no longer exists (such as the retired `ccycle.links`) are removed automatically; live undeclared local plugins only warn so ad-hoc development links are not clobbered.
-
-Declared third-party plugins include `worktreeinclude` (used by [.worktreeinclude](../../.worktreeinclude)), `persiyanov.reviewr`, `herdr-file-viewer`, `herdr-omni`, and `herdr.auto-title` (at its `stable` ref).
-`devswha.ovis` is intentionally excluded because it is not referenced anywhere in this repository, is not running as a background process, and overlaps with Tailscale SSH; it remains reported by `herdr-install-plugins` until explicitly pruned with `--prune` or `herdr plugin uninstall devswha.ovis`.
+The script also includes `worktreeinclude` (used by [.worktreeinclude](../../.worktreeinclude)) and removes stale local registrations whose manifest no longer exists (such as the retired `ccycle.links`).
+`devswha.ovis` is excluded because it is not referenced anywhere in this repository and overlaps with Tailscale SSH.
 
 Plugin configuration files stay declarative.
 They are plain symlinks into the repository and cannot fail a build.
@@ -115,7 +109,7 @@ Ghostty forwards it while herdr captures the mouse ([ghostty commit 57d7145](htt
 iTerm2 turns Ctrl+click into a right-click unless Settings → Pointer → "Ctrl-click reported to apps, does not open menu" is on ([iTerm2 docs](https://iterm2.com/3.5/documentation-preferences-pointer.html)).
 iTerm2 is not managed by this repository, so that setting is a manual step on each Mac that uses it.
 
-The plugin is linked automatically during home-manager activation by [sync-local-plugins.sh](sync-local-plugins.sh).
+The plugin is linked by the hand-run install script, like every other plugin.
 The handler validates the URL itself and passes only the validated label or name to herdr, because the URL is whatever text a pane printed.
 
 ### Rejected: an OS-level `herdr://` URL scheme
@@ -127,8 +121,8 @@ Registering the handler also needs an AppleScript applet and an explicit `lsregi
 
 ## Trade-offs
 
-Third-party plugin versions are not pinned in the repository (only the plugin IDs and repositories are declared in [plugins.json](plugins.json)).
-A fresh machine has no third-party plugins until `herdr-install-plugins` runs, and each host can drift to whatever upstream version it last updated to.
+Plugin versions are no longer declared or pinned in the repository.
+A fresh machine has no plugins until the install script runs, and each host can drift to whatever upstream version it last updated to.
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
 The exception is `herdr.auto-title`, installed at its `stable` ref: the default branch builds from source and needs a Go toolchain, while `stable` is the latest release with a prebuilt binary, and `herdr plugin update` stays on the installed ref.
 

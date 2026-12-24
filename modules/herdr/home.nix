@@ -47,15 +47,12 @@
   home.file."${config.home.homeDirectory}/.config/herdr/top.env".source =
     config.lib.file.mkOutOfStoreSymlink config.custom.herdr.top.envFile;
 
-  home.file.".local/bin/herdr-install-plugins".source =
-    pkgs.writeShellScript "herdr-install-plugins" ''
-      PATH="${pkgs.jq}/bin:$PATH" exec ${pkgs.bash}/bin/bash ${./install-plugins.sh} \
-        "${herdrPackage}/bin/herdr" "${./plugins.json}" "${./sync-local-plugins.sh}" "$@"
-    '';
+  home.file.".local/bin/herdr-install-plugins".source = ./install-plugins.sh;
 
-  home.activation.herdr-local-plugins-sync = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    PATH="${pkgs.jq}/bin:$PATH" ${pkgs.bash}/bin/bash ${./sync-local-plugins.sh} \
-      "${herdrPackage}/bin/herdr" "${./plugins.json}"
+  home.activation.herdr-plugins-install = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    PATH="${herdrPackage}/bin:${pkgs.jq}/bin:/usr/bin:/bin:$PATH" \
+      ${pkgs.bash}/bin/bash ${./install-plugins.sh} --missing-only \
+      || echo "[herdr-plugins-install] Warning: failed. Run 'herdr-install-plugins' manually."
   '';
 
   # herdr ships a built-in agent-state integration for pi (writes
