@@ -11,8 +11,7 @@ Install herdr itself, its repo-managed configuration, and any missing plugins de
 
 ## Why This Structure
 
-`home.activation.herdr-plugins-install` runs [install-plugins.sh](install-plugins.sh) with `--missing-only`, which checks `herdr plugin list --json` by plugin ID and installs only plugins that are not yet registered, skipping existing ones without contacting GitHub.
-A local plugin is also re-linked when its registered manifest is not the deployed one; a correct registration is left alone because `herdr plugin link` re-enables a disabled plugin.
+`home.activation.herdr-plugins-install` runs [install-plugins.sh](install-plugins.sh) with `--missing-only`, which checks `herdr plugin list --json` by plugin ID and installs or links only plugins that are not yet registered, skipping existing ones without contacting GitHub.
 Upgrades remain manual by running `herdr-install-plugins` without `--missing-only`.
 If a first-time install fails during activation, it logs a warning instead of aborting the deploy.
 

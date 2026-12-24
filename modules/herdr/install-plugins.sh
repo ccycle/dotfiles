@@ -42,11 +42,9 @@ for entry in "${plugins[@]}"; do
   fi
 done
 
-linked=$(herdr plugin list --json | jq -r '.result.plugins[] | [.plugin_id, (.manifest_path // "")] | @tsv')
-
 for entry in "${local_plugins[@]}"; do
   read -r id dir <<<"$entry"
-  if [ "$missing_only" = 1 ] && grep -qxF "$id"$'\t'"$dir/herdr-plugin.toml" <<<"$linked"; then
+  if [ "$missing_only" = 1 ] && grep -qxF "$id" <<<"$installed_ids"; then
     continue
   fi
   if [ ! -f "$dir/herdr-plugin.toml" ]; then
