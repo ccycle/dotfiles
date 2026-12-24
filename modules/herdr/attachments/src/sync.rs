@@ -1,0 +1,308 @@
+use std::collections::BTreeMap;
+use std::str::FromStr;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use regex::Regex;
+use serde_json::Value;
+
+use crate::git_ws::{
+    context_from_workspace, index_workspaces, list_live_workspaces, match_workspace_for_entry,
+};
+use crate::model::{
+    BADGE_TOKENS, Entry, Link, LinkKind, PR_SYNC_TTL_SECONDS, PrState, TargetContext, badge_tokens,
+};
+use crate::proc_util::{curl_bin, herdr_bin, run_cmd, which};
+use crate::store::{entry_path, load_entry_strict, lock_entry, save_entry};
+
+const MAX_SYNC_WORKERS: usize = 8;
+
+fn now_epoch_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn pr_state_from_gh(item: &Value) -> Option<PrState> {
+    let state = item
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    if state == "open" && item.get("isDraft").and_then(Value::as_bool).unwrap_or(false) {
+        return Some(PrState::Draft);
+    }
+    PrState::from_str(&state).ok()
+}
+
+pub fn pr_state_from_forgejo(item: &Value) -> Option<PrState> {
+    if item.get("merged").and_then(Value::as_bool).unwrap_or(false) {
+        return Some(PrState::Merged);
+    }
+    let state_raw = item.get("state").and_then(Value::as_str).unwrap_or("");
+    if state_raw == "open" && item.get("draft").and_then(Value::as_bool).unwrap_or(false) {
+        return Some(PrState::Draft);
+    }
+    PrState::from_str(&state_raw.to_lowercase()).ok()
+}
+
+pub fn lookup_pr_state(url: &str) -> Option<PrState> {
+    static GH_RE: OnceLock<Regex> = OnceLock::new();
+    let gh_re = GH_RE.get_or_init(|| {
+        Regex::new(r"^https://github\.com/[^/]+/[^/]+/pull/\d+").expect("valid gh regex")
+    });
+    if let Some(m) = gh_re.find(url)
+        && which("gh").is_some()
+    {
+        let res = run_cmd(
+            "gh",
+            &["pr", "view", m.as_str(), "--json", "state,isDraft"],
+            None,
+            4,
+        )?;
+        if res.success() {
+            let val: Value = serde_json::from_str(&res.stdout).ok()?;
+            return pr_state_from_gh(&val);
+        }
+        return None;
+    }
+
+    static FJ_RE: OnceLock<Regex> = OnceLock::new();
+    let fj_re = FJ_RE.get_or_init(|| {
+        Regex::new(r"^(https://[^/]+)/([^/]+)/([^/]+)/pulls/(\d+)").expect("valid fj regex")
+    });
+    if let Some(caps) = fj_re.captures(url) {
+        let api_url = format!(
+            "{}/api/v1/repos/{}/{}/pulls/{}",
+            &caps[1], &caps[2], &caps[3], &caps[4]
+        );
+        let curl = curl_bin();
+        let res = run_cmd(&curl, &["-fsS", "--max-time", "3", &api_url], None, 4)?;
+        if res.success() {
+            let val: Value = serde_json::from_str(&res.stdout).ok()?;
+            return pr_state_from_forgejo(&val);
+        }
+    }
+    None
+}
+
+pub fn record_pr_state(entry: &mut Entry, link_idx: usize) {
+    let (kind, url) = match entry.links.get(link_idx) {
+        Some(item) => (item.kind, item.url.clone()),
+        None => return,
+    };
+    if kind != LinkKind::Pr {
+        return;
+    }
+    if let Some(state) = lookup_pr_state(&url)
+        && let Some(item) = entry.links.get_mut(link_idx)
+    {
+        item.pr_state = Some(state);
+        entry.last_pr_sync_at = Some(now_epoch_secs());
+    }
+}
+
+pub fn push_metadata(entry: &Entry, workspace_id: Option<&str>) {
+    let resolved_id: Option<String> = match workspace_id.filter(|s| !s.is_empty()) {
+        Some(id) => Some(id.to_string()),
+        None => {
+            let workspaces = list_live_workspaces();
+            let index = index_workspaces(&workspaces);
+            match_workspace_for_entry(entry, &index).and_then(|w| w.workspace_id.clone())
+        }
+    };
+    let Some(ws_id) = resolved_id else {
+        return;
+    };
+    let expected = badge_tokens(entry);
+    let mut owned_args: Vec<String> = vec![
+        "workspace".to_string(),
+        "report-metadata".to_string(),
+        ws_id,
+        "--source".to_string(),
+        "herdr-attachments".to_string(),
+    ];
+    for &token in BADGE_TOKENS {
+        if let Some(val) = expected.get(token) {
+            owned_args.push("--token".to_string());
+            owned_args.push(format!("{token}={val}"));
+        } else {
+            owned_args.push("--clear-token".to_string());
+            owned_args.push(token.to_string());
+        }
+    }
+    let arg_refs: Vec<&str> = owned_args.iter().map(String::as_str).collect();
+    let hb = herdr_bin();
+    let _ = run_cmd(&hb, &arg_refs, None, 2);
+}
+
+fn is_refreshable_pr(item: &Link) -> bool {
+    item.kind == LinkKind::Pr && !item.pr_state.is_some_and(PrState::is_terminal)
+}
+
+pub fn refresh_pr_states(ctx: &TargetContext, force: bool) -> Result<(Entry, bool), String> {
+    let now_ts = now_epoch_secs();
+    let _guard = lock_entry(&ctx.entry_key)?;
+    let mut entry = load_entry_strict(&ctx.entry_key, Some(ctx))?
+        .ok_or_else(|| format!("entry not found: {}", ctx.entry_key))?;
+    let refreshable_indices: Vec<usize> = entry
+        .links
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| is_refreshable_pr(item))
+        .map(|(i, _)| i)
+        .collect();
+    if refreshable_indices.is_empty() {
+        return Ok((entry, false));
+    }
+    let last_sync = entry.last_pr_sync_at.unwrap_or(0);
+    if !force && (now_ts - last_sync) < PR_SYNC_TTL_SECONDS {
+        return Ok((entry, false));
+    }
+    entry.last_pr_sync_at = Some(now_ts);
+    let mut changed = false;
+    for idx in refreshable_indices {
+        let url = entry.links[idx].url.clone();
+        if let Some(state) = lookup_pr_state(&url)
+            && entry.links[idx].pr_state != Some(state)
+        {
+            entry.links[idx].pr_state = Some(state);
+            changed = true;
+        }
+    }
+    save_entry(&mut entry)?;
+    Ok((entry, changed))
+}
+
+pub fn sync_entry(ctx: &TargetContext, force: bool) -> Result<(Entry, bool), String> {
+    let (entry, changed) = refresh_pr_states(ctx, force)?;
+    let stale = ctx.tokens.as_ref().is_some_and(|shown| {
+        let filtered: BTreeMap<String, String> = shown
+            .iter()
+            .filter(|(k, _)| BADGE_TOKENS.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        filtered != badge_tokens(&entry)
+    });
+    if changed || stale {
+        push_metadata(&entry, ctx.workspace_id.as_deref());
+    }
+    Ok((entry, changed))
+}
+
+pub fn sync_all_workspaces(force: bool) -> Result<(usize, usize), String> {
+    let workspaces = list_live_workspaces();
+    let mut targets = Vec::new();
+    for ws in &workspaces {
+        let has_wt = ws
+            .worktree
+            .as_ref()
+            .and_then(|w| w.checkout_path.as_deref())
+            .is_some_and(|s| !s.is_empty());
+        let ctx = context_from_workspace(ws);
+        if !has_wt && !entry_path(&ctx.entry_key).exists() {
+            continue;
+        }
+        targets.push(ctx);
+    }
+    let checked = targets.len();
+    if checked <= 1 {
+        let mut updated = 0;
+        for ctx in &targets {
+            if sync_entry(ctx, force)?.1 {
+                updated += 1;
+            }
+        }
+        return Ok((checked, updated));
+    }
+
+    let worker_count = checked.min(MAX_SYNC_WORKERS);
+    let next_idx = AtomicUsize::new(0);
+    let updated = AtomicUsize::new(0);
+    let results: Vec<Result<(), String>> = thread::scope(|scope| {
+        let handles: Vec<_> = (0..worker_count)
+            .map(|_| {
+                scope.spawn(|| {
+                    while let idx = next_idx.fetch_add(1, Ordering::Relaxed)
+                        && idx < targets.len()
+                    {
+                        if sync_entry(&targets[idx], force)?.1 {
+                            updated.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|_| Err("sync worker panicked".to_string())))
+            .collect()
+    });
+    for res in results {
+        res?;
+    }
+    Ok((checked, updated.load(Ordering::Relaxed)))
+}
+
+pub fn notify_sync(message: &str) {
+    let hb = herdr_bin();
+    let _ = run_cmd(
+        &hb,
+        &[
+            "notification",
+            "show",
+            "Synced workspace contents",
+            "--body",
+            message,
+        ],
+        None,
+        2,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn pr_state_normalization() {
+        assert_eq!(
+            pr_state_from_gh(&json!({"state": "OPEN", "isDraft": true})),
+            Some(PrState::Draft)
+        );
+        assert_eq!(
+            pr_state_from_gh(&json!({"state": "OPEN", "isDraft": false})),
+            Some(PrState::Open)
+        );
+        assert_eq!(
+            pr_state_from_gh(&json!({"state": "MERGED", "isDraft": false})),
+            Some(PrState::Merged)
+        );
+        assert_eq!(
+            pr_state_from_gh(&json!({"state": "CLOSED", "isDraft": false})),
+            Some(PrState::Closed)
+        );
+
+        assert_eq!(
+            pr_state_from_forgejo(&json!({"state": "open", "draft": true, "merged": false})),
+            Some(PrState::Draft)
+        );
+        assert_eq!(
+            pr_state_from_forgejo(&json!({"state": "open", "draft": false, "merged": false})),
+            Some(PrState::Open)
+        );
+        assert_eq!(
+            pr_state_from_forgejo(&json!({"state": "closed", "draft": false, "merged": true})),
+            Some(PrState::Merged)
+        );
+        assert_eq!(
+            pr_state_from_forgejo(&json!({"state": "closed", "draft": false, "merged": false})),
+            Some(PrState::Closed)
+        );
+    }
+}

@@ -9,7 +9,7 @@
 {
   imports = [
     ./options.nix
-    ./contents/home.nix
+    ./attachments/home.nix
     ./focus-history/home.nix
     ./ntfy-trigger/home.nix
   ];

@@ -78,11 +78,11 @@ fi
 jq -n --arg s "$api_state" --argjson m "$merged" \
   '{state: $s, merged: $m, base: {ref: "main"}}'
 EOF
-cat >"$tmp/bin/herdr-contents" <<'EOF'
+cat >"$tmp/bin/herdr-attachments" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "$PWD" "$*" >>"$STUB_DIR/contents-calls"
 EOF
-chmod +x "$tmp/bin/gh" "$tmp/bin/curl" "$tmp/bin/herdr-contents"
+chmod +x "$tmp/bin/gh" "$tmp/bin/curl" "$tmp/bin/herdr-attachments"
 
 setup() {
   local url=$1
@@ -131,14 +131,14 @@ for url in https://github.com/o/r https://forgejo.example.invalid/o/r; do
   run_wait
   check "$url on top of base: keeps waiting until closed (exit 1)" rc_is 1
   check "$url on top of base: polled three times" polls_are 3
-  check "$url closed: syncs herdr-contents once for the worktree" contents_synced_once
+  check "$url closed: syncs herdr-attachments once for the worktree" contents_synced_once
 
   setup "$url"
   printf 'open\nmerged\n' >"$tmp/states"
   run_wait
   check "$url merged: exits 0" rc_is 0
   check "$url merged: polled twice" polls_are 2
-  check "$url merged: syncs herdr-contents once for the worktree" contents_synced_once
+  check "$url merged: syncs herdr-attachments once for the worktree" contents_synced_once
   check "$url merged: reports the base branch with no sibling scripts present" grep -qx "PR #7 is merged into main." "$tmp/out"
 
   setup "$url"

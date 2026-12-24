@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-contents="$(cd "$(dirname "$0")/../../.." && pwd)/contents.py"
+contents_dir="$(cd "$(dirname "$0")/../../.." && pwd)"
+if [ -n "${HERDR_ATTACHMENTS_BIN:-}" ]; then
+  contents="$HERDR_ATTACHMENTS_BIN"
+else
+  cargo build --manifest-path "$contents_dir/Cargo.toml" --quiet
+  contents="$contents_dir/target/debug/herdr-attachments"
+fi
 root="$(mktemp -d)"
 repo="$root/repo"
 wt="$root/demo-feature"
@@ -18,15 +24,15 @@ else
 fi
 EOF
 chmod +x "$root/bin/gh"
-export PATH="$root/bin:$PATH" HERDR_CONTENTS_STATE_DIR="$root/state" PR_FIXTURE="$root/pr.json"
+export PATH="$root/bin:$PATH" HERDR_ATTACHMENTS_STATE_DIR="$root/state" PR_FIXTURE="$root/pr.json"
 
 herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
-python3 -I "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null 2>&1
-python3 -I "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null
+"$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null 2>&1
+"$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null
 for step in "draft OPEN true" "open OPEN false" "merged MERGED false"; do
   read -r name state draft <<<"$step"
   printf '[{"number":398,"title":"Demo","url":"https://github.com/demo/repo/pull/398","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
-  python3 -I "$contents" sync --force --cwd "$wt" >/dev/null
+  "$contents" sync --force --cwd "$wt" >/dev/null
   tokens="$(herdr workspace list | jq -r '.result.workspaces[] | select(.label == "demo-feature") | .tokens | to_entries | map("\(.key)=\(.value)") | join(",")')"
   echo "pr_state $name tokens=$tokens"
   sleep 2

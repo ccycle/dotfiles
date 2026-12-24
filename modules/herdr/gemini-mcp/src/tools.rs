@@ -730,7 +730,7 @@ impl HerdrTools {
         let contents = run_checked(
             command(
                 &path,
-                "herdr-contents",
+                "herdr-attachments",
                 [
                     "add",
                     &url,
@@ -744,13 +744,13 @@ impl HerdrTools {
                     &path_str,
                 ],
             ),
-            "herdr-contents add",
+            "herdr-attachments add",
             Duration::from_secs(15),
         )
         .await
         .map_or_else(
-            |e| format!("herdr-contents not updated: {}", e.message),
-            |_| "recorded in herdr-contents".into(),
+            |e| format!("herdr-attachments not updated: {}", e.message),
+            |_| "recorded in herdr-attachments".into(),
         );
         Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Created PR #{number}: {url}\n{contents}\n\n{report}"

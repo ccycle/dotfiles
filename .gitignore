@@ -2,6 +2,7 @@ node_modules/
 .local/
 .herdr/
 modules/herdr/gemini-mcp/target/
+modules/herdr/attachments/target/
 settings.local.json
 result
 __pycache__/

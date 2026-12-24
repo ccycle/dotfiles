@@ -72,8 +72,8 @@ up() {
     case "$code" in
     000 | 404 | 500 | 502 | 503 | 504) sleep 1 ;;
     *)
-      if command -v herdr-contents >/dev/null 2>&1; then
-        herdr-contents add "$url" --kind preview --title "$service preview" --added-by branch-preview >/dev/null 2>&1 || true
+      if command -v herdr-attachments >/dev/null 2>&1; then
+        herdr-attachments add "$url" --kind preview --title "$service preview" --added-by branch-preview >/dev/null 2>&1 || true
       fi
       echo "$url"
       return 0
@@ -89,8 +89,8 @@ down() {
   slug="$(branch_slug)"
   for service in ${1:-$(jq -r 'keys[]' "$module_dir/services.json")}; do
     docker rm -f "preview-$service-$slug" >/dev/null 2>&1 || true
-    if command -v herdr-contents >/dev/null 2>&1; then
-      herdr-contents remove "https://$slug.$service.$host_name.internal" >/dev/null 2>&1 || true
+    if command -v herdr-attachments >/dev/null 2>&1; then
+      herdr-attachments remove "https://$slug.$service.$host_name.internal" >/dev/null 2>&1 || true
     fi
   done
   if [ -z "$(docker ps -aq --filter label=branch-preview.slug)" ]; then

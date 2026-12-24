@@ -35,8 +35,8 @@ SH
 chmod +x "$tmp/bin/herdr"
 printf "#!/bin/sh\n" >"$tmp/bin/sleep"
 chmod +x "$tmp/bin/sleep"
-printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-contents"
-chmod +x "$tmp/bin/herdr-contents"
+printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-attachments"
+chmod +x "$tmp/bin/herdr-attachments"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
 case "$*" in

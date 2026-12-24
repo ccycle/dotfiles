@@ -97,7 +97,7 @@ A PR report for a herdr TUI change includes this command, adapted to the changed
 
 - Not run in CI (no herdr session or VHS there). Locally,
   [verify-change](../verify-change/SKILL.md) runs every herdr tape in
-  `--check` mode when the change touches the herdr config, herdr-contents, or this suite.
+  `--check` mode when the change touches the herdr config, herdr-attachments, or this suite.
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
   own foreground process. Remote control (`herdr pane send-keys`/
   `terminal attach`) does not reach herdr's keybinding router.

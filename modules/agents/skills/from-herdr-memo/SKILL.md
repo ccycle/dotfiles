@@ -33,7 +33,7 @@ herdr agent list
 herdr worktree list
 ```
 
-When a memo item includes a URL or PR/issue number and `herdr-contents` is in `PATH`, also run `herdr-contents find <url-or-ref>` to match against workspaces already linked to that item.
+When a memo item includes a URL or PR/issue number and `herdr-attachments` is in `PATH`, also run `herdr-attachments find <url-or-ref>` to match against workspaces already linked to that item.
 
 Split the memo into items by content, not by line: one item is one piece of work the user wants done.
 Lines that continue or explain the same request (sub-bullets, a follow-up note, a pasted URL or error) belong to that item.

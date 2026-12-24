@@ -30,7 +30,7 @@ from them.
   --weight <w>     Instead of --kind and --model, let route.sh pick both from
                    the remaining agent quota in the local Prometheus; prints
                    each candidate's quota to stderr.
-  --summary <text> Optional one-line summary recorded in herdr-contents.
+  --summary <text> Optional one-line summary recorded in herdr-attachments.
   --allow-overlap  Create the worktree even when the prompt names a file another
                    open worktree's branch changes since --base. Without it,
                    that overlap refuses the dispatch and names the branches.
@@ -160,18 +160,18 @@ created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
 ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 
-if command -v herdr-contents >/dev/null 2>&1 && [ -n "$ws_id" ]; then
+if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then
   if [ -z "$summary" ]; then
     summary=$(sed -n 's/^# //p' "$prompt_file" | head -n 1 | cut -c1-140)
     [ -n "$summary" ] || summary=$(grep -Ev '^[[:space:]]*($|#|Read ~/.claude/|Bar:|Use the skill:)' "$prompt_file" | head -n 1 | cut -c1-140 || true)
   fi
   if [ -n "$summary" ]; then
-    herdr-contents set-summary --workspace "$ws_id" "$summary" >/dev/null 2>&1 || true
+    herdr-attachments set-summary --workspace "$ws_id" "$summary" >/dev/null 2>&1 || true
   fi
   dispatched_note="$(date +%F): dispatched --kind $kind${model:+ --model $model}"
-  herdr-contents note --workspace "$ws_id" --append "$dispatched_note" >/dev/null 2>&1 || true
+  herdr-attachments note --workspace "$ws_id" --append "$dispatched_note" >/dev/null 2>&1 || true
   while IFS= read -r ref_url; do
-    [ -n "$ref_url" ] && herdr-contents add --workspace "$ws_id" --added-by dispatch "$ref_url" >/dev/null 2>&1 || true
+    [ -n "$ref_url" ] && herdr-attachments add --workspace "$ws_id" --added-by dispatch "$ref_url" >/dev/null 2>&1 || true
   done < <(grep -oE 'https?://[^[:space:]>)\]"'\'']+/(pulls?|issues)/[0-9]+[^[:space:]>)\]"'\'']*' "$prompt_file" | head -n 5 || true)
 fi
 

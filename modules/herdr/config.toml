@@ -119,7 +119,7 @@ type = "popup"
 description = "workspace links and notes"
 width = "90%"
 height = "80%"
-command = "herdr-contents picker --mode current"
+command = "herdr-attachments picker --mode current"
 
 [[keys.command]]
 key = "prefix+shift+u"
@@ -127,13 +127,13 @@ type = "popup"
 description = "search all workspace links"
 width = "90%"
 height = "80%"
-command = "herdr-contents picker --mode all"
+command = "herdr-attachments picker --mode all"
 
 [[keys.command]]
 key = "prefix+ctrl+u"
 type = "shell"
 description = "sync all workspace links"
-command = "herdr-contents sync --all --force --notify"
+command = "herdr-attachments sync --all --force --notify"
 
 [[keys.command]]
 key = "prefix+space"

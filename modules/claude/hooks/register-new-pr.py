@@ -61,7 +61,7 @@ def register(tool, payload):
     for url, title in prs:
         add = subprocess.run(
             [
-                "herdr-contents", "add", url, "--kind", "pr",
+                "herdr-attachments", "add", url, "--kind", "pr",
                 *(["--title", title] if title else []),
                 "--added-by", "register-new-pr", "--cwd", payload["cwd"],
             ],
@@ -70,12 +70,12 @@ def register(tool, payload):
             timeout=20,
         )
         if add.returncode != 0:
-            errors.append(f"herdr-contents add {url} failed: {add.stderr.strip()}")
+            errors.append(f"herdr-attachments add {url} failed: {add.stderr.strip()}")
     if not errors:
         return 0
     print(
         f"register-new-pr: {'; '.join(errors)}. "
-        'If the PR exists, register it: herdr-contents add <pr-url> --kind pr --title "<title>"',
+        'If the PR exists, register it: herdr-attachments add <pr-url> --kind pr --title "<title>"',
         file=sys.stderr,
     )
     return 2
@@ -86,13 +86,13 @@ def main():
     found = pr_action(payload["tool_input"]["command"]) if payload["tool_name"] == "Bash" else None
     if found is None:
         return 0
-    if os.environ.get("HERDR_ENV") != "1" or not shutil.which("herdr-contents"):
+    if os.environ.get("HERDR_ENV") != "1" or not shutil.which("herdr-attachments"):
         return 0
     tool, action = found
     if action == "create":
         return register(tool, payload)
     subprocess.run(
-        ["herdr-contents", "sync", *(["--force"] if action in STATE_CHANGING_PR_ACTIONS else []), "--cwd", payload["cwd"]],
+        ["herdr-attachments", "sync", *(["--force"] if action in STATE_CHANGING_PR_ACTIONS else []), "--cwd", payload["cwd"]],
         capture_output=True,
         timeout=20,
     )

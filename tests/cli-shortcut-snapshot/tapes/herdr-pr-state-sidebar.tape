@@ -14,7 +14,7 @@ Sleep 300ms
 Type "b"
 Sleep 1s
 
-Type "modules/herdr/contents/tests/pr-state-sidebar/scripts/fixture.sh"
+Type "modules/herdr/attachments/tests/pr-state-sidebar/scripts/fixture.sh"
 Enter
 Wait+Screen@60s /PR-STATE-DEMO-DONE/
 Sleep 1s

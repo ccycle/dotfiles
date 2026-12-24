@@ -7,12 +7,12 @@ work=$(mktemp -d /tmp/register-new-pr-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
 mkdir "$work/bin"
-cat >"$work/bin/herdr-contents" <<'EOF'
+cat >"$work/bin/herdr-attachments" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$CALL_LOG"
 exit "$CALL_STATUS"
 EOF
-chmod +x "$work/bin/herdr-contents"
+chmod +x "$work/bin/herdr-attachments"
 export CALL_LOG="$work/calls.log" PATH="$work/bin:$PATH"
 repo="$work/wt"
 git init -q "$repo"

@@ -154,8 +154,8 @@ Tests stay in their `*.test.sh` files.
 - Demos that need secrets build a disposable repo with a dummy age key through
   [make-fixture-repo.sh](../../.agents/skills/credentials-manager/scripts/make-fixture-repo.sh), the same fixture the script tests use, inside a
   `Hide` / `Show` block so the video starts at the first real command.
-- The herdr-contents demo opens its fixture repository with `herdr worktree create`, not `herdr workspace create`:
-  on herdr 0.9.5 only worktree-backed workspaces report `worktree.checkout_path`, which herdr-contents needs to find the workspace to report tokens to.
+- The herdr-attachments demo opens its fixture repository with `herdr worktree create`, not `herdr workspace create`:
+  on herdr 0.9.5 only worktree-backed workspaces report `worktree.checkout_path`, which herdr-attachments needs to find the workspace to report tokens to.
   Its fake `gh` makes the PR state deterministic without network access.
 
 ## CI
@@ -163,7 +163,7 @@ Tests stay in their `*.test.sh` files.
 Not wired into CI: the runner has neither a herdr session nor VHS.
 Instead, [verify-change](../../.agents/skills/verify-change/scripts/check.sh)
 runs every herdr tape in `--check` mode whenever the change touches
-[modules/herdr/config.toml](../../modules/herdr/config.toml), [herdr-contents](../../modules/herdr/contents/), or this suite.
+[modules/herdr/config.toml](../../modules/herdr/config.toml), [herdr-attachments](../../modules/herdr/attachments/), or this suite.
 Before that gate existed the tapes were manual-only, and a config change that
 stopped drawing the sidebar broke `herdr-reviewr-toggle.assertions` without
 anyone noticing until the tape was next run by hand six days later.

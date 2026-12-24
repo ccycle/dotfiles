@@ -128,8 +128,8 @@ for n in "$@"; do
   esac
   if "$here/merge.sh" "$n" >>"$log" 2>&1; then
     echo "#$n merged $sha"
-    if [ -n "$wt" ] && command -v herdr-contents >/dev/null; then
-      herdr-contents sync --force --cwd "$wt" >>"$log" 2>&1 || echo "#$n herdr-contents sync failed; see the log"
+    if [ -n "$wt" ] && command -v herdr-attachments >/dev/null; then
+      herdr-attachments sync --force --cwd "$wt" >>"$log" 2>&1 || echo "#$n herdr-attachments sync failed; see the log"
     fi
   else
     echo "#$n $(tail -1 "$log")"
