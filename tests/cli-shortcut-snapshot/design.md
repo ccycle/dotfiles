@@ -91,6 +91,14 @@ directive into a temporary copy of the tape.
 VHS's `.txt` output concatenates all rendered frames separated by `─`
 lines; [scripts/extract-last-frame.sh](scripts/extract-last-frame.sh) extracts just the last one.
 
+## Time Limit per Tape
+
+A hung `vhs` must fail its tape instead of stalling the whole suite.
+The limit sits inside `nix develop`, so it does not count the shell build and always has the dev shell's `timeout`.
+It is several times the slowest tape (`herdr-attachments-focus-sync`, 78 s).
+`--foreground` keeps `vhs` in the script's process group so Ctrl+C still reaches it;
+a hung tape stopped this way left no `ttyd`, browser, or herdr process behind.
+
 ## Why pytest Was Removed
 
 The former Tier B (`tests/cli-config-behavior/test_herdr_shortcuts.py`)

@@ -105,7 +105,7 @@ HERDR_SRC="$REPO_ROOT/modules/herdr" perl -pe '
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
   HERDR_CONFIG_PATH="$WORKTREE_CONFIG" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
-  vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
+  timeout --foreground --kill-after=10 300 vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 
 if [ "$MODE" = "record" ]; then
   exit 0
