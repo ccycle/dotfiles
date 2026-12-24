@@ -53,6 +53,22 @@ sends each input, prints the focused workspace/tab/pane and the tab and pane lis
 
 The config's directory is linked as `~/.config/herdr/scripts`, so bindings run the checkout's scripts.
 
+## Trying a Popup Script by Hand
+
+A popup binding such as `prefix+space` runs the deployed script, which is the main checkout's.
+To try a worktree's unmerged script, run it in a real herdr pane from the worktree root,
+here for the command palette:
+
+```bash
+HERDR_CONFIG_PATH=$PWD/modules/herdr/config.toml HERDR_ACTIVE_WORKSPACE_ID=$HERDR_WORKSPACE_ID HERDR_ACTIVE_TAB_ID=$HERDR_TAB_ID HERDR_ACTIVE_PANE_ID=$HERDR_PANE_ID modules/herdr/command-palette.py
+```
+
+- Selected entries really execute, against that tab and workspace.
+- Entries that call `$HOME/.config/herdr/scripts/` or an installed command still run the deployed copy.
+- The pane's size differs from the popup's, so check layout accordingly.
+
+A PR report for a herdr TUI change includes this command, adapted to the changed script.
+
 ## Adding a New Test
 
 1. Write a `.tape` file in `tests/cli-shortcut-snapshot/tapes/` that
