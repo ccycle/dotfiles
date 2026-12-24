@@ -166,7 +166,7 @@ function check_recipients() {
 
 SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^\.forgejo/workflows/script-tests\.yaml$'
 
-HERDR_TAPES_GATE_REGEX='^modules/herdr/config\.toml$|^modules/herdr/attachments/|^tests/cli-shortcut-snapshot/'
+HERDR_TAPES_GATE_REGEX='^modules/herdr/|^tests/cli-shortcut-snapshot/|^\.agents/skills/cli-shortcut-snapshot/scripts/run\.sh$'
 
 function has_changes_matching() {
   local gate_regex="$1"
