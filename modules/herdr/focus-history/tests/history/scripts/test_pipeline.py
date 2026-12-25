@@ -144,7 +144,16 @@ class PipelineTest(unittest.TestCase):
         self.herdr.user_focus("a")
         self.wait_for(lambda: self.state()["stack"] == ["a", "b", "a"])
 
-    def test_moves_are_logged_with_target_or_no_live_pane(self):
+    def test_reconnect_resets_the_stack_because_old_pane_ids_may_name_other_panes(self):
+        self.build_stack()
+        self.watcher.kill()
+        self.watcher.wait()
+        self.watcher = subprocess.Popen(
+            [sys.executable, "-I", "-B", str(SCRIPT), "watch"], env=self.env
+        )
+        self.wait_for(lambda: self.state()["stack"] == ["c"])
+
+    def test_moves_are_logged_because_a_keybinding_command_has_no_visible_stderr(self):
         log = Path(self.env["HOME"]) / "Library/Logs/herdr-focus-history.log"
         self.command("back")
         self.assertIn("back index 0->0 no live pane", log.read_text())

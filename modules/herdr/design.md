@@ -59,14 +59,7 @@ ctrl+shift+arrow stays bound as a one-chord alias, but Terminal.app has no defau
 herdr 0.9.5 has no such action: `last_pane` only toggles between two panes, and `previous_*` / `next_*` follow list order, not focus order.
 The socket API offers `events.subscribe` (`pane_focused`) and `pane.focus`, so the [focus-history](focus-history/home.nix) child module runs a launchd agent that records the stack and the two key commands walk it.
 
-- The stack is reset whenever the agent (re)connects, because pane IDs from a previous server run may name different panes.
-- `back` / `forward` record the pane they focus as an expected event while holding the state lock, and the watcher consumes one expected entry per matching `pane_focused` event instead of pushing it.
-  The events arrive after the command returns, so comparing against the current stack position cannot recognize them: a second move may already have advanced it.
-  Expectations expire after a few seconds because herdr emits no event when the target is already focused.
-- Focusing a new pane after going back drops the forward entries, as a browser does.
-- Closed panes are skipped when stepping.
-- Every `back` / `forward` appends one line to the watcher's log, because a keybinding-launched command has no visible stderr and an absent `pane.focus` call cannot tell "key never arrived" from "no live pane".
-- Re-check each herdr release for a native action; if one appears, delete the module and bind the native action instead.
+The watcher recognizes the focus events that `back` / `forward` cause as expected events, not by comparing against the current stack position: the events arrive after the command returns, so a second move may already have advanced the position.
 
 ## Hidden Sidebar by Default
 
