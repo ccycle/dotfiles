@@ -6,17 +6,9 @@ Install herdr itself, its repo-managed configuration, and any missing plugins de
 
 ## Non-Goals
 
-- Updating or pinning third-party herdr plugins during activation.
-- Packaging third-party herdr plugins as Nix derivations. First-party plugins authored in this repository (such as [herdr-attachments](attachments/design.md)) are built with Nix and deployed by home-manager into `~/.config/herdr/*-plugin/`.
+- Packaging third-party herdr plugins as Nix derivations.
 
 ## Why This Structure
-
-`home.activation.herdr-plugins-install` runs [install-plugins.sh](install-plugins.sh) with `--missing-only`, which checks `herdr plugin list --json` by plugin ID and installs or links only plugins that are not yet registered, skipping existing ones without contacting GitHub.
-Upgrades remain manual by running `herdr-install-plugins` without `--missing-only`.
-If a first-time install fails during activation, it logs a warning instead of aborting the deploy.
-
-The script also includes `worktreeinclude` (used by [.worktreeinclude](../../.worktreeinclude)) and removes stale local registrations whose manifest no longer exists (such as the retired `ccycle.links`).
-`devswha.ovis` is excluded because it is not referenced anywhere in this repository and overlaps with Tailscale SSH.
 
 Plugin configuration files stay declarative.
 They are plain symlinks into the repository and cannot fail a build.
@@ -123,7 +115,6 @@ Registering the handler also needs an AppleScript applet and an explicit `lsregi
 Plugin versions are no longer declared or pinned in the repository.
 A fresh machine has no plugins until the install script runs, and each host can drift to whatever upstream version it last updated to.
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
-The exception is `herdr.auto-title`, installed at its `stable` ref: the default branch builds from source and needs a Go toolchain, while `stable` is the latest release with a prebuilt binary, and `herdr plugin update` stays on the installed ref.
 
 The config and scripts are out-of-store symlinks into the main checkout (`custom.dotfiles.dir`), not into the worktree being edited.
 Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.

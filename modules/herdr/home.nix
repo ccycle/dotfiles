@@ -51,8 +51,7 @@
 
   home.activation.herdr-plugins-install = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     PATH="${herdrPackage}/bin:${pkgs.jq}/bin:/usr/bin:/bin:$PATH" \
-      ${pkgs.bash}/bin/bash ${./install-plugins.sh} --missing-only \
-      || echo "[herdr-plugins-install] Warning: failed. Run 'herdr-install-plugins' manually."
+      ${pkgs.bash}/bin/bash ${./install-plugins.sh} --activation
   '';
 
   # herdr ships a built-in agent-state integration for pi (writes

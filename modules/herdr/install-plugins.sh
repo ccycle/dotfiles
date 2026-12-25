@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ "${1:-}" = "--activation" ]; then
+  bash "$0" --missing-only || echo "[herdr-plugins-install] Warning: failed. Run 'herdr-install-plugins' manually." >&2
+  exit 0
+fi
+
 missing_only=0
 if [ "${1:-}" = "--missing-only" ]; then
   missing_only=1
