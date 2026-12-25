@@ -86,6 +86,14 @@ class HistoryTest(unittest.TestCase):
         history.visit("a")
         self.assertEqual(history.stack, ["a", "b", "a"])
 
+    def test_expectation_left_by_a_move_to_the_focused_pane_expires_because_herdr_emits_no_event_for_it(self):
+        now = [1000.0]
+        history = History(stack=["a", "b", "c"], index=2, clock=lambda: now[0])
+        history.expect("b")
+        now[0] += EXPECTED_EVENT_TTL_SECONDS + 1
+        history.visit("b")
+        self.assertEqual(history.stack, ["a", "b", "c", "b"])
+
     def test_expectation_survives_the_json_roundtrip(self):
         history = visited("a", "b")
         history.expect("a")
