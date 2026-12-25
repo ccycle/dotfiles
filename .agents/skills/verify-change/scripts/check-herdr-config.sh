@@ -14,3 +14,5 @@ if ! diagnostics="$(XDG_CONFIG_HOME="${xdg_config_home}" nix shell --inputs-from
   echo "❌ herdr rejected ${config}. Fix the key or value named above; the live ~/.config/herdr/config.toml symlinks into the main checkout, so only this check validates the worktree copy." >&2
   exit 1
 fi
+
+nix shell --inputs-from "${repo_root}" nixpkgs#python3 -c python3 -I "${repo_root}/.agents/skills/verify-change/scripts/herdr-config-invariants.py" "${config}"

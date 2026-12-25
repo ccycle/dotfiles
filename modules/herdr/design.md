@@ -49,7 +49,6 @@ A custom key stays only when no built-in does the job, as with prefix+i.
 
 ## Command Palette
 
-Every `[[keys.command]]` entry in [config.toml](config.toml) carries a `description` so `prefix+?` shows its purpose instead of `custom command`.
 herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [command-palette.py](command-palette.py) inside a popup to pick and run custom commands and built-in actions via `fzf`.
 
 - [command-palette.py](command-palette.py) reads `config.toml` directly via `tomllib` so adding or editing a custom command updates the palette without maintaining a second command list.
@@ -126,8 +125,6 @@ A fresh machine has no plugins until the install script runs, and each host can 
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
 The exception is `herdr.auto-title`, installed at its `stable` ref: the default branch builds from source and needs a Go toolchain, while `stable` is the latest release with a prebuilt binary, and `herdr plugin update` stays on the installed ref.
 
-`ui.prompt_new_tab_name` is off because the auto-title plugin treats a name typed at that prompt as manual and never renames the tab.
-
 The config and scripts are out-of-store symlinks into the main checkout (`custom.dotfiles.dir`), not into the worktree being edited.
 Edits take effect without a rebuild, but herdr always runs what main has: a worktree that lags main may hold a different `config.toml` than the live one.
 When debugging live herdr behavior, diff `~/.config/herdr/config.toml` against the worktree copy first, and rebase the worktree onto main before editing.
@@ -145,7 +142,6 @@ It does not wait for the reply or for delivery: the popup closes on submit, beca
 Delivery therefore outlives the popup, and herdr kills a popup's plain background jobs, so it ignores SIGHUP.
 Nobody is watching it, so a failure raises a toast and keeps the text on disk; deliveries take turns because concurrent ones would claim the same agent name.
 A killed delivery can do neither, so the popup also reports a kept text that no delivery process names; the lock cannot tell, because a queued delivery does not hold it.
-Toasts need `ui.toast.delivery` set: with herdr's default, `notification show` reports success and draws nothing.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
 The agent kind is therefore not checked at build time.

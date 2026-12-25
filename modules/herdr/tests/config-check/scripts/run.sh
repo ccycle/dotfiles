@@ -26,3 +26,6 @@ expect_rejection() {
 
 expect_rejection misspelled-key $'[ui]\nsidebar_start_collapsedX = true' sidebar_start_collapsedX
 expect_rejection wrong-type $'[ui]\nsidebar_width = "wide"' sidebar_width
+expect_rejection undescribed-command $'[ui]\nprompt_new_tab_name = false\n[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+z"\ntype = "shell"\ncommand = "true"' 'has no description'
+expect_rejection auto-title-prompt $'[ui]\nprompt_new_tab_name = true\n[ui.toast]\ndelivery = "herdr"' 'auto-title'
+expect_rejection silent-toasts $'[ui]\nprompt_new_tab_name = false' 'ui.toast.delivery'
