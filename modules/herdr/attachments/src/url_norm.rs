@@ -258,6 +258,64 @@ pub fn remove_link_from_entry(entry: &mut Entry, target: &str, base_dir: Option<
     before - entry.links.len()
 }
 
+pub fn remove_links_from_entry(
+    entry: &mut Entry,
+    targets: &[String],
+    base_dir: Option<&str>,
+) -> usize {
+    let matchers: Vec<(String, Option<String>)> = targets
+        .iter()
+        .map(|target| {
+            let trimmed = target.trim();
+            let norm = compute_norm_target(trimmed, base_dir);
+            (trimmed.to_string(), norm)
+        })
+        .collect();
+    let before = entry.links.len();
+    entry.links.retain(|item| {
+        !matchers
+            .iter()
+            .any(|(trimmed, norm)| link_matches(trimmed, norm.as_deref(), item))
+    });
+    before - entry.links.len()
+}
+
+pub fn edit_links_bulk(
+    entry: &mut Entry,
+    targets: &[String],
+    kind: Option<LinkKind>,
+    title: Option<&str>,
+    base_dir: Option<&str>,
+) -> Vec<usize> {
+    let matchers: Vec<(String, Option<String>)> = targets
+        .iter()
+        .map(|target| {
+            let trimmed = target.trim();
+            let norm = compute_norm_target(trimmed, base_dir);
+            (trimmed.to_string(), norm)
+        })
+        .collect();
+    let mut updated = Vec::new();
+    for (idx, item) in entry.links.iter_mut().enumerate() {
+        if matchers
+            .iter()
+            .any(|(trimmed, norm)| link_matches(trimmed, norm.as_deref(), item))
+        {
+            if let Some(k) = kind {
+                if k != LinkKind::Pr {
+                    item.pr_state = None;
+                }
+                item.kind = k;
+            }
+            if let Some(t) = title {
+                item.title = t.to_string();
+            }
+            updated.push(idx);
+        }
+    }
+    updated
+}
+
 pub fn edit_link(
     entry: &mut Entry,
     old_url: &str,
@@ -451,5 +509,53 @@ mod tests {
         assert_eq!(entry.links[merged_idx].norm_url, "github.com/o/r/issues/2");
         assert_eq!(entry.links[merged_idx].title, "Merged");
         assert_eq!(entry.links.len(), 1);
+    }
+
+    #[test]
+    fn bulk_edit_and_bulk_remove_links() {
+        let mut entry = Entry {
+            schema_version: 1,
+            entry_key: "k".to_string(),
+            repo_key: None,
+            repo_name: None,
+            branch: None,
+            checkout_path: None,
+            workspace_label: None,
+            summary: String::new(),
+            links: vec![],
+            note_file: None,
+            last_pr_sync_at: None,
+            updated_at: String::new(),
+            extra: BTreeMap::new(),
+        };
+        let pr = normalize_url("https://github.com/o/r/pull/1", None).unwrap();
+        let issue = normalize_url("https://github.com/o/r/issues/2", None).unwrap();
+        let doc = normalize_url("https://example.com/doc", None).unwrap();
+        let (pr_item, _) = upsert_link(&mut entry, &pr, None, Some("PR one"), None);
+        pr_item.pr_state = Some(PrState::Open);
+        upsert_link(&mut entry, &issue, None, Some("Issue two"), None);
+        upsert_link(&mut entry, &doc, Some(LinkKind::Doc), Some("Doc"), None);
+
+        let targets = vec![pr.url.clone(), issue.url.clone()];
+        let updated = edit_links_bulk(
+            &mut entry,
+            &targets,
+            Some(LinkKind::Report),
+            Some("Shared"),
+            None,
+        );
+        assert_eq!(updated, vec![0, 1]);
+        assert_eq!(entry.links[0].kind, LinkKind::Report);
+        assert_eq!(entry.links[0].pr_state, None);
+        assert_eq!(entry.links[0].title, "Shared");
+        assert_eq!(entry.links[1].kind, LinkKind::Report);
+        assert_eq!(entry.links[1].title, "Shared");
+        assert_eq!(entry.links[2].kind, LinkKind::Doc);
+        assert_eq!(entry.links[2].title, "Doc");
+
+        let removed = remove_links_from_entry(&mut entry, &targets, None);
+        assert_eq!(removed, 2);
+        assert_eq!(entry.links.len(), 1);
+        assert_eq!(entry.links[0].url, doc.url);
     }
 }

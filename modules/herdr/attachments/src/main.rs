@@ -193,6 +193,8 @@ enum Commands {
         state_file: Option<String>,
         #[arg(long, default_value = "", allow_hyphen_values = true)]
         query: String,
+        #[arg(long = "selected-file")]
+        selected_file: Option<String>,
     },
 }
 
@@ -664,6 +666,7 @@ fn run(cli: Cli) -> Result<(), String> {
             live_status,
             state_file,
             query,
+            selected_file,
         } => {
             perform_picker_action(
                 &action,
@@ -677,6 +680,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 ],
                 state_file.as_deref(),
                 &query,
+                selected_file.as_deref(),
                 &config,
             );
         }

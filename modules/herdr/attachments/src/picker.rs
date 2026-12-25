@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
@@ -21,8 +22,8 @@ use crate::store::{
 };
 use crate::sync::{push_metadata, record_pr_state, sync_all_workspaces, sync_entry};
 use crate::url_norm::{
-    ParsedUrl, edit_link, file_uri_to_path, move_link_in_entry, normalize_url,
-    remove_link_from_entry, upsert_link,
+    ParsedUrl, edit_link, edit_links_bulk, file_uri_to_path, move_link_in_entry, normalize_url,
+    remove_link_from_entry, remove_links_from_entry, upsert_link,
 };
 
 const ANSI_RESET: &str = "\x1b[0m";
@@ -36,7 +37,7 @@ const ANSI_BLUE: &str = "\x1b[34m";
 const ANSI_RED: &str = "\x1b[31m";
 
 const LINK_KEYS_HELP: &str =
-    "ctrl-a/l/d: add/edit/delete link | shift-up/down: reorder | ctrl-e: note";
+    "ctrl-a/l/d: add/edit/delete link | shift-tab: select | shift-up/down: reorder | ctrl-e: note";
 
 fn status_color(agent_status: &str) -> &'static str {
     match agent_status {
@@ -165,7 +166,7 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| link.kind.as_str());
                     let col = kind_color(link.kind);
-                    let title = link.title.as_str();
+                    let title = flatten_text(&link.title, 4000);
                     let url = link.url.as_str();
                     let md_snippet = linked_md_body(url, 4096);
                     let extra = if md_snippet.is_empty() {
@@ -192,10 +193,11 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                             .join("\t"),
                     );
                 } else if entry.links.is_empty() {
-                    let summary = if entry.summary.is_empty() {
+                    let flat_summary = flatten_text(&entry.summary, 4000);
+                    let summary = if flat_summary.is_empty() {
                         "(no links yet — ctrl-a: add link, ctrl-e: add note, ctrl-r: sync PR)"
                     } else {
-                        entry.summary.as_str()
+                        flat_summary.as_str()
                     };
                     let display = format!("{ANSI_DIM}{summary}{ANSI_RESET}");
                     lines.push(
@@ -214,11 +216,12 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| link.kind.as_str());
                     let kc = kind_color(link.kind);
-                    let title = if !link.title.is_empty() {
+                    let raw_title = if !link.title.is_empty() {
                         link.title.as_str()
                     } else {
                         entry.summary.as_str()
                     };
+                    let title = flatten_text(raw_title, 4000);
                     let url = link.url.as_str();
                     let md_snippet = linked_md_body(url, 4096);
                     let extra = if md_snippet.is_empty() {
@@ -245,10 +248,11 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                             .join("\t"),
                     );
                 } else if entry.links.is_empty() {
-                    let summary = if entry.summary.is_empty() {
+                    let flat_summary = flatten_text(&entry.summary, 4000);
+                    let summary = if flat_summary.is_empty() {
                         "(note)"
                     } else {
-                        entry.summary.as_str()
+                        flat_summary.as_str()
                     };
                     let display = format!("{ws_badge}  {ANSI_DIM}{summary}{ANSI_RESET}");
                     lines.push(
@@ -292,11 +296,15 @@ pub fn render_picker_header(state: &PickerState) -> String {
                         .filter(|s| !s.is_empty())
                 })
                 .unwrap_or(current_key);
-            let summary = entry
+            let flat_summary = entry
                 .as_ref()
-                .map(|e| e.summary.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("(no summary)");
+                .map(|e| flatten_text(&e.summary, 4000))
+                .unwrap_or_default();
+            let summary = if flat_summary.is_empty() {
+                "(no summary)"
+            } else {
+                flat_summary.as_str()
+            };
             format!(
                 "CURRENT: {label} | {summary}\n\
                  Enter: open | Tab: all | ctrl-y: copy | ctrl-r: sync PR\n\
@@ -422,7 +430,10 @@ pub fn cmd_preview(entry_key: &str, selected_url: &str) {
         );
     }
     if !e.summary.is_empty() {
-        println!("\n{ANSI_BOLD}Summary:{ANSI_RESET} {}", e.summary);
+        println!(
+            "\n{ANSI_BOLD}Summary:{ANSI_RESET} {}",
+            flatten_text(&e.summary, 4000)
+        );
     }
 
     println!("\n{ANSI_BOLD}Links ({}):{ANSI_RESET}", e.links.len());
@@ -430,21 +441,21 @@ pub fn cmd_preview(entry_key: &str, selected_url: &str) {
         println!("  {ANSI_DIM}(none){ANSI_RESET}");
     }
     for link in &e.links {
-        let marker = if !selected_url.is_empty() && link.url == selected_url {
-            "▶ "
-        } else {
-            "  "
-        };
+        let is_selected = !selected_url.is_empty() && link.url == selected_url;
+        let marker = if is_selected { "▶ " } else { "  " };
         let tag = link
             .link_ref
             .as_deref()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| link.kind.as_str());
         let kc = kind_color(link.kind);
-        let title = if link.title.is_empty() {
+        let flat_title = flatten_text(&link.title, 4000);
+        let title = if flat_title.is_empty() {
             String::new()
+        } else if is_selected {
+            format!(" — {ANSI_BOLD}{flat_title}{ANSI_RESET}")
         } else {
-            format!(" — {}", link.title)
+            format!(" — {flat_title}")
         };
         println!("{marker}{kc}[{tag}]{ANSI_RESET}{title}");
         println!("    {}", link.url);
@@ -771,6 +782,176 @@ fn picker_delete_link(
     Ok(())
 }
 
+fn parse_selected_rows(selected_file: Option<&str>, fallback: &[&str]) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    if let Some(sf) = selected_file.filter(|s| !s.is_empty())
+        && let Ok(content) = fs::read_to_string(sf)
+    {
+        for line in content.lines() {
+            if line.is_empty() {
+                continue;
+            }
+            let mut cols: Vec<String> = line.split('\t').take(6).map(str::to_string).collect();
+            cols.resize(6, String::new());
+            rows.push(cols);
+        }
+    }
+    if rows.is_empty() {
+        let mut cols: Vec<String> = fallback.iter().take(6).map(|s| (*s).to_string()).collect();
+        cols.resize(6, String::new());
+        rows.push(cols);
+    }
+    rows
+}
+
+fn selected_link_targets(rows: &[Vec<String>]) -> Vec<(String, String, String)> {
+    let mut targets = Vec::new();
+    let mut seen = HashSet::new();
+    for row in rows {
+        let entry_key = row.first().map(String::as_str).unwrap_or("");
+        let action_type = row.get(1).map(String::as_str).unwrap_or("");
+        let url = row.get(2).map(String::as_str).unwrap_or("");
+        let ws_id = row.get(3).map(String::as_str).unwrap_or("");
+        if !entry_key.is_empty() && action_type == "link" && !url.is_empty() {
+            let dedup_key = (entry_key.to_string(), url.to_string());
+            if seen.insert(dedup_key) {
+                targets.push((entry_key.to_string(), url.to_string(), ws_id.to_string()));
+            }
+        }
+    }
+    targets
+}
+
+fn group_targets_by_entry(
+    targets: &[(String, String, String)],
+) -> BTreeMap<String, (String, Vec<String>)> {
+    let mut grouped: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    for (entry_key, url, ws_id) in targets {
+        let bucket = grouped
+            .entry(entry_key.clone())
+            .or_insert_with(|| (ws_id.clone(), Vec::new()));
+        if bucket.0.is_empty() && !ws_id.is_empty() {
+            bucket.0 = ws_id.clone();
+        }
+        bucket.1.push(url.clone());
+    }
+    grouped
+}
+
+fn prompt_optional_kind() -> Result<Option<LinkKind>, PromptErr> {
+    let label = format!("Kind ({}, empty to keep)", LinkKind::all_names_joined("/"));
+    loop {
+        let raw = prompt_line(&label, "")?;
+        if raw.is_empty() {
+            return Ok(None);
+        }
+        if let Ok(kind) = LinkKind::from_str(&raw) {
+            return Ok(Some(kind));
+        }
+        println!("  invalid kind '{raw}'");
+    }
+}
+
+fn print_selected_summary(targets: &[(String, String, String)], include_url: bool) {
+    let grouped = group_targets_by_entry(targets);
+    for (entry_key, (_ws_id, urls)) in &grouped {
+        let entry = load_entry(entry_key, None);
+        let label = entry
+            .as_ref()
+            .and_then(|e| e.workspace_label.as_deref())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(entry_key.as_str());
+        for url in urls {
+            let Some(item) = entry
+                .as_ref()
+                .and_then(|e| e.links.iter().find(|x| &x.url == url))
+            else {
+                continue;
+            };
+            let tag = item
+                .link_ref
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| item.kind.as_str());
+            let flat_title = flatten_text(&item.title, 4000);
+            let title = if flat_title.is_empty() {
+                String::new()
+            } else {
+                format!(" {flat_title}")
+            };
+            if include_url {
+                println!("  [{tag}]{title} ({label})\n    {url}");
+            } else {
+                println!("  [{tag}]{title} ({label})");
+            }
+        }
+    }
+}
+
+fn picker_bulk_edit_links(
+    targets: &[(String, String, String)],
+    config: &AppConfig,
+) -> Result<(), PromptErr> {
+    println!("Bulk edit {} selected link(s):", targets.len());
+    print_selected_summary(targets, false);
+    let kind = prompt_optional_kind()?;
+    let raw_title = prompt_line("Title (empty to keep)", "")?;
+    let title = (!raw_title.is_empty()).then_some(raw_title.as_str());
+    if kind.is_none() && title.is_none() {
+        println!("Cancelled.");
+        return Ok(());
+    }
+    let grouped = group_targets_by_entry(targets);
+    for (entry_key, (ws_id, urls)) in &grouped {
+        let saved_entry = {
+            let _guard = lock_entry(entry_key).map_err(PromptErr::Value)?;
+            let Some(mut entry) = load_entry_strict(entry_key, None).map_err(PromptErr::Value)?
+            else {
+                continue;
+            };
+            let updated = edit_links_bulk(&mut entry, urls, kind, title, None);
+            for idx in &updated {
+                if entry.links[*idx].kind == LinkKind::Pr && entry.links[*idx].pr_state.is_none() {
+                    record_pr_state(&mut entry, *idx, config);
+                }
+            }
+            if !updated.is_empty() {
+                save_entry(&mut entry).map_err(PromptErr::Value)?;
+            }
+            entry
+        };
+        push_metadata(&saved_entry, (!ws_id.is_empty()).then_some(ws_id.as_str()));
+    }
+    Ok(())
+}
+
+fn picker_bulk_delete_links(targets: &[(String, String, String)]) -> Result<(), PromptErr> {
+    println!("Delete {} selected link(s):", targets.len());
+    print_selected_summary(targets, true);
+    let prompt = format!("Delete these {} links? [y/N]", targets.len());
+    let answer = prompt_line(&prompt, "")?.to_lowercase();
+    if answer != "y" && answer != "yes" {
+        println!("Cancelled.");
+        return Ok(());
+    }
+    let grouped = group_targets_by_entry(targets);
+    for (entry_key, (ws_id, urls)) in &grouped {
+        let saved_entry = {
+            let _guard = lock_entry(entry_key).map_err(PromptErr::Value)?;
+            let Some(mut entry) = load_entry_strict(entry_key, None).map_err(PromptErr::Value)?
+            else {
+                continue;
+            };
+            if remove_links_from_entry(&mut entry, urls, None) > 0 {
+                save_entry(&mut entry).map_err(PromptErr::Value)?;
+            }
+            entry
+        };
+        push_metadata(&saved_entry, (!ws_id.is_empty()).then_some(ws_id.as_str()));
+    }
+    Ok(())
+}
+
 fn run_interactive<F: FnOnce() -> Result<(), PromptErr>>(f: F) {
     match f() {
         Ok(()) => {}
@@ -786,6 +967,7 @@ pub fn perform_picker_action(
     fields: &[&str],
     state_file: Option<&str>,
     query: &str,
+    selected_file: Option<&str>,
     config: &AppConfig,
 ) {
     let f = |idx: usize| fields.get(idx).copied().unwrap_or("");
@@ -810,10 +992,20 @@ pub fn perform_picker_action(
             });
         }
         "edit-link" => {
-            run_interactive(|| picker_edit_link(entry_key, action_type, url, ws_id, config));
+            let targets = selected_link_targets(&parse_selected_rows(selected_file, fields));
+            if targets.len() > 1 {
+                run_interactive(|| picker_bulk_edit_links(&targets, config));
+            } else {
+                run_interactive(|| picker_edit_link(entry_key, action_type, url, ws_id, config));
+            }
         }
         "delete-link" => {
-            run_interactive(|| picker_delete_link(entry_key, action_type, url, ws_id));
+            let targets = selected_link_targets(&parse_selected_rows(selected_file, fields));
+            if targets.len() > 1 {
+                run_interactive(|| picker_bulk_delete_links(&targets));
+            } else {
+                run_interactive(|| picker_delete_link(entry_key, action_type, url, ws_id));
+            }
         }
         "move-up" | "move-down" => {
             if entry_key.is_empty() || action_type != "link" || url.is_empty() {
@@ -873,7 +1065,7 @@ pub fn perform_picker_action(
                 if action_type == "link" && !url.is_empty() {
                     open_url(url);
                 } else if !entry_key.is_empty() {
-                    perform_picker_action("edit-note", fields, state_file, "", config);
+                    perform_picker_action("edit-note", fields, state_file, "", None, config);
                 }
                 return;
             }
@@ -996,6 +1188,14 @@ pub fn cmd_picker(
     let fzf_args = vec![
         "--ansi".to_string(),
         "--no-hscroll".to_string(),
+        "--multi".to_string(),
+        "--highlight-line".to_string(),
+        "--wrap-sign=".to_string(),
+        "--preview-wrap-sign=".to_string(),
+        "--pointer=▌".to_string(),
+        "--marker=✓".to_string(),
+        "--info=inline-right".to_string(),
+        "--padding=0,1".to_string(),
         "--height=100%".to_string(),
         "--layout=reverse".to_string(),
         "--border=none".to_string(),
@@ -1004,8 +1204,9 @@ pub fn cmd_picker(
         "--with-nth=7..".to_string(),
         format!("--header={header}"),
         format!("--preview={self_bin} preview {{1}} {{3}}"),
-        "--preview-window=right:55%:wrap".to_string(),
+        "--preview-window=right:55%:wrap-word:border-left".to_string(),
         "--expect=ctrl-o,ctrl-y".to_string(),
+        "--bind=btab:toggle+down".to_string(),
         format!(
             "--bind=tab:execute-silent({toggle} mode)+reload(cat {lf})+transform-header(cat {hf})"
         ),
@@ -1017,8 +1218,8 @@ pub fn cmd_picker(
         ),
         action_bind("ctrl-e", "edit-note", ""),
         action_bind("ctrl-a", "add-link", " --query={q}"),
-        action_bind("ctrl-l", "edit-link", ""),
-        action_bind("ctrl-d", "delete-link", ""),
+        action_bind("ctrl-l", "edit-link", " --selected-file {+f}"),
+        action_bind("ctrl-d", "delete-link", " --selected-file {+f}"),
         silent_move_bind("shift-up", "move-up"),
         silent_move_bind("shift-down", "move-down"),
     ];
@@ -1050,17 +1251,85 @@ pub fn cmd_picker(
     }
     let out_lines: Vec<&str> = stdout.lines().collect();
     let pressed_key = out_lines.first().copied().unwrap_or("");
-    let selected_line = out_lines.get(1).copied().unwrap_or("");
-    if selected_line.is_empty() {
+    let selected_lines: Vec<&str> = out_lines
+        .iter()
+        .skip(1)
+        .copied()
+        .filter(|l| !l.is_empty())
+        .collect();
+    let Some(first_selected) = selected_lines.first() else {
         return Ok(());
-    }
-    let selected: Vec<&str> = selected_line.split('\t').collect();
+    };
     let sf_raw = state_file.to_string_lossy();
     let sf_str = Some(sf_raw.as_ref());
     match pressed_key {
-        "ctrl-o" => perform_picker_action("open-url", &selected, sf_str, "", config),
-        "ctrl-y" => perform_picker_action("copy-url", &selected, sf_str, "", config),
-        _ => perform_picker_action("default", &selected, sf_str, "", config),
+        "ctrl-o" => {
+            let mut seen = HashSet::new();
+            for line in &selected_lines {
+                let parts: Vec<&str> = line.split('\t').collect();
+                let url = parts.get(2).copied().unwrap_or("");
+                if !url.is_empty() && seen.insert(url) {
+                    open_url(url);
+                }
+            }
+        }
+        "ctrl-y" => {
+            let mut urls = Vec::new();
+            let mut seen = HashSet::new();
+            for line in &selected_lines {
+                let parts: Vec<&str> = line.split('\t').collect();
+                let url = parts.get(2).copied().unwrap_or("");
+                if !url.is_empty() && seen.insert(url) {
+                    urls.push(url);
+                }
+            }
+            if !urls.is_empty() {
+                copy_url(&urls.join("\n"));
+            }
+        }
+        _ => {
+            let selected: Vec<&str> = first_selected.split('\t').collect();
+            perform_picker_action("default", &selected, sf_str, "", None, config);
+        }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_and_group_selected_rows_deduplicates_links() {
+        let dir = Builder::new().tempdir().unwrap();
+        let file = dir.path().join("selected.tsv");
+        fs::write(
+            &file,
+            [
+                "ws__a\tlink\thttps://example.com/1\tw1\t\topen\tOne",
+                "ws__a\tnote\t\tw1\t\topen\tNote",
+                "ws__a\tlink\thttps://example.com/1\tw1\t\topen\tOne dup",
+                "ws__b\tlink\thttps://example.com/2\tw2\t\topen\tTwo",
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let rows = parse_selected_rows(Some(file.to_str().unwrap()), &[]);
+        let targets = selected_link_targets(&rows);
+        assert_eq!(targets.len(), 2);
+        let grouped = group_targets_by_entry(&targets);
+        assert_eq!(
+            grouped.get("ws__a"),
+            Some(&("w1".to_string(), vec!["https://example.com/1".to_string()]))
+        );
+        assert_eq!(
+            grouped.get("ws__b"),
+            Some(&("w2".to_string(), vec!["https://example.com/2".to_string()]))
+        );
+    }
+
+    #[test]
+    fn flatten_text_collapses_newlines_and_whitespace() {
+        assert_eq!(flatten_text("Line one\n  Line\ttwo\r\n", 4000), "Line one Line two");
+    }
 }

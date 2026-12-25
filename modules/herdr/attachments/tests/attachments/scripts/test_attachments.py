@@ -918,9 +918,12 @@ exec "{REAL_GIT}" "$@"
         fzf_cmd = json.loads(self.fzf_argv_file.read_text(encoding="utf-8"))
         binds = {arg.split(":", 1)[0]: arg for arg in fzf_cmd if arg.startswith("--bind=")}
         self.assertIn("--query={q} add-link {1} {2}", binds["--bind=ctrl-a"])
-        self.assertIn("edit-link {1} {2}", binds["--bind=ctrl-l"])
-        self.assertIn("delete-link {1} {2}", binds["--bind=ctrl-d"])
+        self.assertIn("--selected-file {+f} edit-link {1} {2}", binds["--bind=ctrl-l"])
+        self.assertIn("--selected-file {+f} delete-link {1} {2}", binds["--bind=ctrl-d"])
         self.assertIn("edit-note {1} {2}", binds["--bind=ctrl-e"])
+        self.assertEqual(binds["--bind=btab"], "--bind=btab:toggle+down")
+        for flag in ("--multi", "--highlight-line", "--wrap-sign=", "--preview-wrap-sign=", "--marker=✓"):
+            self.assertIn(flag, fzf_cmd)
         for key in ("ctrl-a", "ctrl-l", "ctrl-d", "ctrl-e"):
             self.assertIn("+reload(", binds[f"--bind={key}"])
         for key in ("tab", "ctrl-h"):
