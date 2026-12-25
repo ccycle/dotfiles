@@ -69,6 +69,20 @@ HERDR_CONFIG_PATH=$PWD/modules/herdr/config.toml HERDR_ACTIVE_WORKSPACE_ID=$HERD
 
 A PR report for a herdr TUI change includes this command, adapted to the changed script.
 
+## Trying the Whole Config in a Nested Session
+
+To try a worktree's unmerged keybindings and the scripts they call, start a throwaway herdr:
+
+```bash
+.agents/skills/cli-shortcut-snapshot/scripts/try-config.sh start
+.agents/skills/cli-shortcut-snapshot/scripts/try-config.sh stop
+```
+
+`start` prints an attach command that works from inside a herdr tab; the inner prefix is `ctrl+a`.
+
+- The config is a copy taken at `start`; restart after editing it. Edits to scripts apply immediately.
+- Plugins, installed commands and their state are the deployed ones, shared with the live session.
+
 ## Adding a New Test
 
 1. Write a `.tape` file in `tests/cli-shortcut-snapshot/tapes/` that

@@ -45,7 +45,8 @@ would test main's bindings and a broken binding would surface only after merge.
 
 The config calls deployed scripts (`$HOME/.config/herdr/scripts/<name>`), which
 [modules/herdr/home.nix](../../modules/herdr/home.nix) symlinks to the main checkout.
-`run.sh` therefore writes a copy of the config with each such path rewritten to
+[worktree-config.sh](../../.agents/skills/cli-shortcut-snapshot/scripts/worktree-config.sh)
+therefore writes a copy of the config with each such path rewritten to
 the checkout's own `modules/herdr/<name>`, so a tape exercises the branch's scripts too.
 
 ### The Nested-herdr Guard
