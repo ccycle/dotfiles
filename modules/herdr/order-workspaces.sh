@@ -11,7 +11,7 @@ esac
 
 socket=${HERDR_SOCKET_PATH:?run from a herdr keybinding, which sets HERDR_SOCKET_PATH}
 focused=${HERDR_ACTIVE_WORKSPACE_ID:?run from a herdr keybinding, which sets HERDR_ACTIVE_WORKSPACE_ID}
-herdr=${HERDR_BIN_PATH:?run from a herdr keybinding, which sets HERDR_BIN_PATH}
+herdr=${HERDR_BIN_PATH:?run from a herdr keybinding, which sets HERDR_BIN_PATH; PATH is not used because the keybinding shell inherits whatever environment the herdr server started in}
 pins_file="${socket%.sock}.pins"
 touch "$pins_file"
 

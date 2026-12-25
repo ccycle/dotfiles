@@ -92,4 +92,13 @@ expect "unpinning drops the repo block pin" '["w10","wKJ","wB","wN1","wN2","w1"]
 reported "pin marker cleared" "report-metadata wN2 --source workspace-pins --clear-token pinned"
 reported "stale divider cleared" "report-metadata w1 --source workspace-pins --clear-token pin_divider"
 
+printf '#!/bin/sh\necho "$*" >>"$META"\n' >"$tmp/bin/herdr"
+chmod +x "$tmp/bin/herdr"
+: >"$META"
+fixture wN1
+if HERDR_BIN_PATH= "$here/order-workspaces.sh" pin 2>/dev/null || [ -s "$META" ]; then
+  echo "FAIL herdr must come from HERDR_BIN_PATH, never PATH: the keybinding shell inherits whatever environment the herdr server started in"
+  failures=$((failures + 1))
+else echo "ok   refuses to run without HERDR_BIN_PATH instead of calling herdr from PATH"; fi
+
 exit "$failures"

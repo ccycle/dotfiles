@@ -154,12 +154,9 @@ herdr 0.9.5 has no pin and no workspace-move key, but its socket API takes `work
 [order-workspaces.sh](order-workspaces.sh) uses it for grouping, pinning and moving up/down.
 
 - herdr's list order is the only stored order. New workspaces and worktrees are appended at the end, so they land below the pinned ones on their own, and the script needs no hook on creation.
-- Pins are a list of workspace IDs in `herdr.pins` next to the session socket. IDs and list order survive a server restart, while metadata tokens do not, so the 📌 token is only a display cache, refreshed on every run. Closed workspaces are dropped from the file on the next run.
+- Pins are stored as workspace IDs because IDs and list order survive a server restart while metadata tokens do not, so the 📌 token is only a display cache, refreshed on every run.
 - The sidebar draws every workspace of one repo as one block, at the position of the block's earliest member, wherever the others sit in the list. Inside a block the primary workspaces come first and the linked worktrees nest under the last primary in list order; neither the older ID nor the `worktree open` source decides it. So the script reorders the sidebar's own units, whole repo blocks and the worktrees within a block, and a worktree cannot leave its repo block.
-- Pinning a worktree pins its whole block, because the worktree cannot leave the block and pinning it should still bring it to the top. Inside the block it goes above its unpinned siblings.
-- Moves do not cross the pinned/unpinned boundary, so the pinned area only changes through pin and unpin.
 - The sidebar has fixed sections (spaces and agents), so pinned workspaces cannot get a section of their own without an upstream change. Instead, a `$pin_divider` token on the last pinned workspace draws a line in a third sidebar row; the row takes no space on workspaces without the token.
-- The script calls herdr through `HERDR_BIN_PATH`, which herdr sets for keybinding commands, because the keybinding shell's PATH depends on the environment the server started in.
 
 ## Isolated Testing
 
