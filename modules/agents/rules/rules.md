@@ -128,4 +128,21 @@ When running in a Herdr workspace or worktree and `herdr-attachments` is in `PAT
 - Set a one-line goal when starting from an issue, PR, alert, or prompt: `herdr-attachments set-summary "<goal>"`.
 - Record key links as they arise, including PR, issue, and ticket URLs the user gives you (GitHub, Forgejo, Linear, ...): `herdr-attachments add <url> --kind <pr|issue|report|preview|note|doc|ref> --title "<short title>"`. Always pass `--kind`: `pr` and `issue` are inferred only from GitHub/Forgejo PR and issue URLs and Linear issue URLs, so any other tracker URL is stored as `ref`.
 - Before creating a new worktree for a URL or PR/issue number, check `herdr-attachments find <url-or-ref>` for an existing workspace.
-- At each milestone (PR opened, handoff, task finished or abandoned), append a few lines on what was done, what was decided, and what remains: `herdr-attachments note --append "<YYYY-MM-DD: summary>"`. Always pass `--append`; without it the note is overwritten.
+- The workspace note is mandatory: the user opens it (`prefix+u`) to see at a glance what the workspace is doing.
+  Write it as soon as the task is understood, and rewrite it whenever the state changes (plan decided, PR opened, blocked, waiting on the user, finished, abandoned), before ending the turn.
+  Only the agent that owns the workspace's task writes it, not its subagents or helpers.
+
+The summary (`set-summary`) holds the goal and changes only when the goal does; the note holds the state and does not repeat the goal.
+The note has three status lines of one short sentence each, then a blank line and at most five dated history lines, newest first:
+
+```bash
+herdr-attachments note 'Now: <what is happening>
+Next: <what remains>
+Waiting on: <person, event, or "nothing">
+
+<YYYY-MM-DD>: <decision or milestone>'
+```
+
+`note` without `--append` replaces the whole note, which is what keeps it short, so read the current one with `herdr-attachments show` first and carry over what still matters.
+Lines in another shape (a dispatch record, the user's own edit) move into the history.
+When the history is full, drop the oldest line; anything that must outlive it belongs in the PR or issue.
