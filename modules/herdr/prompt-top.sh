@@ -1,19 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 trap 'exit 0' INT
+unsent="${XDG_STATE_HOME:-$HOME/.local/state}/herdr/prompt-top-unsent"
+
+if [[ ${1-} == --deliver ]]; then
+  file=$2
+  fail() {
+    echo "$1" >>"$file.log"
+    mv "$file" "$file.failed"
+    herdr notification show "Prompt not sent to top" --body "$1 (text kept in $file.failed)" --sound request
+    exit 1
+  }
+  pane=$("$(dirname "$0")/open-top.sh" --background 2>"$file.log") || fail "could not start a new top agent"
+  out=$(herdr agent prompt "$pane" "$(<"$file")" 2>&1) || fail "$out"
+  rm "$file" "$file.log"
+  exit 0
+fi
 
 echo "Send to top: Enter sends, Esc or Ctrl-C cancels"
 bind 'set keyseq-timeout 100' 2>/dev/null
 bind '"\e": "\C-a\C-k\C-d"' 2>/dev/null
+mkdir -p "$unsent"
+if compgen -G "$unsent/*.failed" >/dev/null; then echo "Unsent prompts are kept in $unsent"; fi
 IFS= read -r -e -p "> " text || exit 0
 [[ $text =~ [^[:space:]] ]] || exit 0
 
-fail() {
-  echo "$1"
-  echo "Open top with prefix+shift+t. Press Enter to close."
-  read -r _ </dev/tty || true
-  exit 1
-}
-
-pane=$("$(dirname "$0")/open-top.sh" --background) || fail "could not start a new top agent"
-out=$(herdr agent prompt "$pane" "$text" 2>&1) || fail "$out"
+file=$(mktemp "$unsent/prompt.XXXXXX")
+printf '%s\n' "$text" >"$file"
+trap '' HUP
+lockf -k "$unsent/.lock" "$0" --deliver "$file" </dev/null >/dev/null 2>&1 &

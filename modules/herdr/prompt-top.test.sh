@@ -18,19 +18,29 @@ mkdir -p "$tmp/bin"
 cp "$here/prompt-top.sh" "$tmp/bin/"
 cat >"$tmp/bin/open-top.sh" <<'STUB'
 #!/bin/sh
+sleep 1
 echo "open-top $*" >>"$CALLS"
 echo w2:p1
 STUB
 cat >"$tmp/bin/herdr" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$CALLS"
+case $1 in notification) exit 0 ;; esac
 [ -z "${BLOCKED-}" ] || { echo agent_blocked >&2; exit 1; }
 echo '{"result":{}}'
 STUB
 chmod +x "$tmp/bin/"*
 runtime_inputs=$(nix build --inputs-from "$(git -C "$here" rev-parse --show-toplevel)" \
   nixpkgs#bashInteractive --no-link --print-out-paths | grep -v -- '-man$' | sed 's|$|/bin|' | paste -sd: -)
-export PATH="$tmp/bin:$runtime_inputs:$PATH" CALLS="$tmp/calls"
+export PATH="$tmp/bin:$runtime_inputs:$PATH" CALLS="$tmp/calls" XDG_STATE_HOME="$tmp/state"
+unsent="$tmp/state/herdr/prompt-top-unsent"
+delivered() {
+  for _ in {1..100}; do
+    compgen -G "$unsent/prompt.??????" >/dev/null || return 0
+    sleep 0.1
+  done
+  return 1
+}
 
 run() {
   : >"$CALLS"
@@ -83,18 +93,27 @@ run_tty idea $'\e[D' $'\e'
 check "Esc mid-text: exits 0" [ "$status" -eq 0 ]
 check "Esc mid-text: calls nothing" [ ! -s "$CALLS" ]
 run_tty ac $'\e[D' b $'\r'
+check "popup on a pty exits 0" [ "$status" -eq 0 ]
+check "popup closes before delivery" [ ! -s "$CALLS" ]
+check "delivery survives the popup's hangup" delivered
 check "arrow keys still edit" grep -qx 'agent prompt w2:p1 abc' "$CALLS"
 
 run 'fix the "quoted" $thing\n'
 check "submit exits 0" [ "$status" -eq 0 ]
+check "delivery finishes" delivered
 check "starts a new top agent, then submits to its pane" [ "$(cat "$CALLS")" = 'open-top --background
 agent prompt w2:p1 fix the "quoted" $thing' ]
+check "delivered text is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
 
 export BLOCKED=1
 run 'idea\n'
-check "blocked agent exits non-zero" [ "$status" -ne 0 ]
-check "blocked agent is reported" grep -q agent_blocked <<<"$out"
-check "failure points at prefix+shift+t" grep -q 'prefix+shift+t' <<<"$out"
+check "submit to a blocked agent still closes" [ "$status" -eq 0 ]
+check "failed delivery finishes" delivered
+sleep 0.5
+check "failure is notified" grep -q '^notification show .*agent_blocked' "$CALLS"
+check "failed text is kept" grep -qx idea "$unsent"/prompt.*.failed
+run ''
+check "next popup points at the kept text" grep -qF "$unsent" <<<"$out"
 
 [ "$failures" -eq 0 ] && echo "all passed" || {
   echo "$failures failed"

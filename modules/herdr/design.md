@@ -139,7 +139,10 @@ The top screen is one workspace labelled `top` whose tabs each run a chat agent 
 It only takes requests: every change goes to its own herdr worktree, so top is always free for the next one.
 herdr restores workspaces across restarts, so nothing keeps it alive; prefix+shift+t ([open-top.sh](open-top.sh)) focuses it, recreates it when it was closed, and opens a new tab with another agent when top already has one.
 prefix+t ([prompt-top.sh](prompt-top.sh)) captures a request in a popup and submits it to a new agent in its own unfocused top tab, so requests do not pile into one conversation and an idea costs no context switch.
-It does not wait for the reply, and it takes input only: the popup closes once the agent is ready and has the request, because attaching to it there would keep the popup open over the work it was meant not to interrupt.
+It does not wait for the reply or for delivery: the popup closes on submit, because waiting for an agent to start would hold up the work it was meant not to interrupt.
+Delivery therefore outlives the popup, and herdr kills a popup's plain background jobs, so it ignores SIGHUP.
+Nobody is watching it, so a failure raises a toast and keeps the text on disk; deliveries take turns because concurrent ones would claim the same agent name.
+Toasts need `ui.toast.delivery` set: with herdr's default, `notification show` reports success and draws nothing.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
 The agent kind is therefore not checked at build time.
