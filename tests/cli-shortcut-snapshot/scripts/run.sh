@@ -133,7 +133,7 @@ WORKTREE_CONFIG="$WORK_DIR/herdr-config.toml"
 "$REPO_ROOT/.agents/skills/cli-shortcut-snapshot/scripts/rewrite-config.sh" >"$WORKTREE_CONFIG"
 
 env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
-  HERDR_CONFIG_PATH="$WORKTREE_CONFIG" \
+  HERDR_CONFIG_PATH="$WORKTREE_CONFIG" PROMPT_COMMAND="set +m" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
   timeout --foreground --kill-after=10 300 vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 
