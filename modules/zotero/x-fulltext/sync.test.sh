@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+exec python3 -I - "$here" "$work" <<'EOF'
+import io, json, os, sys, urllib.error
+
+here, work = sys.argv[1:]
+sys.path.insert(0, here)
+import sync
+
+sync.FX_DELAY_SECONDS = 0
+fixture = lambda name: open(os.path.join(here, "fixtures", name), "rb").read()
+LIB = "https://api.zotero.org/users/12345"
+FAILING_POST = "https://api.fxtwitter.com/rS_alonewolf/status/2135389902690787621"
+
+
+def fake_api(fx_down):
+    posts, fetched = [], []
+
+    def request(method, url, headers, body=None):
+        assert headers.get("Zotero-API-Key", "test-key") == "test-key", headers
+        if method == "POST":
+            assert url == f"{LIB}/items", url
+            posts.extend(json.loads(body))
+            return {}, json.dumps({"successful": {}, "failed": {}}).encode()
+        if url == "https://api.zotero.org/keys/current":
+            return {}, b'{"userID": 12345}'
+        if url.startswith(f"{LIB}/items/top?since="):
+            items = json.loads(fixture("zotero-items-top.json"))
+            return {"Last-Modified-Version": "4500", "Total-Results": str(len(items))}, json.dumps(items).encode()
+        if url.startswith(f"{LIB}/items?itemType=note&tag=x-fulltext"):
+            return {"Last-Modified-Version": "4500", "Total-Results": "1"}, fixture("zotero-notes-tagged.json")
+        if url.startswith("https://api.fxtwitter.com/"):
+            fetched.append(url)
+            if url == FAILING_POST and fx_down:
+                raise urllib.error.HTTPError(url, 502, "Bad Gateway", {}, io.BytesIO(b""))
+            if url.endswith("/ryuzee/status/2051081853738828257"):
+                return {}, fixture("fxtwitter-article.json")
+            return {}, fixture("fxtwitter-note-tweet.json")
+        raise AssertionError(f"unexpected request {method} {url}")
+
+    sync.request = request
+    return posts, fetched
+
+
+failures = 0
+
+
+def check(name, cond):
+    global failures
+    print(("ok   " if cond else "FAIL ") + name)
+    failures += 0 if cond else 1
+
+
+state = os.path.join(work, "state", "version")
+
+posts, fetched = fake_api(fx_down=True)
+rc = sync.run("test-key", state)
+by_parent = {n["parentItem"]: n for n in posts}
+check("fxtwitter failure exits non-zero", rc == 1)
+check("fxtwitter failure leaves the item untouched", "CVRG5NFJ" not in by_parent)
+check("failed run does not advance the library version", not os.path.exists(state))
+check("new X item gets a tagged note", "TR333HK2" in by_parent and by_parent["TR333HK2"]["tags"] == [{"tag": "x-fulltext"}])
+note = by_parent.get("TR333HK2", {}).get("note", "")
+check("note carries the full post text beyond the stored title", "最大でも以下の5つしか与えない" in note and len(note) > 600)
+check("note carries author, date and post URL", "(@cu30rry_)" in note and "Dec 22" in note and 'href="https://x.com/cu30rry_/status/2135322203365220688"' in note)
+check("note carries the quoted post", "<blockquote>" in note and "ClaudeDevs" in note)
+article = by_parent.get("9N97JXK4", {}).get("note", "")
+check("X article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
+check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_parent and not any("bcherny" in u for u in fetched))
+check("non-X item is ignored", "5HA9VBMH" not in by_parent)
+
+posts, fetched = fake_api(fx_down=False)
+rc = sync.run("test-key", state)
+check("rerun after recovery exits 0", rc == 0)
+check("rerun writes the state file", os.path.exists(state) and open(state).read().strip() == "4500")
+
+sys.exit(failures)
+EOF

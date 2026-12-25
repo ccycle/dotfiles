@@ -50,6 +50,7 @@
     ./tailscale/darwin.nix
     ./tart/darwin.nix
     ./token-usage/darwin.nix
+    ./zotero/darwin.nix
     ./zsh/darwin.nix
   ];
 }

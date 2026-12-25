@@ -1,0 +1,32 @@
+# Zotero X Full-Text Design
+
+## Purpose
+
+X posts saved to Zotero from the iOS app or the web library arrive as items with a title cut near 280 characters and no children, so long posts and X articles cannot be found by their full text. This job adds the full text as a child note, server-side, so nothing changes in how the user saves posts.
+
+## Non-Goals
+
+- Archiving images, video, or the page layout of a post.
+- Keeping a note in step with later edits or deletion of the post: a post gets one note, once.
+- Posts saved without an `x.com` or `twitter.com` status URL.
+
+## Why This Structure
+
+- The text goes into a child note, not an HTML snapshot attachment. Every Zotero client, the iOS app included, searches note text; attachment full text is indexed only by the desktop app, and attachment files count against the storage quota.
+- A tag on the note marks the job's own work. Whether an item is done is one tag query per run, so reruns and the backfill stay idempotent. A note the user adds by hand with the same tag counts as done too, which is how to silence a post that can no longer be fetched.
+- The job polls the Web API with `since=<library version>` on a launchd schedule instead of listening on the streaming API. Nothing has to stay resident, a missed run just catches up on the next one, and the first run with no saved version is the backfill.
+- The saved library version advances only when a run has no failures, so a failed item is retried on every run until it succeeds or is marked done.
+- Failures are exit codes. A non-zero exit of a launchd job this repo defines already raises the `LaunchdJobFailed` alert, so the job adds no metric of its own; the log names the item and the reason.
+- The userID comes from the API key itself, so the key is the only per-user input.
+
+## Rejected Alternatives
+
+- **The Zotero local API (port 23119)**: it is read-only.
+- **`cdn.syndication.twimg.com`**: it returned no text for these posts.
+- **A SingleFile snapshot workflow on the phone**: manual per post, and the iOS app cannot save snapshots (zotero-ios issue #597).
+
+## Constraints
+
+- The text comes from fxtwitter (`api.fxtwitter.com`), an unauthenticated third-party service that scrapes X. It can disappear, be rate-limited, or change its JSON shape without notice. Any of these makes every new X item fail: the job exits non-zero, the alert fires, the items stay without notes, and they are filled in once fxtwitter works again. A deleted or private post keeps failing until it is silenced as described above.
+- Whether fxtwitter returns the complete text of every long post was only spot-checked against posts whose stored title was shorter.
+- The Web API key needs write access to the user's library and lives in sops: a launchd job cannot use the bws-agent path because that needs an unlocked rbw.

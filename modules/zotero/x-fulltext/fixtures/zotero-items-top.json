@@ -1,0 +1,57 @@
+[
+  {
+    "key": "TR333HK2",
+    "version": 4345,
+    "data": {
+      "key": "TR333HK2",
+      "version": 4345,
+      "itemType": "forumPost",
+      "title": "Opus 5.6 の公式ガイド！ 重要な点は2つで、どれも pstack がずっと主張していたことだ 1. 自己検証機能を与える 2. ゴールと完了条件だけ渡し、具体的な手順は与えない 細かく指示を小出しにするより、ゴールと完了条件を最初に渡してエージェント自身に直させる方が、結果的に速くて正確な結果が得られることが、ここでも示された なので、pstack の良い依頼文の書き方にある通り、プロンプトには最大でも以下の5つしか与えないようにする方がエージェントのパフォーマンスは上がるという事だ 1. ゴール ･･･ 何を実現したいか・何が問題になっているか 2",
+      "url": "https://x.com/cu30rry_/status/2135322203365220688"
+    }
+  },
+  {
+    "key": "QR8Z3ZZC",
+    "version": 4417,
+    "data": {
+      "key": "QR8Z3ZZC",
+      "version": 4417,
+      "itemType": "forumPost",
+      "title": "I created Claude Code in 2024. Since then, the team has shipped so many new features, and the model has become way more capable. A lot has changed since the last time I shared how I use Claude Code. The way I use it now is different than how I used it a year ago. So here goes.",
+      "url": "https://x.com/bcherny/status/2135821781680509089"
+    }
+  },
+  {
+    "key": "5HA9VBMH",
+    "version": 4421,
+    "data": {
+      "key": "5HA9VBMH",
+      "version": 4421,
+      "itemType": "webpage",
+      "title": "1Password はどうやって侵害されたのか、そこから学ぶこと",
+      "url": "https://blog.jxck.io/entries/2026-12-22/1password-incident.html"
+    }
+  },
+  {
+    "key": "CVRG5NFJ",
+    "version": 4348,
+    "data": {
+      "key": "CVRG5NFJ",
+      "version": 4348,
+      "itemType": "forumPost",
+      "title": "AIエージェントに自分の失敗を反省させ、改善を繰り返させたら、むしろ性能が低下したらしい。 しかも、既存の自己改善手法12種類のうち10種類で。 Claude CodeやCodexが同じミスを繰り返さないように、失敗するたびにCLAUDE.mdやAGENTS.md、Skillsを更新させている人、結構いるんじゃないか？ 今回、こうしたAIエージェントの自己改善に関する研究が公開された。 ■ 何が問題なのか ある仕事で失敗しないように追加したルールが、別の仕事ではかえって邪魔になる。 実際に、特定の課題を使ってAIエージェントに自己改善を繰",
+      "url": "https://x.com/rS_alonewolf/status/2135389902690787621"
+    }
+  },
+  {
+    "key": "9N97JXK4",
+    "version": 3001,
+    "data": {
+      "key": "9N97JXK4",
+      "version": 3001,
+      "itemType": "forumPost",
+      "title": "機能追加と機能削除の非対称性",
+      "url": "https://x.com/ryuzee/status/2051081853738828257"
+    }
+  }
+]
