@@ -167,6 +167,18 @@ Rejected: `--disallowedTools` in top.env (lost on restore, and a second copy of 
 
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
 
+## Workspace Pins and Order
+
+herdr 0.9.5 has no pin and no workspace-move key, but its socket API takes `workspace.move_block`, and the sidebar draws the list in that order.
+[order-workspaces.sh](order-workspaces.sh) uses it for grouping, pinning and moving up/down.
+
+- herdr's list order is the only stored order. New workspaces and worktrees are appended at the end, so they land below the pinned ones on their own, and the script needs no hook on creation.
+- Pins are a list of workspace IDs in `herdr.pins` next to the session socket. IDs and list order survive a server restart, while metadata tokens do not, so the 📌 token is only a display cache, refreshed on every run. Closed workspaces are dropped from the file on the next run.
+- The sidebar always nests a linked worktree under one primary workspace of its repo, wherever the worktree sits in the list, and draws the group at its earliest member. So the script reorders the sidebar's own units, top-level entries and the worktrees within a group; a worktree cannot be moved out of its repo group.
+- With two primaries for one repo (the `top` workspace and the main checkout), herdr nested the worktrees under the older one (smaller ID), even when the newer one came first in the list or was the `worktree open` source. The script picks the parent by that rule.
+- Pinning a worktree pins its whole group, because the worktree cannot leave its group and pinning it should still bring it to the top. Inside the group it goes above its unpinned siblings.
+- Moves do not cross the pinned/unpinned boundary, so the pinned block only changes through pin and unpin.
+
 ## Isolated Testing
 
 Keybindings, popups and link handlers are tested against a throwaway server driven by [herdr-drive.py](../../.agents/skills/cli-shortcut-snapshot/scripts/herdr-drive.py), never the live session.

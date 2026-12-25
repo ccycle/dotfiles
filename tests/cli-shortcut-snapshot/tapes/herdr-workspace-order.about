@@ -1,0 +1,3 @@
+title: herdr ワークスペースのピン留めと並べ替え
+description: worktree ワークスペース feat-b を prefix+ctrl+p でピン留めすると、親の app グループごと一覧の先頭へ移り、feat-b は兄弟の先頭に 📌 付きで並ぶ。続いて infra で prefix+shift+up を 3 回押すと 2 段上がり、ピン留めしたグループの上には出ない。最終行の ORDER が herdr の一覧順を示す。
+transcript: no

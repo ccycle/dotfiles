@@ -21,6 +21,7 @@ rows = [
   [
     "state_icon",
     "workspace",
+    "$pinned",
   ],
   [
     { token = "$attachments_sync", fg = "#e3b341", dim = false },
@@ -87,12 +88,29 @@ command = 'vi "$HOME/Obsidian/zettelkasten/herdr-memo.md"'
 width = "70%"
 height = "70%"
 
-# Put workspaces whose labels share a prefix next to each other.
 [[keys.command]]
 key = "prefix+a"
 type = "shell"
 description = "group workspaces by prefix"
-command = "$HOME/.config/herdr/scripts/group-workspaces.sh"
+command = "$HOME/.config/herdr/scripts/order-workspaces.sh group"
+
+[[keys.command]]
+key = "prefix+ctrl+p"
+type = "shell"
+description = "pin or unpin workspace"
+command = "$HOME/.config/herdr/scripts/order-workspaces.sh pin"
+
+[[keys.command]]
+key = "prefix+shift+up"
+type = "shell"
+description = "move workspace up"
+command = "$HOME/.config/herdr/scripts/order-workspaces.sh up"
+
+[[keys.command]]
+key = "prefix+shift+down"
+type = "shell"
+description = "move workspace down"
+command = "$HOME/.config/herdr/scripts/order-workspaces.sh down"
 
 [[keys.command]]
 key = "prefix+i"
