@@ -44,6 +44,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      api="$(~/.claude/skills/forgejo-create-pr/scripts/api-url.sh <remote>)"
      host="${api#https://}"; host="${host%%/*}"; repo="${api#*/api/v1/repos/}"
      ```
+   - Run `fj pr create` in the foreground, never in one command with the step-8 CI wait: Claude Code's PR-registering hook reads the new PR number from the command's output, which a background command does not have yet.
    - The title is a positional argument; there is no `--title` flag:
      ```bash
      fj -H "$host" pr create --repo "$repo" --base <base> --head <branch> "<title>" --body "<body>"
