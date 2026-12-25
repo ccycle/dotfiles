@@ -1,0 +1,28 @@
+\[\]> \[\]
+ ┌Herdr Omni──────────────────────────────────────────────────────────────────────────────────┐
+ │ Herdr Omni <version> Ctrl+Y preview · tab switch · esc │
+ │ Search · @ workspaces · > agents · : actions │
+ │ [All] (37) Workspaces (1) Agents (0) Tabs (0) Actions (36) │
+ │ │
+ │ Workspaces │
+ │ ┃◇ repo ◧ │
+ │ → View all Workspaces (1) │
+ │ Actions │
+ │ ◇ New workspace prefix+shift+n │
+ │ ◇ Rename workspace prefix+shift+w │
+ │ × Close workspace prefix+shift+d │
+ │ ← Previous workspace │
+ │ → Next workspace │
+ │ → View all Actions (36) │
+ │ │
+ │ Workspace overview │
+ │ 1 tabs · 1 panes │
+ │ Expand · Ctrl+O PgUp/Dn scroll │
+ │ Branch: demo │
+ │ Path: <tmp> │
+ │ │
+ │ ▣ 1 · 1 panes │
+ │ w1:p1 │
+ │ │
+ │ enter/click select ↑/↓ move Ctrl+F · Search session content 37 results │
+ └────────────────────────────────────────────────────────────────────────────────────────────┘

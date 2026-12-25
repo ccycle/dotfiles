@@ -11,6 +11,12 @@ Set FontSize 16
 Set Width 1200
 Set Height 700
 
+Hide
+Type `cd "$(mktemp -d)" && git init -q -b demo && printf 'hello\nreviewr\n' >greeting.txt && clear`
+Enter
+Sleep 500ms
+Show
+
 Type "herdr --session $SESSION_NAME"
 Enter
 Wait+Screen@60s /\]>/

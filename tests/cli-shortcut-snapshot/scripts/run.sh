@@ -4,6 +4,9 @@
 # Modes:
 #   run.sh [tape]          Record .webm for human review (default)
 #   run.sh --check [tape]  Run tape, assert structural markers from .assertions file
+#                          and compare the normalized last frame with the .golden file
+#   run.sh --update-golden [tape]
+#                          Same as --check, but write the .golden file instead of comparing
 #   run.sh --check --video <path> [--frame <path>] [tape]
 #                          Same, and keep the recording (format by extension) and the last text frame
 #
@@ -15,12 +18,18 @@ SUITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$SUITE_DIR/../.." && pwd)"
 
 MODE="record"
+UPDATE_GOLDEN=no
 VIDEO_OUT=""
 FRAME_OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --check)
     MODE="check"
+    shift
+    ;;
+  --update-golden)
+    MODE="check"
+    UPDATE_GOLDEN=yes
     shift
     ;;
   --video | --frame)
@@ -49,8 +58,16 @@ fi
 TAPE_NAME="$(basename "$TAPE" .tape)"
 TAPE_DIR="$(cd "$(dirname "$TAPE")" && pwd)"
 ASSERTIONS_FILE="$TAPE_DIR/${TAPE_NAME}.assertions"
+GOLDEN_FILE="$TAPE_DIR/${TAPE_NAME}.golden"
 
-BRANCH_SLUG="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD | tr '/' '-')"
+BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"
+BRANCH_SLUG="$(tr '/' '-' <<<"$BRANCH")"
+if [ "$MODE" = "check" ] && [ "$(basename "$REPO_ROOT")" != "$BRANCH" ]; then
+  echo "--check compares goldens with herdr's workspace label, the checkout's directory name," >&2
+  echo "so the checkout must be named after its branch (herdr worktree layout, as CI checks out):" >&2
+  echo "  directory $(basename "$REPO_ROOT"), branch $BRANCH" >&2
+  exit 1
+fi
 SERVICE_NAME="cli-shortcut-snapshot/${TAPE_NAME}"
 REPORTS_BASE_DIR="/var/lib/static-reports"
 REPORTS_DIR="$REPORTS_BASE_DIR/${BRANCH_SLUG}/${SERVICE_NAME}"
@@ -144,11 +161,45 @@ while IFS= read -r pattern; do
   fi
 done <"$ASSERTIONS_FILE"
 
-if [ "$failed" -eq 0 ]; then
-  echo "PASS: ${TAPE_NAME} — all assertions matched." >&2
-else
+if [ "$failed" -ne 0 ]; then
   echo "" >&2
   echo "Last frame was:" >&2
   cat "$FRAME" >&2
   exit 1
 fi
+
+NORMALIZED="$WORK_DIR/normalized-frame.txt"
+BRANCH="$BRANCH" perl -CSD -Mutf8 -ne '
+  BEGIN {
+    my $b = $ENV{BRANCH};
+    my @names = ($b, map { substr($b, 0, $_) . "…" } reverse 2 .. length($b) - 1);
+    $branch_re = join "|", map { quotemeta } @names;
+  }
+  s/$branch_re/<branch>/g;
+  s{(?:/private)?(?:/tmp|/var/folders)/\S+}{<tmp>}g;
+  s/\btmp\.\w+/<tmp>/g;
+  s/[⟳⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ?//g;
+  s/ ?[↑↓]\d+//g;
+  s/\b[0-9a-f]{7,40}\b/<sha>/g;
+  s/\b\d+(?:\.\d+)?(?:ms|s)\b/<duration>/g;
+  s/\bv\d+(?:\.\d+)+\b/<version>/g;
+  s/ +/ /g;
+  s/ +$//;
+  print;
+' "$FRAME" >"$NORMALIZED"
+
+if [ "$UPDATE_GOLDEN" = yes ]; then
+  cp "$NORMALIZED" "$GOLDEN_FILE"
+  echo "UPDATED: ${GOLDEN_FILE#"$REPO_ROOT/"}" >&2
+  exit 0
+fi
+if [ ! -f "$GOLDEN_FILE" ]; then
+  echo "FAIL: no golden file for ${TAPE_NAME}; create it with --update-golden" >&2
+  echo "  expected: ${GOLDEN_FILE#"$REPO_ROOT/"}" >&2
+  exit 1
+fi
+if ! diff -u --label "golden ${GOLDEN_FILE#"$REPO_ROOT/"}" --label "last frame (normalized)" "$GOLDEN_FILE" "$NORMALIZED" >&2; then
+  echo "FAIL: ${TAPE_NAME} — last frame differs from its golden (accept the new frame with --update-golden)" >&2
+  exit 1
+fi
+echo "PASS: ${TAPE_NAME} — assertions and golden matched." >&2

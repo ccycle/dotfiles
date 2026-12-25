@@ -32,7 +32,7 @@ EOF
 cat >"$repo/$file"
 (cd "$repo" && SOPS_AGE_KEY_FILE="$key" sops -e -i --age "$pub" "$file")
 
-git -C "$repo" init -q
+git -C "$repo" init -q -b main
 git -C "$repo" config user.name test
 git -C "$repo" config user.email test@invalid
 git -C "$repo" config commit.gpgsign false

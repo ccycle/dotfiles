@@ -1,0 +1,30 @@
+ spaces │ORDER: app feat-b feat-a infra <branch> notes
+ │\[\]> \[\]
+ · app ▾│
+ ├─ · feat-b · 📌 │
+ └─ · feat-a │
+ ──────────── │
+ · infra │
+ · <branch> │
+ <branch> │
+ · notes │
+ │
+ │
+ │
+ │
+ new menu│
+─────────────────────────│
+ agents grouped│
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ «│

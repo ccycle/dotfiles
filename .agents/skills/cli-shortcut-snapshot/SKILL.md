@@ -9,9 +9,12 @@ Tests and records a CLI's configured shortcut actually firing, using VHS
 tape files. Three modes:
 
 - **`--check`** (automated): runs the tape, extracts the last text frame,
-  and asserts structural markers from a `.assertions` file (e.g. "reviewr
-  panel opened", "header rendered"). Replaces the former pytest-based
-  Tier B.
+  asserts structural markers from a `.assertions` file (e.g. "reviewr
+  panel opened", "header rendered"), and compares the normalized frame with
+  the tape's `.golden` file. Replaces the former pytest-based Tier B.
+- **`--update-golden`**: same run, but writes the `.golden` file. Use it when
+  a change alters a tape's frame on purpose; the PR then needs a human (see
+  [the review gate](../triage-prs/design.md)), and its body shows the golden diff and the recording.
 - **default** (visual): records a `.webm` video and publishes it for human
   review, printing the URL and the local `demo.webm` path (the URL sits behind auth,
   so read the file for frame extraction).
@@ -25,8 +28,11 @@ including why the target CLI must be launched as its own foreground process.
 ## Usage
 
 ```bash
-# Automated test (structural assertions)
+# Automated test (structural assertions and golden)
 .agents/skills/cli-shortcut-snapshot/scripts/run.sh --check [path/to/*.tape]
+
+# Accept a changed frame as the new golden
+.agents/skills/cli-shortcut-snapshot/scripts/run.sh --update-golden [path/to/*.tape]
 
 # Visual recording for human review
 .agents/skills/cli-shortcut-snapshot/scripts/run.sh [path/to/*.tape]
@@ -94,7 +100,8 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
    line, and a `transcript: yes` or `transcript: no` line (whether the card
    shows the last text frame as collapsed text; use `no` for box-drawing TUIs).
    `gallery.sh` refuses a tape without them.
-4. Run `--check` to verify.
+4. Run `--update-golden` to create the `.golden` file, read it, then run `--check` to verify.
+   A frame that shows host state (your workspaces, sessions, the checkout's diff) needs a fixture first, as the reviewr and omni tapes do.
 
 ## What --check Does
 
@@ -104,14 +111,17 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
 3. Extracts the last complete text frame from the `.txt` output (VHS
    concatenates all rendered frames separated by `─` lines).
 4. Greps each pattern from the `.assertions` file against that frame.
-5. Reports PASS (all patterns found) or FAIL (with the missing patterns
-   and the full last frame for debugging).
+5. Normalizes the frame and diffs it against the `.golden` file.
+6. Reports PASS, or FAIL with the missing patterns and the full last frame,
+   or with the golden diff.
 
 ## Known Constraints
 
-- Not run in CI (no herdr session or VHS there). Locally,
+- CI runs every tape in `--check` mode
+  ([tui-snapshots.yaml](../../../.forgejo/workflows/tui-snapshots.yaml)). Locally,
   [verify-change](../verify-change/SKILL.md) runs every herdr tape in
   `--check` mode when the change touches the herdr config, herdr-attachments, or this suite.
+- `--check` needs the checkout directory named after its branch (herdr worktree layout).
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
   own foreground process. Remote control (`herdr pane send-keys`/
   `terminal attach`) does not reach herdr's keybinding router.

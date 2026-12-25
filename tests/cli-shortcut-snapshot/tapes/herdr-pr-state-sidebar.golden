@@ -1,0 +1,30 @@
+ spaces │\[\]> \[\]modules/herdr/attachments/tests/pr-state-sidebar/scripts/fixture.sh
+ │pr_state draft tokens=pr_draft=PR#398
+ · <branch> │pr_state open tokens=pr_open=PR#398
+ <branch> │pr_state merged tokens=pr_merged=PR#398
+ · repo ▾│PR-STATE-DEMO-DONE
+ main │\[\]> \[\]
+ └─ · demo-feature │
+ PR#398 │
+ │
+ │
+ │
+ │
+ │
+ │
+ new menu│
+─────────────────────────│
+ agents grouped│
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ │
+ «│
