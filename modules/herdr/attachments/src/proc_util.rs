@@ -63,13 +63,46 @@ pub fn curl_bin() -> String {
         .unwrap_or_else(|| "curl".to_string())
 }
 
+pub type EnvDiff = Vec<(String, Option<String>)>;
+
+pub fn direnv_env(dir: &Path) -> EnvDiff {
+    if which("direnv").is_none() {
+        return Vec::new();
+    }
+    let Some(res) = run_cmd("direnv", &["export", "json"], Some(dir), 5) else {
+        return Vec::new();
+    };
+    if !res.success() || res.stdout.trim().is_empty() {
+        return Vec::new();
+    }
+    serde_json::from_str::<std::collections::BTreeMap<String, Option<String>>>(&res.stdout)
+        .map(|m| m.into_iter().collect())
+        .unwrap_or_default()
+}
+
 pub fn run_cmd(
     program: &str,
     args: &[&str],
     cwd: Option<&Path>,
     timeout_secs: u64,
 ) -> Option<CmdResult> {
+    run_cmd_with_env(program, args, cwd, &[], timeout_secs)
+}
+
+pub fn run_cmd_with_env(
+    program: &str,
+    args: &[&str],
+    cwd: Option<&Path>,
+    env_diff: &[(String, Option<String>)],
+    timeout_secs: u64,
+) -> Option<CmdResult> {
     let mut cmd = Command::new(program);
+    for (key, value) in env_diff {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

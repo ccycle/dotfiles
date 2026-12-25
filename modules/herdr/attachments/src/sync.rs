@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::str::FromStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +16,7 @@ use crate::git_ws::{
 use crate::model::{
     BADGE_TOKENS, Entry, Link, LinkKind, PrState, TargetContext, badge_tokens,
 };
-use crate::proc_util::{curl_bin, herdr_bin, run_cmd, which};
+use crate::proc_util::{curl_bin, direnv_env, herdr_bin, run_cmd, run_cmd_with_env, which};
 use crate::store::{entry_path, load_entry_strict, lock_entry, save_entry};
 
 const MAX_SYNC_WORKERS: usize = 8;
@@ -122,7 +123,11 @@ pub fn pr_state_from_forgejo(item: &Value) -> Option<PrState> {
     PrState::from_str(&state_raw.to_lowercase()).ok()
 }
 
-pub fn lookup_pr_state(url: &str, forges: &BTreeMap<String, ForgeConfig>) -> Option<PrState> {
+pub fn lookup_pr_state(
+    url: &str,
+    workspace_dir: Option<&Path>,
+    forges: &BTreeMap<String, ForgeConfig>,
+) -> Option<PrState> {
     static HOST_PATH_RE: OnceLock<Regex> = OnceLock::new();
     let host_path_re = HOST_PATH_RE.get_or_init(|| {
         Regex::new(r"^https://([^/]+)(/[^?#]*)").expect("valid host path regex")
@@ -143,10 +148,13 @@ pub fn lookup_pr_state(url: &str, forges: &BTreeMap<String, ForgeConfig>) -> Opt
                 return None;
             }
             let pr_url = format!("https://{}/{}/pull/{}", &caps[1], &path_caps[1], &path_caps[2]);
-            let res = run_cmd(
+            let workspace_dir = workspace_dir.filter(|d| d.is_dir());
+            let env_diff = workspace_dir.map(direnv_env).unwrap_or_default();
+            let res = run_cmd_with_env(
                 "gh",
                 &["pr", "view", &pr_url, "--json", "state,isDraft"],
-                None,
+                workspace_dir,
+                &env_diff,
                 4,
             )?;
             if res.success() {
@@ -184,7 +192,8 @@ pub fn record_pr_state(entry: &mut Entry, link_idx: usize, config: &AppConfig) {
     if kind != LinkKind::Pr {
         return;
     }
-    if let Some(state) = lookup_pr_state(&url, &config.forges)
+    let dir = entry.checkout_path.as_deref().map(Path::new);
+    if let Some(state) = lookup_pr_state(&url, dir, &config.forges)
         && let Some(item) = entry.links.get_mut(link_idx)
     {
         item.pr_state = Some(state);
@@ -258,7 +267,8 @@ fn refresh_pr_states(
     let mut changed = false;
     for idx in refreshable_indices {
         let url = entry.links[idx].url.clone();
-        if let Some(state) = lookup_pr_state(&url, &config.forges)
+        let dir = entry.checkout_path.as_deref().map(Path::new);
+        if let Some(state) = lookup_pr_state(&url, dir, &config.forges)
             && entry.links[idx].pr_state != Some(state)
         {
             entry.links[idx].pr_state = Some(state);

@@ -665,6 +665,39 @@ exec "{REAL_GIT}" "$@"
             )
         )
 
+    def test_gh_lookup_uses_direnv_env_of_workspace_dir(self):
+        account_log = self.root / "gh-account.log"
+        gh_stub = self.bin_dir / "gh"
+        gh_stub.write_text(
+            f"""#!/usr/bin/env bash
+printf '%s %s\\n' "${{GH_TOKEN:-none}}" "$PWD" >> "{account_log}"
+echo '{{"state":"OPEN","isDraft":false}}'
+""",
+            encoding="utf-8",
+        )
+        direnv_stub = self.bin_dir / "direnv"
+        direnv_stub.write_text(
+            """#!/usr/bin/env bash
+[ "$1 $2" = "export json" ] || exit 2
+if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}'; fi
+""",
+            encoding="utf-8",
+        )
+        direnv_stub.chmod(0o755)
+        plain = self.root / "plain"
+        init_git_repo(plain, "feat")
+        envrc = self.root / "envrc"
+        init_git_repo(envrc, "feat")
+        (envrc / ".envrc").write_text("export GH_TOKEN=dir-account\n", encoding="utf-8")
+        env = {"GH_TOKEN": "default-account"}
+        for repo in (plain, envrc):
+            self.run_cli(["add", "--cwd", str(repo), "https://github.com/o/r/pull/9"], env_extra=env)
+        accounts = [line.split(" ", 1) for line in account_log.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(
+            [(acct, os.path.realpath(cwd)) for acct, cwd in accounts],
+            [("default-account", os.path.realpath(plain)), ("dir-account", os.path.realpath(envrc))],
+        )
+
     def test_add_pr_sets_state_and_sync_keeps_added_by(self):
         repo = self.root / "repo"
         init_git_repo(repo, "feat")
