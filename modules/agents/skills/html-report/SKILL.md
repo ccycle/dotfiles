@@ -39,9 +39,10 @@ Write Japanese pages in the document register required by the `japanese-writing`
 
 ## Publishing
 
-Write the file to the session scratchpad (or a temp dir), then pick the first destination that applies:
+Write the file to the session scratchpad (or a temp dir) with the file-writing tool, or with a Bash call that only writes the file.
+Then pick the first destination that applies:
 
-1. `~/.config/html-report/destination` exists: run `scripts/publish.sh <file.html> [<project-slug>]` (path relative to this skill). It prints the URL or absolute path to put in the chat. It fails loudly if the file is missing or malformed; do not work around that by guessing a path.
+1. `~/.config/html-report/destination` exists: run `scripts/publish.sh <file.html> [<project-slug>]` (path relative to this skill) alone, in its own Bash call. Copying the page into the shared report directory is outward-facing, and the auto-mode check pauses a call that mixes it with generating the content. It prints the URL or absolute path to put in the chat. It fails loudly if the file is missing or malformed; do not work around that by guessing a path.
 2. The Artifact tool is available: publish the file as an Artifact and use its link.
 3. Otherwise: give the absolute file path.
 
