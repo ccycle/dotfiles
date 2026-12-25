@@ -91,8 +91,11 @@ Fall back to the `!`-prefix suggestion from
    type a password is just waiting, not a reason to ask.
 
    ```bash
-   ~/.claude/skills/herdr-tab-handoff/scripts/wait-handoff.sh "$pane" --line '<exact command>' --timeout 600
+   ~/.claude/skills/herdr-tab-handoff/scripts/wait-handoff.sh "$pane" --line '<exact command>' --timeout 86400
    ```
+
+   Keep the timeout at a day: every expiry wakes you and re-sends your whole
+   context, and a user may leave a command open overnight.
 
    Run it as the background command itself, with nothing chained after it
    (no `; echo exit=$?`): the task notification reports the last command's exit
@@ -121,11 +124,20 @@ Fall back to the `!`-prefix suggestion from
    output.
    After `rbw unlock`, continue the original task once `rbw unlocked` exits 0.
 
-7. **Close only the tab you created**, once you have what you need:
+7. **Close only the tab you created**, once you have what you need, with
+   [scripts/close-handoff.sh](scripts/close-handoff.sh), never with a bare
+   `herdr tab close`: a shell back at its prompt can still have background
+   jobs from the command, and closing the tab kills them.
 
    ```bash
-   herdr tab close "$tab"
+   ~/.claude/skills/herdr-tab-handoff/scripts/close-handoff.sh "$pane" "$tab" --timeout 60
    ```
 
-   If the user chose not to run it, still close the tab.
+   On exit `3` the tab is still open and the output lists what is running.
+   If it is work that will finish, run the same script again in the background
+   with `--timeout 86400`.
+   Otherwise (a server the command is meant to leave running) keep the tab and
+   tell the user.
+
+   If the user chose not to run it, still close the tab the same way.
    If the user wants to keep the tab, leave it open and say so.
