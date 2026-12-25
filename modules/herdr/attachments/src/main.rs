@@ -33,7 +33,10 @@ use crate::sync::{notify_sync, push_metadata, record_pr_state, sync_all_workspac
 use crate::url_norm::{edit_link, normalize_url, remove_link_from_entry, upsert_link};
 
 #[derive(Parser)]
-#[command(name = "herdr-attachments")]
+#[command(
+    name = "herdr-attachments",
+    about = "Keep a summary, links, and a note per Herdr workspace or git worktree"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -41,97 +44,115 @@ struct Cli {
 
 #[derive(Args)]
 struct TargetFlags {
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Target workspace by ID or label [default: $HERDR_WORKSPACE_ID, else the current directory]"
+    )]
     workspace: Option<String>,
-    #[arg(long)]
+    #[arg(
+        long,
+        help = "Target the git worktree or directory at this path instead of $HERDR_WORKSPACE_ID; ignored with --workspace"
+    )]
     cwd: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "Set the one-line goal of the workspace")]
     SetSummary {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long)]
+        #[arg(long, help = "Print the updated entry as JSON")]
         json: bool,
-        #[arg(required = true, allow_hyphen_values = true)]
+        #[arg(required = true, allow_hyphen_values = true, help = "Summary text; multiple words are joined with spaces and replace the previous summary")]
         text: Vec<String>,
     },
+    #[command(about = "Attach a link to the workspace", long_about = "Attach a link to the workspace. Adding an already attached URL updates it instead: the kind changes only if --kind is given, the title only if --title is non-empty.")]
     Add {
         #[command(flatten)]
         target: TargetFlags,
+        #[arg(help = "http, https, herdr, obsidian, or file URL, or the path of an existing file")]
         url: String,
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, help = "Link kind. If omitted, a new link gets a kind inferred from the URL: pr and issue only from GitHub/Forgejo PR and issue URLs and Linear issue URLs, so other tracker URLs become ref")]
         kind: Option<LinkKind>,
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", help = "Short title shown next to the link")]
         title: String,
-        #[arg(long = "added-by", default_value = "agent")]
+        #[arg(long = "added-by", default_value = "agent", help = "Who added the link; recorded only when the link is new")]
         added_by: String,
-        #[arg(long)]
+        #[arg(long, help = "Print the result as JSON")]
         json: bool,
     },
+    #[command(about = "Detach a link from the workspace")]
     Remove {
         #[command(flatten)]
         target: TargetFlags,
+        #[arg(help = "URL of the link to remove, as printed by show")]
         url: String,
-        #[arg(long)]
+        #[arg(long, help = "Print the result as JSON")]
         json: bool,
     },
+    #[command(about = "Change the URL, title, or kind of an attached link", long_about = "Change the URL, title, or kind of an attached link. Options that are omitted keep their value; a new URL that is already attached merges the edit into that link.")]
     Edit {
         #[command(flatten)]
         target: TargetFlags,
+        #[arg(help = "URL of the link to edit, as printed by show")]
         old_url: String,
-        #[arg(long)]
+        #[arg(long, help = "New URL or existing file path")]
         url: Option<String>,
-        #[arg(long)]
+        #[arg(long, help = "New title; an empty string clears it")]
         title: Option<String>,
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, help = "New link kind")]
         kind: Option<LinkKind>,
-        #[arg(long)]
+        #[arg(long, help = "Print the result as JSON")]
         json: bool,
     },
+    #[command(about = "Write or edit the workspace note", long_about = "Write or edit the workspace note, a Markdown file, and print its path. Without --append the text OVERWRITES the whole note.")]
     Note {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long)]
+        #[arg(long, help = "Add the text as a new paragraph instead of overwriting the note")]
         append: bool,
-        #[arg(long)]
+        #[arg(long, help = "Open the note in $EDITOR (default vi); TEXT and --append are ignored")]
         edit: bool,
-        #[arg(allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true, help = "Note text, words joined with spaces; required unless --edit is set")]
         text: Vec<String>,
     },
+    #[command(about = "Refresh the PR states of attached links and the sidebar badges")]
     Sync {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long)]
+        #[arg(long, help = "Sync every open workspace instead of one target")]
         all: bool,
-        #[arg(long)]
+        #[arg(long, help = "Query PR states even if synced within sync.ttl_seconds")]
         force: bool,
-        #[arg(long)]
+        #[arg(long, help = "Show the result as a Herdr notification")]
         notify: bool,
-        #[arg(long)]
+        #[arg(long, help = "Print the result as JSON")]
         json: bool,
-        #[arg(long = "state-file")]
+        #[arg(long = "state-file", hide = true)]
         state_file: Option<String>,
     },
+    #[command(about = "Print the summary, links, and note of the workspace")]
     Show {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long)]
+        #[arg(long, help = "Print the entry as JSON")]
         json: bool,
     },
+    #[command(about = "Search all workspaces by label, branch, repo, summary, note, or link", long_about = "Search all workspaces by label, branch, repo, summary, note, or link (URL, PR/issue number such as PR#12, title, kind, and linked Markdown files). Matching is a case-insensitive substring.")]
     Find {
-        #[arg(allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true, help = "Search text; omit to list every workspace")]
         query: Vec<String>,
-        #[arg(long)]
+        #[arg(long, help = "Include workspaces whose worktree was removed")]
         archived: bool,
-        #[arg(long)]
+        #[arg(long, help = "Print the matches as JSON")]
         json: bool,
     },
+    #[command(about = "Browse and act on attached links in an interactive fzf picker")]
     Picker {
         #[command(flatten)]
         target: TargetFlags,
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, help = "Show the current workspace or all of them [default: picker.default_mode from the config]")]
         mode: Option<PickerMode>,
     },
     #[command(hide = true)]
@@ -704,6 +725,24 @@ fn main() -> ExitCode {
         Err(err) => {
             eprintln!("herdr-attachments: {err}");
             ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn visible_subcommands_and_args_are_described() {
+        for sub in Cli::command().get_subcommands().filter(|c| !c.is_hide_set()) {
+            let name = sub.get_name();
+            assert!(sub.get_about().is_some(), "{name}: add #[command(about = ...)]");
+            for arg in sub.get_arguments().filter(|a| !a.is_hide_set()) {
+                let id = arg.get_id();
+                assert!(arg.get_help().is_some(), "{name} {id}: add #[arg(help = ...)]");
+            }
         }
     }
 }
