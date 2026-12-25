@@ -45,7 +45,7 @@ would test main's bindings and a broken binding would surface only after merge.
 
 The config calls deployed scripts (`$HOME/.config/herdr/scripts/<name>`), which
 [modules/herdr/home.nix](../../modules/herdr/home.nix) symlinks to the main checkout.
-[worktree-config.sh](../../.agents/skills/cli-shortcut-snapshot/scripts/worktree-config.sh)
+[rewrite-config.sh](../../.agents/skills/cli-shortcut-snapshot/scripts/rewrite-config.sh)
 therefore writes a copy of the config with each such path rewritten to
 the checkout's own `modules/herdr/<name>`, so a tape exercises the branch's scripts too.
 

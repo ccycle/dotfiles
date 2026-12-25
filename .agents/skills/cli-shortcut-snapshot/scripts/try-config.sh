@@ -48,7 +48,7 @@ start() {
   touch "$marker"
   trap 'stop >&2' EXIT
 
-  "$script_dir/worktree-config.sh" |
+  "$script_dir/rewrite-config.sh" |
     perl -pe 's{^\[keys\]$}{[keys]\nprefix = "ctrl+a"}' >"$config"
   printf '\n[experimental]\nallow_nested = true\n' >>"$config"
   grep -qx 'prefix = "ctrl+a"' "$config" || die "modules/herdr/config.toml has no [keys] table to put the prefix in"

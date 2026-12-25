@@ -11,7 +11,7 @@ mkdir -p "$suite/scripts" "$suite/tapes" "$root/modules/herdr" "$root/bin"
 cp "$src/run.sh" "$suite/scripts/"
 skill_scripts=.agents/skills/cli-shortcut-snapshot/scripts
 mkdir -p "$root/$skill_scripts"
-cp "$src/../../../$skill_scripts/worktree-config.sh" "$root/$skill_scripts/"
+cp "$src/../../../$skill_scripts/rewrite-config.sh" "$root/$skill_scripts/"
 : >"$suite/tapes/fake.tape"
 : >"$root/modules/herdr/config.toml"
 git -C "$root" init -q
