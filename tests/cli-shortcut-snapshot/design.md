@@ -57,6 +57,13 @@ fails with `nested herdr is disabled by default`.
 the guard while still launching a completely isolated, disposable named
 session unrelated to the caller's real one.
 
+### Leftover Servers
+
+A tape may move `XDG_CONFIG_HOME` to a private directory, where `herdr session stop` run by
+[scripts/run.sh](scripts/run.sh) cannot see the session.
+Cleanup therefore also finds `herdr server` processes by the `SESSION_NAME` they inherit from the runner,
+so no tape has to report where it put its config.
+
 ## Why VHS
 
 VHS was initially rejected because it drives whatever shell/command it

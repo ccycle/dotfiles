@@ -61,8 +61,23 @@ OUT_WEBM="$WORK_DIR/${TAPE_NAME}.webm"
 OUT_TXT="$WORK_DIR/${TAPE_NAME}.txt"
 export SESSION_NAME="cli-shortcut-snapshot-$$"
 
+stop_leftover_servers() {
+  local pid
+  for pid in $(ps axeww -o pid=,command= | awk -v marker="SESSION_NAME=$SESSION_NAME" \
+    '$2 ~ /(^|\/)herdr$/ && $3 == "server" { for (i = 4; i <= NF; i++) if ($i == marker) { print $1; break } }'); do
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || continue 2
+      sleep 0.1
+    done
+    echo "[cli-shortcut-snapshot] herdr server $pid ignored SIGTERM; killing it" >&2
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+}
+
 cleanup() {
   herdr session stop "$SESSION_NAME" >/dev/null 2>&1 || true
+  stop_leftover_servers
   herdr session delete "$SESSION_NAME" >/dev/null 2>&1 || true
   if [ "$MODE" = "record" ] && [ -f "$OUT_WEBM" ] && mkdir -p "$REPORTS_DIR" 2>/dev/null; then
     rm -rf "${REPORTS_DIR:?}"/*
