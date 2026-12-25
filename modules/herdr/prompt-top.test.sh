@@ -120,6 +120,16 @@ check "set aside, then the current draft is sent" sent 'second idea'
 run "$enter"
 check "the other draft is shown next time and sent" sent 'first idea'
 
+run 'one more' "$new" 'and another' "$enter"
+check "Enter with drafts left sends one and keeps the popup open" [ "$status" -ne 0 ]
+check "only the front draft is sent" sent 'and another'
+run "$enter"
+check "Enter on the last draft closes the popup" [ "$status" -eq 0 ]
+check "the last draft is sent" sent 'one more'
+run 'a1' "$new" 'b2' "$enter" "$enter"
+check "each Enter sends the next draft in order" [ "$(delivered && grep '^agent prompt' "$CALLS")" = 'agent prompt w2:p1 b2
+agent prompt w2:p1 a1' ]
+
 run 'alpha' "$new" 'beta' "$next" ' more' "$enter"
 check "Tab switches drafts and edits stick" sent 'alpha more'
 run "$enter"

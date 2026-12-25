@@ -36,11 +36,6 @@ Tab
 Sleep 1500ms
 Enter
 Sleep 2500ms
-
-Ctrl+B
-Sleep 300ms
-Type "t"
-Sleep 2500ms
 Type ", now finished"
 Sleep 1500ms
 Enter

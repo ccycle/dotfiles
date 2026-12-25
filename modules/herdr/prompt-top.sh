@@ -93,7 +93,8 @@ while :; do
     store "$rest"
     trap '' HUP
     lockf -k "$unsent/.lock" "$0" --deliver "$file" </dev/null >/dev/null 2>&1 &
-    exit 0
+    trap 'flush; exit 0' HUP
+    [[ -n $rest ]] || exit 0
     ;;
   esac
 done
