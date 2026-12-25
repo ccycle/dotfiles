@@ -3,6 +3,7 @@ set -euo pipefail
 trap 'exit 0' INT
 state="${XDG_STATE_HOME:-$HOME/.local/state}/herdr"
 drafts="$state/prompt-top-drafts"
+typing="$drafts.typing"
 unsent="$state/prompt-top-unsent"
 
 if [[ ${1-} == --deliver ]]; then
@@ -28,6 +29,11 @@ store() {
   printf '%s\n' "$@" | awk 'NR == 1 || /[^[:space:]]/' >"$drafts.tmp"
   mv "$drafts.tmp" "$drafts"
 }
+flush() {
+  [[ -e $typing ]] || return 0
+  store "$(<"$typing")" "$(others)"
+  rm "$typing"
+}
 
 rule=$(printf '─%.0s' {1..300})
 # Back cards first, so the draft Tab brings up sits right behind the front one.
@@ -46,14 +52,10 @@ cards() {
   printf '%s┌%s\n' "$edge" "$rule"
 }
 
-if [[ ${1-} == --save ]]; then
-  store "$2" "$(others)"
-  exit 0
-fi
-
+flush
+trap 'flush; exit 0' HUP
 [[ $(current) =~ [^[:space:]] ]] || store "$(others)"
 
-self=$(printf '%q' "$0")
 footer='Enter send  C-n new  Tab next  Esc close'
 stranded() {
   local file
@@ -72,7 +74,9 @@ while :; do
     --header="$stack" --header-first --pointer='' --ellipsis='' \
     --footer="$footer" --footer-border=none \
     --expect=ctrl-n,tab --with-shell='bash -c' \
-    --bind="change:execute-silent($self --save {q})" </dev/null) || status=$?
+    --preview="printf '%s' {q}" --preview-window=down,wrap-word,border-top \
+    --bind="change:execute-silent(printf '%s\\n' {q} >$(printf %q "$typing"))" </dev/null) || status=$?
+  flush
   # 1 is fzf's "accepted with an empty list".
   ((status <= 1)) || exit 0
 

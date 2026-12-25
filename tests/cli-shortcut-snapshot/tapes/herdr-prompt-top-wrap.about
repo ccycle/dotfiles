@@ -1,0 +1,3 @@
+title: Long prompt wraps in prefix+t
+description: A prompt longer than the popup is shown in full, word-wrapped, under the input line while typing.
+transcript: yes
