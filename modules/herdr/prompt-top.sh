@@ -55,7 +55,7 @@ fi
 
 self=$(printf '%q' "$0")
 footer='Enter send  C-n new  Tab next  Esc close'
-if compgen -G "$unsent/*.failed" >/dev/null; then footer+=$'\n'"Unsent prompts are kept in $unsent"; fi
+if compgen -G "$unsent/*.failed" >/dev/null; then footer+=$'\n''Unsent prompts are kept in:'$'\n'"${unsent/#$HOME/\~}"; fi
 while :; do
   status=0
   stack=$(cards "$(others)")
