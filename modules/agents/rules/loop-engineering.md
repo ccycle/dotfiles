@@ -87,6 +87,7 @@ Uncertainty alone never belongs here: it falls under "Proceed, then explain".
   First list exactly what will be affected, then wait for confirmation.
   Exempt: files strictly below `/tmp`, `/private/tmp`, or the macOS per-user temporary directory that you or your session created.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, and the auto mode check judges any other.
+  Also exempt: removing a finished worktree as "Worktree Removal" below describes.
 - Sending anything to an external service or person, except the push and PR listed under "Proceed, then explain".
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly (a progress checkpoint, not a block on reversible experiments).
@@ -115,21 +116,14 @@ A request is independent when it can be done and merged without any unmerged cha
 
 ## Worktree Removal
 
-Applies when the current worktree's work is finished: its PR is merged and nothing is pending.
-Never end a report by telling the user to run `/cleanup-worktrees`; ask instead.
+Applies when the current worktree's work is finished: its PR is merged and nothing is pending (clean tree, nothing unpushed, no open follow-up in this session).
+Never end a report by telling the user to run `/cleanup-worktrees`, and never ask whether to remove a finished worktree.
 
-Removal ends the session and cannot be undone, so outside the `reflect` skill it happens only on the user's answer to this question.
-Ask with the interactive question tool, following the `ask-me-to-do` skill.
-State that the PR is merged, what else the session found or dispatched, and that removal is irreversible.
-Options: `Remove this worktree (Recommended)` and `Keep it`.
-
-- `Remove this worktree`: give the final report first, since the session ends with the removal.
-  Then run the command in the code block of `~/.claude/skills/cleanup-worktrees/SKILL.md` with no arguments and relay its output verbatim.
-  Do not call that skill through the Skill tool: it is user-invocation only.
-  The script refuses a worktree it does not classify as safe, and that refusal is the answer.
-- Any other answer: do nothing.
-
-In `reflect`, when removal is recommended (the PR is merged and nothing is pending in this worktree), remove it without asking: give the final report first, then run the `cleanup-worktree.sh --force` command from `~/.claude/skills/cleanup-worktrees/SKILL.md` and relay its output verbatim.
+- Give the final report first, since the session ends with the removal: state that the PR is merged and what else the session found or dispatched.
+- Then run `~/.claude/skills/cleanup-worktrees/scripts/cleanup-worktree.sh --force` and relay its output verbatim.
+  Do not call `/cleanup-worktrees` through the Skill tool: it is user-invocation only.
+- When the script refuses (not `SAFE`), or something may still be pending, do not remove the worktree another way.
+  Ask instead with the interactive question tool, following section 3 of the `ask-me-to-do` skill, and put the script's classification in the question.
 
 ## Progress Reporting
 

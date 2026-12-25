@@ -154,12 +154,11 @@ hooks are in `.agents/cleanup-worktree/`; the directory is not named
   another way. The script's exit code is the decision.
 - **Merge skill removing the worktree implicitly after merge.** Rejected:
   merging and deleting are different decisions.
-  Outside the reflect skill, deletion stays an explicit user decision: the
-  typed `/cleanup-worktrees`, or the user's answer to the "Worktree Removal"
-  question in `~/.claude/rules/loop-engineering.md`. The reflect skill, which
-  the user starts and which has already seen the merge, removes the worktree
-  without asking when removal is recommended (PR merged, nothing pending);
-  `cleanup-worktree.sh`'s safety classification still gates it.
+  The worktree's own session, after it has seen the merge and found nothing
+  pending, removes it without asking ("Worktree Removal" in
+  `~/.claude/rules/loop-engineering.md`); asking every time was mostly noise.
+  `cleanup-worktree.sh`'s `SAFE` classification gates every removal, and a
+  refusal turns into a question to the user.
 - **Detecting merged branch via ORIG_HEAD in post-merge.** Rejected in
   favor of checking the current branch against `git merge-base
 --is-ancestor` main. The ORIG_HEAD approach is fragile for squash merges;

@@ -1,6 +1,6 @@
 ---
 name: ask-me-to-do
-description: "Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when offering to close a finished Herdr workspace or worktree. Not for clearly needed next steps: take those."
+description: "Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when a finished Herdr workspace or worktree needs removing or closing. Not for clearly needed next steps: take those."
 ---
 
 # Ask Me To Do
@@ -84,19 +84,12 @@ git status --short 2>/dev/null || true
 ```
 
 Run `cleanup-worktree.sh --dry-run` only when `linked` is `true`.
-Then ask through AskUserQuestion as in section 1.
+A linked worktree that `--dry-run` classifies as `SAFE` (exit 0) gets no question: give the final summary first, then run the command in [cleanup-worktrees](../cleanup-worktrees/SKILL.md) with no extra arguments (`cleanup-worktree.sh --force`) and relay its output verbatim, per "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md).
+Otherwise ask through AskUserQuestion as in section 1.
 Put the label, branch, `git status --short` output, and `--dry-run` output in the question text.
 Each option's description says whether it is reversible and gives its pros and cons per "Presenting Options" in the [global rules](../../rules/rules.md).
 Choose the options by the fetched state:
 
-- Linked worktree that `cleanup-worktree.sh --dry-run` classifies as `SAFE` (exit 0):
-  1. `Remove this worktree (Recommended)`: runs the command in [cleanup-worktrees](../cleanup-worktrees/SKILL.md) with no extra arguments (`cleanup-worktree.sh --force`).
-     It deletes the checkout and closes the Herdr workspace.
-     The checkout and scrollback cannot be restored; the merged commits stay in git history.
-  2. `Close workspace only`: runs `herdr workspace close "$HERDR_WORKSPACE_ID"`.
-     It closes the Herdr workspace and ends the session, and keeps the checkout on disk.
-     `herdr worktree open` reopens it.
-  3. `Keep it open`: does nothing.
 - Linked worktree that `cleanup-worktree.sh --dry-run` does not classify as `SAFE` (non-zero exit, such as `NOT MERGED`, `IN PROGRESS`, `NEVER STARTED`, `REFUSED`, or a failed fetch):
   Never remove the worktree another way, because `cleanup-worktree.sh` is the only code path that removes a worktree (see the [cleanup-worktrees design](../cleanup-worktrees/design.md)).
   Put the classification in the question.
@@ -110,9 +103,7 @@ Choose the options by the fetched state:
 
 Act on the answer:
 
-- `Remove this worktree`, `Close workspace only`, or `Close this workspace`: give the final summary first, because removing or closing ends the session at once.
-- `Remove this worktree`: run the command in [cleanup-worktrees](../cleanup-worktrees/SKILL.md) with no extra arguments and relay its output verbatim.
-  Do not call `/cleanup-worktrees` through the Skill tool: it is user-invocation only.
+- `Close workspace only` or `Close this workspace`: give the final summary first, because closing ends the session at once.
 - `Close workspace only` or `Close this workspace`: run `herdr workspace close "$HERDR_WORKSPACE_ID"`.
 - `Keep it open`: do nothing.
 
@@ -134,4 +125,4 @@ Act on the answer:
 7. If the question tool is unavailable, fall back to a numbered
    plain-text question, still narrow and with the recommendation marked,
    and wait for the reply.
-8. Inside Herdr, when nothing else remains, ask whether to remove the worktree or close the workspace, using the options section 3 picks from the fetched state; outside Herdr, say in one line that nothing is needed.
+8. Inside Herdr, when nothing else remains, follow section 3: remove a `SAFE` worktree without asking, and ask only when the classification is not `SAFE` or the workspace is not a linked worktree; outside Herdr, say in one line that nothing is needed.

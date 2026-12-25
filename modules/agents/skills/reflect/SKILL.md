@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch picked improvements, and remove the worktree. Use for /reflect, "reflect", "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
+description: Run a retrospective on the current herdr worktree session after its PR merges, dispatch the improvements it recommends, and remove the worktree. Use for /reflect, "reflect", "retrospective", "振り返り", or after opening a PR. Requires HERDR_ENV=1.
 allowed-tools: Bash, Read, Write, AskUserQuestion
 ---
 
@@ -56,18 +56,16 @@ Skip findings whose fix would only be "be more careful": an improvement must cha
   Keep the approval when the action is irreversible, security-sensitive, or outward-facing; then say why in the finding instead of proposing a fix.
 - Anything larger: a task with its own branch.
 
-## 4. Ask
+## 4. Choose
 
-Ask with AskUserQuestion (multiSelect), one option per improvement, most valuable first.
-Label each with its destination and put the evidence in the description.
-Offer every improvement, never only the first four: split them into questions of 2 to 4 options each (5 is 3 and 2), up to 4 questions per call, and ask further calls until none is left.
-With exactly one improvement, add a `Skip` option.
-Selecting an option is the approval to start it; do nothing for unselected ones.
+Do not ask the user which improvements to start: start every improvement you would recommend, and skip the rest.
+Skip an improvement whose value does not justify a PR the user must review, and one that a worktree in `herdr worktree list` already covers.
+The final report lists each skipped improvement with its reason, so the user can start it later, and each dispatched branch, so the user can cancel it.
 
 ## 5. Act
 
 - Memory entries: write them now.
-- Everything else: one herdr worktree per picked task.
+- Everything else: one herdr worktree per chosen task.
   For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only).
   Before writing a claim about what a file or command does, read the file at the cited lines or run the command in this session, and quote what you saw (`path:line` plus the line, or the command plus its output); the conversation's memory of the code is not evidence.
   Then run:
@@ -76,19 +74,9 @@ Selecting an option is the approval to start it; do nothing for unselected ones.
   ```
   `--base main`, never the current branch: it is the merged branch, and main may have moved past it.
 
-Report the findings, what was picked, and the branches dispatched.
+Report the findings, the branches dispatched, and the improvements skipped with the reason for each.
 Then continue with step 6.
 
 ## 6. Remove the worktree
 
-Whether or not step 2 found anything, follow "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md), with this exception:
-
-- Removal recommended (the PR is merged and nothing is pending in this worktree): do not ask.
-  Give the final report first, since the session ends with the removal; state that the PR is merged and whether tasks were dispatched.
-  Then run this directly and relay its output verbatim:
-  ```bash
-  ~/.claude/skills/cleanup-worktrees/scripts/cleanup-worktree.sh --force
-  ```
-  Do not call `/cleanup-worktrees` through the Skill tool: it is user-invocation only.
-  The script refuses a worktree it does not classify as safe, and that refusal is the answer.
-- Removal not recommended (pending local work, or the user asked to keep the worktree): give the final report, then ask the removal question.
+Whether or not step 2 found anything, follow "Worktree Removal" in the [loop-engineering rules](../../rules/loop-engineering.md): it removes the worktree without asking when the PR is merged and nothing is pending.
