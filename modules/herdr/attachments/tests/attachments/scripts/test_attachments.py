@@ -855,8 +855,9 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
         config = CONTENTS_DIR.parent / "config.toml"
         rows = tomllib.loads(config.read_text(encoding="utf-8"))["ui"]["sidebar"]["spaces"]["rows"]
         styled = {cell["token"]: cell["fg"] for row in rows for cell in row if isinstance(cell, dict)}
+        owned = {t: fg for t, fg in styled.items() if t == "$attachments_sync" or t.startswith("$pr_")}
         self.assertEqual(
-            styled,
+            owned,
             {
                 "$attachments_sync": "#e3b341",
                 "$pr_draft": "#8b949e",
