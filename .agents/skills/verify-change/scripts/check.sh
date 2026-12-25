@@ -158,6 +158,19 @@ function check_formatting() {
   echo ""
 }
 
+function check_macos_defaults_drift() {
+  local host
+  host="$(hostname -s)"
+  if [ -n "${GITHUB_ACTIONS:-}" ] || { [ -n "$PROFILE" ] && [ "$PROFILE" != "$host" ]; } || [[ " ${ROOT_CONFIGS} " != *" ${host} "* ]]; then
+    echo "=== 🍎 Skipping macOS defaults drift (only for this host's own profile, outside CI) ==="
+    echo ""
+    return 0
+  fi
+  echo "=== 🍎 macOS defaults drift for ${host} (report only: the next switch writes these) ==="
+  "${REPO_ROOT}/modules/system/macos-defaults.py" --profile "${host}" drift
+  echo ""
+}
+
 function check_recipients() {
   echo "=== 🔐 Checking sops recipient drift against age key ledger ==="
   "${REPO_ROOT}/.agents/skills/credentials-manager/scripts/check-recipients.sh"
@@ -485,5 +498,7 @@ if [ "$matched" -eq 0 ]; then
   echo "❌ Unknown profile '${PROFILE}'. Available: ${ROOT_CONFIGS}"
   exit 1
 fi
+
+check_macos_defaults_drift
 
 echo "🎉 All checks passed! You are safe to commit."

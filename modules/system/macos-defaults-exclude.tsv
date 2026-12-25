@@ -1,0 +1,526 @@
+state	.*	.*(?<![Uu]p)[Dd]ate(?!s?$).*
+state	.*	.*(?<![Uu]p)[Dd]ate
+state	.*	.*Time[sS]tamp.*
+state	.*	.*[Tt]imestamp.*
+state	.*	.*LastTime.*
+state	.*	.*Time(Interval)?$
+state	.*	.*Count(?!ry).*
+state	.*	[a-z]*[Cc]ount(er)?s?$
+state	.*	.*[Ss]tamp.*
+state	.*	.*[Vv]ersion.*
+state	.*	.*[Mm]igrat.*
+state	.*	.*UUID.*
+state	.*	.*[Uu]uid.*
+state	.*	(.*[^A-Z])?Last[A-Z ].*
+state	.*	.*-count
+state	.*	last[A-Z].*
+state	.*	.*[Cc]ache.*
+state	.*	.*[Rr]ecent.*
+state	.*	NSWindow .*
+state	.*	NSSplitView .*
+state	.*	NSToolbar .*
+state	.*	NSNavPanel.*
+state	.*	NSNavLast.*
+state	.*	NSTableView .*
+state	.*	NSOutlineView .*
+state	.*	NSStatusItem Preferred Position .*
+state	.*	SU[A-Z].*
+state	.*	.*Identifier.*
+state	.*	.*Token.*
+state	.*	.*Session.*
+state	.*	.*Seen.*
+state	.*	.*Shown.*
+state	.*	(.*[a-z])?Did[A-Z].*
+state	.*	Has[A-Z].*
+state	.*	.*Onboarding.*
+state	.*	.*Analytics.*
+state	.*	.*Heartbeat.*
+state	.*	.*FirstRun.*
+state	.*	.*[Uu]pgraded.*
+state	.*	.*PerBoot.*
+state	.*	__.*
+out-of-scope	(?!com\.apple\.|NSGlobalDomain$|\.GlobalPreferences|/Library/Preferences/|-currentHost com\.apple\.|pmset:|socketfilterfw$).*	.*
+derived	com\.apple\.Accessibility	.*
+derived	/Library/Preferences/com\.apple\.PowerManagement(\..*)?	.*
+derived	\.GlobalPreferences_m	.*
+derived	-currentHost com\.apple\.controlcenter\..*	.*
+setup	NSGlobalDomain	AppleLanguages
+setup	NSGlobalDomain	AppleLocale
+setup	/Library/Preferences/\.GlobalPreferences	AppleLanguages
+setup	/Library/Preferences/\.GlobalPreferences	AppleLocale
+setup	/Library/Preferences/\.GlobalPreferences	AppleTextDirection
+setup	/Library/Preferences/\.GlobalPreferences	Country
+setup	com\.apple\.dock	loc
+setup	com\.apple\.dock	region
+setup	com\.apple\.assistant\.support	Assistant\ Enabled
+setup	com\.apple\.assistant\.support	Siri\ Data\ Sharing\ Opt\-In\ Status
+setup	com\.apple\.HIToolbox	AppleEnabledInputSources
+setup	/Library/Preferences/com\.apple\.HIToolbox	AppleEnabledInputSources
+setup	com\.apple\.inputsources	AppleEnabledThirdPartyInputSources
+setup	/Library/Preferences/com\.apple\.FindMyMac	FMMEnabled
+setup	/Library/Preferences/com\.apple\.SoftwareUpdate	PrimaryLanguages
+declined	com\.apple\.dock	persistent\-apps
+declined	com\.apple\.dock	persistent\-others
+declined	NSGlobalDomain	com.apple.sound.beep.volume
+declined	NSGlobalDomain	NSGlassTintAmount
+manual	/Library/Preferences/com\.apple\.loginwindow	autoLoginUser
+manual	/Library/Preferences/com\.apple\.loginwindow	autoLoginUserScreenLocked
+manual	/Library/Preferences/com\.apple\.TimeMachine	BackupAlias
+manual	/Library/Preferences/com\.apple\.TimeMachine	Destinations
+state	com\.apple\.HIToolbox	AppleCurrentKeyboardLayoutInputSourceID
+state	com\.apple\.HIToolbox	AppleInputSourceHistory
+state	com\.apple\.HIToolbox	AppleSavedCurrentInputSource
+state	com\.apple\.HIToolbox	AppleSelectedInputSources
+state	/Library/Preferences/com\.apple\.HIToolbox	AppleCurrentKeyboardLayoutInputSourceID
+state	/Library/Preferences/com\.apple\.HIToolbox	AppleInputSourceHistory
+state	/Library/Preferences/com\.apple\.HIToolbox	AppleSelectedInputSources
+state	com\.apple\.dock	trash\-full
+state	com\.apple\.loginwindow	TALLogoutReason
+state	com\.apple\.loginwindow	TALLogoutSavesState
+state	/Library/Preferences/com\.apple\.AssetCache	ServerGUID
+state	/Library/Preferences/com\.apple\.AssetCache	DataPath
+state	/Library/Preferences/com\.apple\.loginwindow	OptimizerPreviousBuild
+state	/Library/Preferences/com\.apple\.loginwindow	AccountInfo
+state	/Library/Preferences/com\.apple\.windowserver\.displays	.*
+state	/Library/Preferences/com\.apple\.dock	.*
+state	/Library/Preferences/com\.apple\.SoftwareUpdate	AutoInstallProductKeys
+state	/Library/Preferences/com\.apple\.SoftwareUpdate	DDMPersistedErrorKey
+state	/Library/Preferences/com\.apple\.SoftwareUpdate	RecommendedUpdates
+state	com\.apple\.universalaccess	History
+state	com\.apple\.spaces	SpacesDisplayConfiguration
+state	com\.apple\.controlcenter	NSStatusItem VisibleCC .*
+state	com\.apple\.Spotlight	NSStatusItem VisibleCC .*
+state	com\.apple\.controlcenter	LiveActivityState
+state	com\.apple\.controlcenter	ControlCenterDisplayableChronoControlsProviderConfiguration
+state	com\.apple\.Terminal	Window\ Settings
+state	com\.apple\.Terminal	TTAppPreferences\ Selected\ Tab
+state	com\.apple\.Terminal	TTSettingsSnapshotSent
+state	com\.apple\.Spotlight	queryViewOptions
+state	com\.apple\.Spotlight	showedFTE
+state	com\.apple\.Spotlight	FTEResetForSuperSpotlight
+state	com\.apple\.Spotlight	PasteboardHistoryNeedsWipe
+state	com\.apple\.Spotlight	ModelName
+state	com\.apple\.ActivityMonitor	.*
+state	com\.apple\.iCal	.*
+state	com\.apple\.assistant\.support	Offline\ Dictation\ Status
+state	com\.apple\.airplay	isAppleMusicSubscriber
+state	com\.apple\.airplay	cloudLibraryIsOn
+state	NSGlobalDomain	NSLinguisticDataAssetsRequested.*
+state	NSGlobalDomain	NSSpellChecker.*TransitionComplete
+state	NSGlobalDomain	com\.apple\.finder\.SyncExtensions
+state	NSGlobalDomain	AK.*
+state	\-currentHost\ com\.apple\.loginwindow	MiniBuddyLaunch
+state	com\.apple\.loginwindow	MiniBuddyLaunch
+state	com\.apple\.finder	.*ViewSettings.*|.*ViewOptions.*|.*WindowLocation|FXConnectToBounds|FXDesktopVolumePositions|FXInfoPanesExpanded|FXDetached.*|FXICloudLoggedIn|FXICloudDriveEnabled|FXSyncExtension.*|FXQuickActionsConfigUpgradeLevel|.*SidebarWidth.*|SidebarDevicesSectionDisclosedState|TagsCloudSerialNumber|FXArrangeGroupViewBy|FavoriteTagNames|FK_AppCentricShowSidebar|ShowSidebar
+default	NSGlobalDomain	AppleAntiAliasingThreshold	4
+default	NSGlobalDomain	AppleMiniaturizeOnDoubleClick	false
+default	NSGlobalDomain	KB_DoubleQuoteOption	"“abc”"
+default	NSGlobalDomain	KB_SingleQuoteOption	"‘abc’"
+default	NSGlobalDomain	KB_SpellingLanguage	{"KB_SpellingLanguageIsAutomatic": true}
+default	NSGlobalDomain	NSPreferredWebServices	{"NSWebServicesProviderWebSearch": {"NSDefaultDisplayName": "Google", "NSProviderIdentifier": "com.google.www"}}
+default	NSGlobalDomain	NSUserDictionaryReplacementItems	[{"on": 1, "replace": "omw", "with": "On my way!"}]
+default	NSGlobalDomain	NSUserQuotesArray	["“", "”", "‘", "’"]
+default	NSGlobalDomain	com\.apple\.sound\.beep\.flash	0
+default	NSGlobalDomain	com\.apple\.springing\.delay	0.5
+default	NSGlobalDomain	com\.apple\.springing\.enabled	true
+default	NSGlobalDomain	com\.apple\.trackpad\.forceClick	true
+default	NSGlobalDomain	shouldShowRSVPDataDetectors	false
+default	com\.apple\.AppleMultitouchMouse	MouseButtonDivision	55
+default	com\.apple\.AppleMultitouchMouse	MouseButtonMode	"OneButton"
+default	com\.apple\.AppleMultitouchMouse	MouseHorizontalScroll	true
+default	com\.apple\.AppleMultitouchMouse	MouseMomentumScroll	true
+default	com\.apple\.AppleMultitouchMouse	MouseOneFingerDoubleTapGesture	0
+default	com\.apple\.AppleMultitouchMouse	MouseTwoFingerDoubleTapGesture	3
+default	com\.apple\.AppleMultitouchMouse	MouseTwoFingerHorizSwipeGesture	2
+default	com\.apple\.AppleMultitouchMouse	MouseVerticalScroll	true
+default	com\.apple\.AppleMultitouchMouse	UserPreferences	true
+default	com\.apple\.AppleMultitouchTrackpad	ActuateDetents	1
+default	com\.apple\.AppleMultitouchTrackpad	DragLock	0
+default	com\.apple\.AppleMultitouchTrackpad	Dragging	false
+default	com\.apple\.AppleMultitouchTrackpad	FirstClickThreshold	1
+default	com\.apple\.AppleMultitouchTrackpad	ForceSuppressed	false
+default	com\.apple\.AppleMultitouchTrackpad	SecondClickThreshold	1
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadCornerSecondaryClick	0
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadFiveFingerPinchGesture	2
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadFourFingerPinchGesture	2
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadHandResting	true
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadHorizScroll	1
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadMomentumScroll	true
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadPinch	1
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadRightClick	true
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadRotate	1
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadScroll	true
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadThreeFingerTapGesture	0
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadTwoFingerDoubleTapGesture	1
+default	com\.apple\.AppleMultitouchTrackpad	TrackpadTwoFingerFromRightEdgeSwipeGesture	3
+default	com\.apple\.AppleMultitouchTrackpad	USBMouseStopsTrackpad	0
+default	com\.apple\.AppleMultitouchTrackpad	UserPreferences	true
+default	com\.apple\.CoreGraphics	DisplayUseForcedGray	false
+default	com\.apple\.CoreGraphics	DisplayUseInvertedPolarity	false
+default	com\.apple\.Spotlight	DisabledUTTypes	[]
+default	com\.apple\.Spotlight	EnabledPreferenceRules	[]
+default	com\.apple\.Terminal	SecureKeyboardEntry	false
+default	com\.apple\.Terminal	Shell	""
+default	com\.apple\.TextInputMenu	visible	true
+default	com\.apple\.WindowManager	AppWindowGroupingBehavior	1
+default	com\.apple\.WindowManager	AutoHide	false
+default	com\.apple\.WindowManager	StageManagerHideWidgets	false
+default	com\.apple\.WindowManager	StandardHideWidgets	false
+default	com\.apple\.airplay	accessControlType	2
+default	com\.apple\.airplay	p2pAllow	true
+default	com\.apple\.airplay	pairPIN	true
+default	com\.apple\.assistant\.support	Allow\ Explicit\ Content	true
+default	com\.apple\.dock	wvous\-br\-corner	14
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseButtonDivision	55
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseButtonMode	"OneButton"
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseHorizontalScroll	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseMomentumScroll	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseOneFingerDoubleTapGesture	0
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseTwoFingerDoubleTapGesture	3
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseTwoFingerHorizSwipeGesture	2
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	MouseVerticalScroll	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.mouse	UserPreferences	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	DragLock	false
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	Dragging	false
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadCornerSecondaryClick	0
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadFiveFingerPinchGesture	2
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadFourFingerPinchGesture	2
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadHandResting	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadHorizScroll	1
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadMomentumScroll	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadPinch	1
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadRightClick	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadRotate	1
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadScroll	true
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadThreeFingerTapGesture	0
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadTwoFingerDoubleTapGesture	1
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	TrackpadTwoFingerFromRightEdgeSwipeGesture	3
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	USBMouseStopsTrackpad	0
+default	com\.apple\.driver\.AppleBluetoothMultitouch\.trackpad	UserPreferences	true
+default	com\.apple\.driver\.AppleHIDMouse	Button1	1
+default	com\.apple\.driver\.AppleHIDMouse	Button2	1
+default	com\.apple\.driver\.AppleHIDMouse	Button3	0
+default	com\.apple\.driver\.AppleHIDMouse	Button4	0
+default	com\.apple\.driver\.AppleHIDMouse	Button4Click	0
+default	com\.apple\.driver\.AppleHIDMouse	Button4Force	0
+default	com\.apple\.driver\.AppleHIDMouse	ButtonDominance	1
+default	com\.apple\.driver\.AppleHIDMouse	ScrollH	1
+default	com\.apple\.driver\.AppleHIDMouse	ScrollS	4
+default	com\.apple\.driver\.AppleHIDMouse	ScrollSSize	30
+default	com\.apple\.driver\.AppleHIDMouse	ScrollV	1
+default	com\.apple\.finder	FXICloudDriveDesktop	false
+default	com\.apple\.finder	FXICloudDriveDocuments	false
+default	com\.apple\.finder	ShowExternalHardDrivesOnDesktop	true
+default	com\.apple\.finder	ShowHardDrivesOnDesktop	false
+default	com\.apple\.finder	ShowRemovableMediaOnDesktop	true
+default	com\.apple\.inputmethod\.Kotoeri	JIMPrefConvertWithPunctuationKey	false
+default	com\.apple\.keyboard\.preferences	IsMixmojiSuggestionsEnabled	false
+default	com\.apple\.menuextra\.clock	ShowAMPM	true
+default	com\.apple\.menuextra\.clock	ShowDayOfWeek	true
+default	com\.apple\.menuextra\.textinput	ModeNameVisible	false
+default	com\.apple\.screensaver	tokenRemovalAction	0
+default	com\.apple\.scriptmenu	ScriptMenuEnabled	false
+default	com\.apple\.symbolichotkeys	AppleSymbolicHotKeys	{"15": {"enabled": false}, "16": {"enabled": false}, "164": {"enabled": true, "value": {"parameters": [262144, 9223372036854775807], "type": "modifier"}}, "17": {"enabled": false}, "18": {"enabled": false}, "19": {"enabled": false}, "20": {"enabled": false}, "21": {"enabled": false}, "22": {"enabled": false}, "23": {"enabled": false}, "24": {"enabled": false}, "25": {"enabled": false}, "26": {"enabled": false}, "60": {"enabled": true, "value": {"parameters": [32, 49, 262144], "type": "standard"}}, "61": {"enabled": true, "value": {"parameters": [32, 49, 786432], "type": "standard"}}, "79": {"enabled": true}, "80": {"enabled": true}, "81": {"enabled": true}, "82": {"enabled": true}}
+default	com\.apple\.universalaccess	closeViewHotkeysEnabled	false
+default	com\.apple\.universalaccess	closeViewZoomDisplayID	0
+default	com\.apple\.universalaccess	closeViewZoomFactor	1.0
+default	com\.apple\.universalaccess	login	false
+default	com\.apple\.universalaccess	sessionChange	false
+default	\-currentHost\ com\.apple\.controlcenter	VoiceControl	8
+default	/Library/Preferences/com\.apple\.AssetCache	Activated	false
+default	/Library/Preferences/com\.apple\.AssetCache	ListenWithPeersAndParents	true
+default	/Library/Preferences/com\.apple\.AssetCache	LocalSubnetsOnly	true
+default	/Library/Preferences/com\.apple\.AssetCache	PeerLocalSubnetsOnly	true
+default	/Library/Preferences/com\.apple\.AssetCache	Port	0
+default	/Library/Preferences/com\.apple\.AssetCache	ReservedVolumeSpace	2000000000
+default	/Library/Preferences/com\.apple\.SoftwareUpdate	PostSuccessfulMinorUpdatePostLogOutNotification	false
+default	/Library/Preferences/com\.apple\.SoftwareUpdate	SplatEnabled	true
+default	/Library/Preferences/com\.apple\.bluetooth	BluetoothAutoSeekKeyboard	true
+default	/Library/Preferences/com\.apple\.bluetooth	BluetoothAutoSeekPointingDevice	true
+default	/Library/Preferences/com\.apple\.bluetooth	SpatialSoundProfileAllowed	true
+default	/Library/Preferences/com\.apple\.bluetooth	enableGameControllerAutoSwitchMode	true
+default	/Library/Preferences/com\.apple\.bluetooth	enableGameControllerUSBBluetoothPairing	true
+default	/Library/Preferences/com\.apple\.bluetooth	move3PPLEMSToLegacyMode	true
+default	/Library/Preferences/com\.apple\.bluetooth	move3PPLEMSToLegacyModeSerial	1
+default	/Library/Preferences/com\.apple\.driver\.AppleIRController	DeviceEnabled	true
+default	/Library/Preferences/com\.apple\.driver\.AppleIRController	UIDFilter	"none"
+default	/Library/Preferences/com\.apple\.loginwindow	GuestEnabled	false
+default	/Library/Preferences/com\.apple\.timezone\.auto	Active	true
+default	pmset:AC	powermode	0
+default	pmset:AC	standby	0
+default	pmset:AC	ttyskeepawake	1
+default	pmset:AC	powernap	1
+default	pmset:AC	displaysleep	10
+default	pmset:AC	womp	1
+default	pmset:AC	networkoversleep	0
+default	pmset:AC	tcpkeepalive	1
+default	pmset:AC	autorestart	0
+default	pmset:AC	disksleep	10
+default	socketfilterfw	globalstate	false
+state	com\.apple\.AMPLibraryAgent	.*
+state	com\.apple\.Accessibility\.Assets	.*
+state	com\.apple\.AccessibilityHearingNearby	.*
+state	com\.apple\.AdLib	.*
+state	com\.apple\.AdPlatforms	.*
+state	com\.apple\.AddressBook\.abd	.*
+state	com\.apple\.AppStore	.*
+state	com\.apple\.AppStoreComponents	.*
+state	com\.apple\.AppleMediaServices	.*
+state	com\.apple\.AppleMediaServices\.notbackedup	.*
+state	com\.apple\.AudioAccessory	.*
+state	com\.apple\.AuthKit	.*
+state	com\.apple\.AuthKit\.AgeRangeSettingsCache	.*
+state	com\.apple\.BKAgentService	.*
+state	com\.apple\.BezelServices	.*
+state	com\.apple\.CallHistorySyncHelper	.*
+state	com\.apple\.ClassKit\-Settings\.extension	.*
+state	com\.apple\.CloudSubscriptionFeatures\.cache	.*
+state	com\.apple\.CloudSubscriptionFeatures\.config	.*
+state	com\.apple\.CloudSubscriptionFeatures\.diagnostic	.*
+state	com\.apple\.CloudSubscriptionFeatures\.followup\.engagement	.*
+state	com\.apple\.CloudSubscriptionFeatures\.geoCache	.*
+state	com\.apple\.CloudSubscriptionFeatures\.gmCache	.*
+state	com\.apple\.CloudSubscriptionFeatures\.optIn	.*
+state	com\.apple\.ComfortSounds	.*
+state	com\.apple\.CommCenter\.counts	.*
+state	com\.apple\.CoreDuet	.*
+state	com\.apple\.CoreSimulator	.*
+state	com\.apple\.DPSubmissionService	.*
+state	com\.apple\.DataDeliveryServices	.*
+state	com\.apple\.DiagnosticExtensions\.extensionTracker	.*
+state	com\.apple\.Displays\-Settings\.extension	.*
+state	com\.apple\.DuetExpertCenter\.AppPredictionExpert	.*
+state	com\.apple\.EmojiPreferences	.*
+state	com\.apple\.EnergyKit	.*
+state	com\.apple\.EscrowSecurityAlert	.*
+state	com\.apple\.ExtensionsPreferences\.ShareMenu	.*
+state	com\.apple\.FolderActionsDispatcher	.*
+state	com\.apple\.GamePolicyAgent	.*
+state	com\.apple\.GenerativeFunctions\.GenerativeFunctionsInstrumentation	.*
+state	com\.apple\.HearingAids	.*
+state	com\.apple\.IMAutomaticHistoryDeletionAgent	.*
+state	com\.apple\.IMCoreSpotlight	.*
+state	com\.apple\.InCallService	.*
+state	com\.apple\.Keyboard\-Settings\.extension	.*
+state	com\.apple\.MCX	.*
+state	com\.apple\.MobileSMS	.*
+state	com\.apple\.MobileSMSPreview	.*
+state	com\.apple\.Music	.*
+state	com\.apple\.NetAuthAgent	.*
+state	com\.apple\.NewDeviceOutreach	.*
+state	com\.apple\.Passwords	.*
+state	com\.apple\.PersonalAudio	.*
+state	com\.apple\.Photos\.PhotosReliveWidget	.*
+state	com\.apple\.RemoteManagement	.*
+state	com\.apple\.Safari	.*
+state	com\.apple\.SafariCloudHistoryPushAgent	.*
+state	com\.apple\.SafariPlatformSupport\.Helper	.*
+state	com\.apple\.ScreenSharingSharedDefaults	.*
+state	com\.apple\.ScreenTimeAgent	.*
+state	com\.apple\.ServicesMenu\.Services	.*
+state	com\.apple\.SetupAssistant	.*
+state	com\.apple\.ShazamKit	.*
+state	com\.apple\.Siri	.*
+state	com\.apple\.SocialLayer	.*
+state	com\.apple\.SpeechRecognitionCore	.*
+state	com\.apple\.SpotlightResources\.Defaults	.*
+state	com\.apple\.StocksKitService	.*
+state	com\.apple\.StorageManagement\.Service	.*
+state	com\.apple\.TTY	.*
+state	com\.apple\.TV	.*
+state	com\.apple\.TelephonyUtilities	.*
+state	com\.apple\.TextInputMenuAgent	.*
+state	com\.apple\.UserAccountUpdater	.*
+state	com\.apple\.Wallet	.*
+state	com\.apple\.WatchListKit	.*
+state	com\.apple\.accessory\.Hearing	.*
+state	com\.apple\.accounts\.suggestions	.*
+state	com\.apple\.amp\.mediasharingd	.*
+state	com\.apple\.amsengagementd	.*
+state	com\.apple\.anvil\.501	.*
+state	com\.apple\.appleaccount\.informationcache	.*
+state	com\.apple\.appleaccountd	.*
+state	com\.apple\.appleintelligencereporting	.*
+state	com\.apple\.appplaceholdersyncd	.*
+state	com\.apple\.appstorecomponentsd	.*
+state	com\.apple\.appstored	.*
+state	com\.apple\.assistant	.*
+state	com\.apple\.assistant\.backedup	.*
+state	com\.apple\.assistant\.public	.*
+state	com\.apple\.bird	.*
+state	com\.apple\.bird\.containers\.notifications	.*
+state	com\.apple\.bluetoothuserd	.*
+state	com\.apple\.campo	.*
+state	com\.apple\.chronod	.*
+state	com\.apple\.classroom	.*
+state	com\.apple\.cloud\.quota	.*
+state	com\.apple\.cloudpaird	.*
+state	com\.apple\.cloudphotod	.*
+state	com\.apple\.commcenter	.*
+state	com\.apple\.commcenter\.callservices	.*
+state	com\.apple\.commcenter\.data	.*
+state	com\.apple\.commerce\.knownclients	.*
+state	com\.apple\.contextsync\.subscriptions	.*
+state	com\.apple\.corerecents\.recentsd	.*
+state	com\.apple\.coreservices\.uiagent	.*
+state	com\.apple\.coreservices\.useractivityd	.*
+state	com\.apple\.coreservices\.useractivityd\.dynamicuseractivites	.*
+state	com\.apple\.cseventlistener	.*
+state	com\.apple\.dataaccess\.babysitter	.*
+state	com\.apple\.diagnosticextensionsd	.*
+state	com\.apple\.dt\.Xcode	.*
+state	com\.apple\.dt\.xcodebuild	.*
+state	com\.apple\.facetimemessagestored	.*
+state	com\.apple\.fileproviderd	.*
+state	com\.apple\.findmy\.findmylocateagent	.*
+state	com\.apple\.gamed	.*
+state	com\.apple\.generativepartnerservicesettings	.*
+state	com\.apple\.generativesearch	.*
+state	com\.apple\.gms\.availability	.*
+state	com\.apple\.help	.*
+state	com\.apple\.helpd	.*
+state	com\.apple\.helpviewer	.*
+state	com\.apple\.homed	.*
+state	com\.apple\.homed\.notbackedup	.*
+state	com\.apple\.iCloudNotificationAgent	.*
+state	com\.apple\.ibtool	.*
+state	com\.apple\.icloud\.findmydeviced\.findmydevice\-user\-agent	.*
+state	com\.apple\.icloud\.searchpartyuseragent	.*
+state	com\.apple\.identityservicesd	.*
+state	com\.apple\.ids	.*
+state	com\.apple\.ids\.deviceproperties	.*
+state	com\.apple\.imagecapture	.*
+state	com\.apple\.imageplaygroundd	.*
+state	com\.apple\.imdpersistence\.IMDPersistenceAgent	.*
+state	com\.apple\.imessage	.*
+state	com\.apple\.imservice\.ids\.FaceTime	.*
+state	com\.apple\.imservice\.ids\.iMessage	.*
+state	com\.apple\.inputAnalytics\.IASGenmojiAnalyzer	.*
+state	com\.apple\.inputAnalytics\.IASGenmojiUsageAnalyzer	.*
+state	com\.apple\.inputAnalytics\.IASImageGenerationCreationAnalyzer	.*
+state	com\.apple\.inputAnalytics\.IASSRAnalyzer	.*
+state	com\.apple\.inputAnalytics\.IASWTAnalyzer	.*
+state	com\.apple\.ipTelephony	.*
+state	com\.apple\.iphonesimulator	.*
+state	com\.apple\.itunescloud	.*
+state	com\.apple\.itunescloud\.daemon	.*
+state	com\.apple\.itunescloudd	.*
+state	com\.apple\.itunesstored	.*
+state	com\.apple\.keychainaccess	.*
+state	com\.apple\.knowledge\-agent	.*
+state	com\.apple\.liveactivitiesd	.*
+state	com\.apple\.locationaccessstored	.*
+state	com\.apple\.madrid	.*
+state	com\.apple\.mediaanalysisd	.*
+state	com\.apple\.messages	.*
+state	com\.apple\.messages\.nicknames	.*
+state	com\.apple\.metrickitd	.*
+state	com\.apple\.mmcs	.*
+state	com\.apple\.mobileipod	.*
+state	com\.apple\.mobilephone	.*
+state	com\.apple\.mobiletimerd	.*
+state	com\.apple\.networkserviceproxy	.*
+state	com\.apple\.newscore	.*
+state	com\.apple\.notificationcenterui	.*
+state	com\.apple\.onetimepasscodes	.*
+state	com\.apple\.parsecd	.*
+state	com\.apple\.passd	.*
+state	com\.apple\.passd\.class\-d	.*
+state	com\.apple\.people	.*
+state	com\.apple\.personalizationportrait\.TextUnderstandingObserver	.*
+state	com\.apple\.photoanalysisd	.*
+state	com\.apple\.photolibraryd	.*
+state	com\.apple\.preferences\.sharing\.SharingPrefsExtension	.*
+state	com\.apple\.proactive\.PersonalizationPortrait	.*
+state	com\.apple\.protectedcloudstorage\.protectedcloudkeysyncing	.*
+state	com\.apple\.quicklook\.QuickLookUIService	.*
+state	com\.apple\.rapport	.*
+state	com\.apple\.remindd	.*
+state	com\.apple\.remindd\.babysitter	.*
+state	com\.apple\.remotemanagement\.ManagedSettingsSubscriber	.*
+state	com\.apple\.replayd	.*
+state	com\.apple\.routined	.*
+state	com\.apple\.scheduler	.*
+state	com\.apple\.security\.cloudkeychainproxy3\.keysToRegister	.*
+state	com\.apple\.security\.ctkd\-db	.*
+state	com\.apple\.security\.sosaccount	.*
+state	com\.apple\.seeding	.*
+state	com\.apple\.seserviced	.*
+state	com\.apple\.settings\.Storage	.*
+state	com\.apple\.sharingd	.*
+state	com\.apple\.shazamd	.*
+state	com\.apple\.siri\.ODDFeatureDigests\.worker	.*
+state	com\.apple\.siri\.ODDI\.ExperimentationWorker	.*
+state	com\.apple\.siri\.ODDI\.MetricsWorker	.*
+state	com\.apple\.siri\.ODDI\.PoirotExperimentationWorker	.*
+state	com\.apple\.siri\.ODDI\.PoirotMetricsWorker	.*
+state	com\.apple\.siri\.SiriExtensionsDigest\.worker	.*
+state	com\.apple\.siri\.VoiceShortcuts	.*
+state	com\.apple\.siri\.analytics\.assistant	.*
+state	com\.apple\.siri\.media\-indexer	.*
+state	com\.apple\.siri\.morphun	.*
+state	com\.apple\.siri\.shortcuts	.*
+state	com\.apple\.siri\.sirisuggestions	.*
+state	com\.apple\.sms	.*
+state	com\.apple\.sociallayerd\.CloudKit\.ckwriter	.*
+state	com\.apple\.speech\.recognition\.AppleSpeechRecognition\.prefs	.*
+state	com\.apple\.spotlightknowledge	.*
+state	com\.apple\.spotlightknowledged\.pipeline	.*
+state	com\.apple\.stickersd	.*
+state	com\.apple\.stockholm	.*
+state	com\.apple\.stocks\.stockskit	.*
+state	com\.apple\.stocks\.widget	.*
+state	com\.apple\.suggestions	.*
+state	com\.apple\.suggestions\.TextUnderstandingObserver	.*
+state	com\.apple\.textInput\.keyboardServices\.textReplacement	.*
+state	com\.apple\.timemachine\.HelperAgent	.*
+state	com\.apple\.tipsd	.*
+state	com\.apple\.unilog\.SearchUploadWorker	.*
+state	com\.apple\.universalaccessAuthWarning	.*
+state	com\.apple\.voiceservices	.*
+state	com\.apple\.voicetrigger	.*
+state	com\.apple\.voicetrigger\.notbackedup	.*
+state	com\.apple\.wallpaper\.aerial	.*
+state	com\.apple\.wallpaper\.extension\.aerials	.*
+state	com\.apple\.wallpaper\.extension\.image	.*
+state	com\.apple\.wifi\.WiFiAgent	.*
+state	com\.apple\.wifi\.removed\-networks	.*
+state	com\.apple\.wpc\.energyservices\.utilityservices	.*
+state	com\.apple\.xpc\.activity2	.*
+state	\-currentHost\ com\.apple\.AMPLibraryAgent	.*
+state	\-currentHost\ com\.apple\.AOSKit\.RegInfo	.*
+state	\-currentHost\ com\.apple\.AOSPushRelay\.TopicInfo	.*
+state	\-currentHost\ com\.apple\.commcenter\.csidata	.*
+state	\-currentHost\ com\.apple\.configurationprofiles\.user	.*
+state	\-currentHost\ com\.apple\.filevault	.*
+state	\-currentHost\ com\.apple\.identityservicesd	.*
+state	\-currentHost\ com\.apple\.imservice\.SMS	.*
+state	\-currentHost\ com\.apple\.imservice\.ids\.FaceTime	.*
+state	\-currentHost\ com\.apple\.imservice\.ids\.iMessage	.*
+state	\-currentHost\ com\.apple\.metrickitd	.*
+state	\-currentHost\ com\.apple\.settings\.storage	.*
+state	\-currentHost\ com\.apple\.sharingd	.*
+state	\-currentHost\ com\.apple\.systemsettings\.extensions	.*
+state	\-currentHost\ com\.apple\.universalcontrol	.*
+state	\-currentHost\ com\.apple\.windowserver\.displays	.*
+state	/Library/Preferences/com\.apple\.AppleFileServer	.*
+state	/Library/Preferences/com\.apple\.BezelServices	.*
+state	/Library/Preferences/com\.apple\.ByteRangeLocking	.*
+state	/Library/Preferences/com\.apple\.RemoteManagement	.*
+state	/Library/Preferences/com\.apple\.biometrickitd	.*
+state	/Library/Preferences/com\.apple\.captive	.*
+state	/Library/Preferences/com\.apple\.dt\.Xcode	.*
+state	/Library/Preferences/com\.apple\.gridDataServices	.*
+state	/Library/Preferences/com\.apple\.iclouddrive\.features	.*
+state	/Library/Preferences/com\.apple\.networkd	.*
+state	/Library/Preferences/com\.apple\.networkd\.networknomicon	.*
+state	/Library/Preferences/com\.apple\.networkd\.sysctl	.*
+state	/Library/Preferences/com\.apple\.networkextension	.*
+state	/Library/Preferences/com\.apple\.networkextension\.control	.*
+state	/Library/Preferences/com\.apple\.networkextension\.necp	.*
+state	/Library/Preferences/com\.apple\.powerlogd	.*
+state	/Library/Preferences/com\.apple\.security	.*
+state	/Library/Preferences/com\.apple\.security\.appsandbox	.*
+state	/Library/Preferences/com\.apple\.security\.systemidentities	.*
+state	/Library/Preferences/com\.apple\.setupassistant	.*
+state	/Library/Preferences/com\.apple\.updatesettings	.*

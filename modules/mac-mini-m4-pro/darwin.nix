@@ -28,6 +28,38 @@
     soakSeconds = 900;
   };
   custom.power.startUpOnPowerConnect.enable = true;
+  power.sleep.computer = "never";
+
+  system.defaults = {
+    NSGlobalDomain."com.apple.trackpad.scaling" = 2.0;
+    trackpad = {
+      ActuationStrength = 0;
+      TrackpadThreeFingerHorizSwipeGesture = 0;
+      TrackpadThreeFingerVertSwipeGesture = 0;
+      TrackpadFourFingerHorizSwipeGesture = 2;
+      TrackpadFourFingerVertSwipeGesture = 2;
+    };
+    finder.FXPreferredViewStyle = "clmv";
+    WindowManager = {
+      EnableTilingByEdgeDrag = false;
+      EnableTopTilingByEdgeDrag = false;
+      EnableTilingOptionAccelerator = false;
+      EnableTiledWindowMargins = false;
+      HideDesktop = true;
+    };
+    SoftwareUpdate.AutomaticallyInstallMacOSUpdates = true;
+    CustomSystemPreferences."/Library/Preferences/com.apple.SoftwareUpdate" = {
+      AutomaticCheckEnabled = true;
+      AutomaticDownload = true;
+      CriticalUpdateInstall = true;
+      ConfigDataInstall = true;
+    };
+    CustomSystemPreferences."/Library/Preferences/com.apple.commerce".AutoUpdate = true;
+    CustomUserPreferences."com.apple.Terminal" = {
+      "Default Window Settings" = "Clear Dark";
+      "Startup Window Settings" = "Clear Dark";
+    };
+  };
   custom.attic.useHomeCache = true;
   home-manager.users.${username} = {
     obsidian = {
