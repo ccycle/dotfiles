@@ -37,7 +37,7 @@ const ANSI_BLUE: &str = "\x1b[34m";
 const ANSI_RED: &str = "\x1b[31m";
 
 const LINK_KEYS_HELP: &str =
-    "ctrl-a/l/d: add/edit/delete link | shift-tab: select | shift-up/down: reorder | ctrl-e: note";
+    "ctrl-a/l/d: add/edit/delete link | shift-tab: select | shift-arrows: reorder | ctrl-e: note";
 
 fn status_color(agent_status: &str) -> &'static str {
     match agent_status {
@@ -1222,6 +1222,8 @@ pub fn cmd_picker(
         action_bind("ctrl-d", "delete-link", " --selected-file {+f}"),
         silent_move_bind("shift-up", "move-up"),
         silent_move_bind("shift-down", "move-down"),
+        silent_move_bind("shift-left", "move-up"),
+        silent_move_bind("shift-right", "move-down"),
     ];
 
     let mut child = Command::new("fzf")

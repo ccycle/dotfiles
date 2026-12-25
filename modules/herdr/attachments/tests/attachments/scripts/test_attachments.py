@@ -979,7 +979,7 @@ exec "{REAL_GIT}" "$@"
         fzf_cmd = json.loads(self.fzf_argv_file.read_text(encoding="utf-8"))
         self.assertIn("--id-nth=1,2,3", fzf_cmd)
         binds = {arg.split(":", 1)[0]: arg for arg in fzf_cmd if arg.startswith("--bind=")}
-        for k, act in (("shift-up", "move-up"), ("shift-down", "move-down")):
+        for k, act in (("shift-up", "move-up"), ("shift-down", "move-down"), ("shift-left", "move-up"), ("shift-right", "move-down")):
             self.assertIn("track-current+execute-silent(", binds[f"--bind={k}"])
             self.assertIn(f"{act} {{1}} {{2}} {{3}} {{4}} {{5}} {{6}}", binds[f"--bind={k}"])
             self.assertIn("+reload-sync(", binds[f"--bind={k}"])
