@@ -107,7 +107,7 @@ function check_herdr_config() {
 
 function check_herdr_tapes() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (no herdr session or VHS) ==="
+    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (tui-snapshots.yaml runs them) ==="
     echo ""
     return 0
   fi
