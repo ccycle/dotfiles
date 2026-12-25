@@ -33,6 +33,9 @@ rows = [
     "branch",
     "git_status",
   ],
+  [
+    { token = "$pin_divider", fg = "#8b949e", dim = false },
+  ],
 ]
 
 [session]

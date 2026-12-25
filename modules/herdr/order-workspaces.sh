@@ -11,6 +11,7 @@ esac
 
 socket=${HERDR_SOCKET_PATH:?run from a herdr keybinding, which sets HERDR_SOCKET_PATH}
 focused=${HERDR_ACTIVE_WORKSPACE_ID:?run from a herdr keybinding, which sets HERDR_ACTIVE_WORKSPACE_ID}
+herdr=${HERDR_BIN_PATH:?run from a herdr keybinding, which sets HERDR_BIN_PATH}
 pins_file="${socket%.sock}.pins"
 touch "$pins_file"
 
@@ -23,10 +24,8 @@ workspaces=$(call '{"id":"list","method":"workspace.list","params":{}}' | jq -c 
 pins=$(jq -R -s -c --argjson ws "$workspaces" '
   ($ws | map(.workspace_id)) as $open
   | split("\n") | map(select(. != "" and IN($open[]))) | unique' "$pins_file")
-unpinned=""
 if [ "$command" = pin ]; then
   if jq -e --arg f "$focused" 'index([$f])' <<<"$pins" >/dev/null; then
-    unpinned=$focused
     pins=$(jq -c --arg f "$focused" '. - [$f]' <<<"$pins")
   else
     pins=$(jq -c --arg f "$focused" '. + [$f]' <<<"$pins")
@@ -34,7 +33,7 @@ if [ "$command" = pin ]; then
 fi
 jq -r '.[]' <<<"$pins" >"$pins_file"
 
-order=$(jq -c --arg cmd "$command" --arg f "$focused" --argjson pins "$pins" '
+plan=$(jq -c --arg cmd "$command" --arg f "$focused" --argjson pins "$pins" '
   def prefix: .label | split("[-/ ]"; null)[0];
   def grouped: . as $items
     | ($items | map(prefix) | reduce .[] as $p ([]; if index([$p]) then . else . + [$p] end))
@@ -42,38 +41,40 @@ order=$(jq -c --arg cmd "$command" --arg f "$focused" --argjson pins "$pins" '
   def pinned: .workspace_id | IN($pins[]);
   def settle: sort_by(.pinned | not);
   def step($i; $d): ($i + $d) as $j
-    | if $i < 0 or $j < 0 or $j >= length or .[$i].pinned != .[$j].pinned then .
+    | if $j < 0 or $j >= length or .[$i].pinned != .[$j].pinned then .
       else .[$i] as $a | .[$i] = .[$j] | .[$j] = $a end;
-  def move($d): (map(.id) | index($f)) as $i | if $i == null then . else step($i; $d) end;
-  def idkey: [(.workspace_id | length), .workspace_id];
+  def move($d): (map(.ids | index([$f]) != null) | index(true)) as $i
+    | if $i == null then . else step($i; $d) end;
+  def apply_move: if $cmd == "up" then move(-1) elif $cmd == "down" then move(1) else . end;
+  def space: if .worktree.repo_key then "repo:" + .worktree.repo_key else "ws:" + .workspace_id end;
   . as $all
-  | (map(select(.worktree.is_linked_worktree == false))
-     | group_by(.worktree.repo_key)
-     | map({key: .[0].worktree.repo_key, value: (min_by(idkey) | .workspace_id)})
-     | from_entries) as $parent
-  | def parent: if .worktree.is_linked_worktree == true then $parent[.worktree.repo_key] else null end;
-  [ $all[] | select(parent == null) | . as $top
-    | ([$all[] | select(parent == $top.workspace_id)]
-       | if $cmd == "group" then grouped else . end
-       | map({id: .workspace_id, pinned: pinned}) | settle
-       | if $cmd == "up" then move(-1) elif $cmd == "down" then move(1) else . end) as $children
-    | {id: .workspace_id, label, children: $children,
-       pinned: (pinned or ($children | any(.pinned)))} ]
+  | reduce ($all[] | space) as $k ([]; if index([$k]) then . else . + [$k] end)
+  | map(. as $k | [$all[] | select(space == $k)]
+      | ([.[] | select(.worktree.is_linked_worktree != true)]) as $heads
+      | ([.[] | select(.worktree.is_linked_worktree == true)]
+         | if $cmd == "group" then grouped else . end
+         | map({ids: [.workspace_id], pinned: pinned}) | settle | apply_move) as $children
+      | {label: (($heads + .)[0].label), ids: ($heads | map(.workspace_id)), children: $children,
+         pinned: (($heads | any(pinned)) or ($children | any(.pinned)))})
   | if $cmd == "group" then grouped else . end
-  | settle
-  | if $cmd == "up" then move(-1) elif $cmd == "down" then move(1) else . end
-  | [.[] | .id, .children[].id]' <<<"$workspaces")
+  | settle | apply_move
+  | [.[] | .ids[], .children[].ids[]] as $order
+  | (map(select(.pinned)) | last | if . then [.ids[], .children[].ids[]] | last else null end) as $divider
+  | {order: $order, divider: $divider,
+     clear_pin: [$all[] | select(.tokens.pinned and (pinned | not)) | .workspace_id],
+     clear_divider: [$all[] | select(.tokens.pin_divider and .workspace_id != $divider) | .workspace_id]}' <<<"$workspaces")
 
-response=$(call "$(jq -cn --argjson ids "$order" \
-  '{id: "move", method: "workspace.move_block", params: {workspace_ids: $ids, before_workspace_id: null}}')")
+response=$(call "$(jq -c '{id: "move", method: "workspace.move_block", params: {workspace_ids: .order, before_workspace_id: null}}' <<<"$plan")")
 if jq -e '.error' <<<"$response" >/dev/null; then
   echo "workspace.move_block failed: $response" >&2
   exit 1
 fi
 
-for id in $(jq -r '.[]' <<<"$pins"); do
-  herdr workspace report-metadata "$id" --source workspace-pins --token pinned=📌 >/dev/null
-done
-if [ -n "$unpinned" ]; then
-  herdr workspace report-metadata "$unpinned" --source workspace-pins --clear-token pinned >/dev/null
-fi
+report() {
+  "$herdr" workspace report-metadata "$1" --source workspace-pins "${@:2}" >/dev/null
+}
+for id in $(jq -r '.[]' <<<"$pins"); do report "$id" --token pinned=📌; done
+for id in $(jq -r '.clear_pin[]' <<<"$plan"); do report "$id" --clear-token pinned; done
+for id in $(jq -r '.clear_divider[]' <<<"$plan"); do report "$id" --clear-token pin_divider; done
+divider=$(jq -r '.divider // empty' <<<"$plan")
+if [ -n "$divider" ]; then report "$divider" --token pin_divider=────────────; fi
