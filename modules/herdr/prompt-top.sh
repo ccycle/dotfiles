@@ -2,7 +2,9 @@
 set -euo pipefail
 trap 'exit 0' INT
 
-echo "Send to top: Enter sends, Ctrl-C cancels"
+echo "Send to top: Enter sends, Esc or Ctrl-C cancels"
+bind 'set keyseq-timeout 100' 2>/dev/null
+bind '"\e": "\C-a\C-k\C-d"' 2>/dev/null
 IFS= read -r -e -p "> " text || exit 0
 [[ $text =~ [^[:space:]] ]] || exit 0
 

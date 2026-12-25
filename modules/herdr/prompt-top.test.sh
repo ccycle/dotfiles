@@ -28,7 +28,9 @@ echo "$*" >>"$CALLS"
 echo '{"result":{}}'
 STUB
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls"
+runtime_inputs=$(nix build --inputs-from "$(git -C "$here" rev-parse --show-toplevel)" \
+  nixpkgs#bashInteractive --no-link --print-out-paths | grep -v -- '-man$' | sed 's|$|/bin|' | paste -sd: -)
+export PATH="$tmp/bin:$runtime_inputs:$PATH" CALLS="$tmp/calls"
 
 run() {
   : >"$CALLS"
@@ -41,6 +43,47 @@ for input in '' '\n' '  \t \n'; do
   check "'$input': exits 0" [ "$status" -eq 0 ]
   check "'$input': calls nothing" [ ! -s "$CALLS" ]
 done
+
+run_tty() {
+  : >"$CALLS"
+  python3 - "$tmp/bin/prompt-top.sh" "$@" <<'PY'
+import os, pty, select, sys, time
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:2])
+
+def wait(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            sys.exit(os.waitstatus_to_exitcode(status))
+        if select.select([fd], [], [], 0.05)[0]:
+            try:
+                os.read(fd, 1000)
+            except OSError:
+                time.sleep(0.05)
+
+wait(1)
+for keys in sys.argv[2:]:
+    os.write(fd, keys.encode())
+    wait(0.5)
+wait(5)
+os.kill(pid, 9)
+sys.exit("prompt-top.sh did not exit")
+PY
+  status=$?
+}
+
+run_tty $'\e'
+check "Esc on empty prompt: exits 0" [ "$status" -eq 0 ]
+check "Esc on empty prompt: calls nothing" [ ! -s "$CALLS" ]
+run_tty idea $'\e[D' $'\e'
+check "Esc mid-text: exits 0" [ "$status" -eq 0 ]
+check "Esc mid-text: calls nothing" [ ! -s "$CALLS" ]
+run_tty ac $'\e[D' b $'\r'
+check "arrow keys still edit" grep -qx 'agent prompt w2:p1 abc' "$CALLS"
 
 run 'fix the "quoted" $thing\n'
 check "submit exits 0" [ "$status" -eq 0 ]
