@@ -17,7 +17,7 @@ Create or update a `design.md` when:
 
 - Creating a new module whose structure is not self-evident.
 - Choosing between alternatives where the rejected option should be recorded to prevent re-litigating it later.
-- A constraint spans multiple files (cross-cutting) and cannot be encoded as a single check.
+- A constraint spans multiple files and no type, assertion, check, or test can enforce it.
 - A decided change contradicts an existing `design.md` — update it in the same commit.
 
 Do NOT create one when:
@@ -49,10 +49,11 @@ divided this way.
 What was considered and why it was not chosen. Code can never
 express this; it is the highest-value section.
 
-## Constraints
+## Unenforced Constraints
 
-Cross-cutting or external constraints (platform, ordering,
-compatibility) that shape multiple files.
+Only constraints that no type, assertion, check, or test can enforce,
+each with the reason it cannot be enforced. Encode every other
+constraint instead.
 ```
 
 Omit sections that would be empty. Keep the whole file short — a `design.md` that is not read is worse than none.
