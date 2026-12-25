@@ -18,9 +18,11 @@ mkdir -p "$tmp/bin"
 cp "$here/prompt-top.sh" "$tmp/bin/"
 cat >"$tmp/bin/open-top.sh" <<'STUB'
 #!/bin/sh
+mkdir "$CALLS.busy" 2>/dev/null || echo overlap >>"$CALLS"
 sleep 1
 while [ -e "$HOLD" ]; do sleep 0.1; done
 echo "open-top $*" >>"$CALLS"
+rmdir "$CALLS.busy" 2>/dev/null
 echo w2:p1
 STUB
 cat >"$tmp/bin/herdr" <<'STUB'
@@ -106,8 +108,8 @@ done
 
 run 'fix the "quoted" $thing' "$enter"
 check "submit exits 0" [ "$status" -eq 0 ]
-check "popup closes before delivery" [ ! -s "$CALLS" ]
-check "delivery survives the popup's hangup" delivered
+check "popup closes before delivery, because waiting for an agent to start would hold up the work it was meant not to interrupt" [ ! -s "$CALLS" ]
+check "delivery survives the popup's hangup, because herdr kills a popup's plain background jobs" delivered
 check "starts a new top agent, then submits to its pane" [ "$(cat "$CALLS")" = 'open-top --background
 agent prompt w2:p1 fix the "quoted" $thing' ]
 check "delivered text is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
@@ -129,6 +131,7 @@ check "the last draft is sent" sent 'one more'
 run 'a1' "$new" 'b2' "$enter" "$enter"
 check "each Enter sends the next draft in order" [ "$(delivered && grep '^agent prompt' "$CALLS")" = 'agent prompt w2:p1 b2
 agent prompt w2:p1 a1' ]
+check "deliveries take turns, because concurrent ones would claim the same agent name" bash -c '! grep -qx overlap "$0"' "$CALLS"
 
 run 'alpha' "$new" 'beta' "$next" ' more' "$enter"
 check "Tab switches drafts and edits stick" sent 'alpha more'
@@ -167,7 +170,7 @@ run 'idea' "$enter"
 check "submit to a blocked agent still closes" [ "$status" -eq 0 ]
 check "failed delivery finishes" delivered
 sleep 0.5
-check "failure is notified" grep -q '^notification show .*agent_blocked' "$CALLS"
+check "failure is notified, because nobody watches a background delivery" grep -q '^notification show .*agent_blocked' "$CALLS"
 check "failed text is kept" grep -qx idea "$unsent"/prompt.*.failed
 run "$esc"
 check "next popup points at the kept text" grep -qF "$unsent" <<<"$out"

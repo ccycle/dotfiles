@@ -188,7 +188,7 @@ check "rename sends the typed name" grep -qxF '["tab.rename", {"label": "build",
 run_builtin "rename tab" ""
 check "an empty name cancels the rename" [ ! -s "$API_REQUESTS" ]
 run_builtin "close workspace" ""
-check "closing needs an explicit y" [ ! -s "$API_REQUESTS" ]
+check "closing needs an explicit y, because one row off in a filtered list is an easier mistake than a wrong chord" [ ! -s "$API_REQUESTS" ]
 run_builtin "close workspace" "y"
 check "closing proceeds on y" grep -qxF '["workspace.close", {"workspace_id": "w1"}]' "$API_REQUESTS"
 run_builtin "zoom pane" ""
