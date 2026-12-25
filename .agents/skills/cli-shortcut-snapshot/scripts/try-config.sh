@@ -55,8 +55,9 @@ start() {
   "$repo_root/.agents/skills/verify-change/scripts/check-herdr-config.sh" "$config"
 
   (
+    trap '' HUP
     unset "${!HERDR_@}"
-    HERDR_CONFIG_PATH="$config" nohup herdr --session "$session" server </dev/null >"$directory/server.out" 2>&1 &
+    HERDR_CONFIG_PATH="$config" herdr --session "$session" server </dev/null >"$directory/server.out" 2>&1 &
   )
   for _ in $(seq 100); do
     listening && break

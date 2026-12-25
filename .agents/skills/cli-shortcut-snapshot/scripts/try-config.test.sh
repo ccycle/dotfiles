@@ -34,7 +34,7 @@ refuses() {
   ! "$try" "$1" >"$tmp/out" 2>&1
 }
 
-nohup herdr --session foreign server </dev/null >"$tmp/foreign.out" 2>&1 &
+herdr --session foreign server </dev/null >"$tmp/foreign.out" 2>&1 &
 foreign_pid=$!
 cleanup() {
   "$try" stop >/dev/null 2>&1
