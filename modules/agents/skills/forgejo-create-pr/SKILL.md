@@ -74,6 +74,8 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```
 
    - Guidelines: lead with a concise summary, explain the "why" before the "how", keep commit messages in English.
+   - A PR that claims a measured improvement (faster, smaller, fewer failures) puts the measurement command and the before/after numbers under Testing, or commits them as a baseline file the repository keeps for that metric.
+   - A PR that changes a test expectation (a golden file, an assertion, an e2e spec or fixture, an existing test) shows, for each one, the before/after diff of the expectation and the recording or screenshot of the new behavior, so the reviewer can judge it without rerunning anything.
 
 7. **Report the Result**
    - Confirm the PR number from the `created pull request #N` output.
@@ -99,7 +101,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 9. **Defer Final Rebase to Merge Time**
    - Once step 8's CI is green, stop rebasing. Do not run [scripts/mergeable.sh](scripts/mergeable.sh) or rebase again just because the base branch moved while CI was running: auto-rebasing every open PR on each base commit creates an O(N^2) CI storm.
    - Final fast-forward rebasing happens serially, one PR at a time, at merge time — either via a repository's merge-time triage workflow (using [scripts/rebase-push.sh](scripts/rebase-push.sh)) or by explicitly running [scripts/mergeable.sh](scripts/mergeable.sh) (`~/.claude/skills/forgejo-create-pr/scripts/mergeable.sh <remote> <N> '<verify-command>'`, where `<verify-command>` is the repository's local verification command) when ready to merge this PR.
-   - Never merge the PR yourself unless the user explicitly asks you to.
+   - Never merge the PR yourself unless the user explicitly asks you to, or the repository's instructions define a review gate: then merge your own PR with the merge helper they name once CI is green, and leave it to the user when the helper reports that the PR needs a human.
    - When asked to merge, use the repository's own merge helper script if it has one.
    - On a repository that allows only fast-forward merges (`allow_fast_forward_only_merge` in `GET "$api"`), `fj pr merge` cannot do it: `--method` has no `fast-forward-only` value, and the other methods fail with HTTP 405. Without a helper, send an authenticated `POST "$api/pulls/<N>/merge"` with `{"Do":"fast-forward-only","head_commit_id":"<head-sha>"}` (`api` from step 6), keeping the token out of the output.
 

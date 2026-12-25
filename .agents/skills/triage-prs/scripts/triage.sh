@@ -31,6 +31,8 @@ os.execv(script, [script, *args])
 ' "$lock" "$wait_for_lock" "$0" "$@"
 fi
 unset TRIAGE_PRS_LOCKED
+approved=no
+[ "${1:-}" = --approved ] && approved=yes && shift
 rebase_push="$(git -C "$here" rev-parse --show-toplevel)/modules/agents/skills/forgejo-create-pr/scripts/rebase-push.sh"
 if [ "${1:-}" = --all ]; then
   open="$("$here/prs.sh")" || exit 2
@@ -44,7 +46,7 @@ if [ "${1:-}" = --all ]; then
   set -- "${prs[@]}"
 fi
 [ $# -gt 0 ] || {
-  echo "usage: triage.sh [--wait] --all | <pr-number>... (in merge order)" >&2
+  echo "usage: triage.sh [--wait] [--approved] --all | <pr-number>... (in merge order)" >&2
   exit 2
 }
 log="$(mktemp -t triage-prs.XXXXXX)" || exit 2
@@ -126,6 +128,14 @@ for n in "$@"; do
     continue
     ;;
   esac
+  if [ "$approved" = no ]; then
+    verdict="$(git -C "$here" show "origin/main:$(git -C "$here" rev-parse --show-prefix)review-gate.sh" 2>>"$log" |
+      (cd "$here" && bash -s origin/main "$sha") 2>>"$log")"
+    [ "$verdict" = auto ] || {
+      echo "#$n needs a human: review gate on $sha says ${verdict:-nothing}; merge with --approved only once the user approves"
+      continue
+    }
+  fi
   if "$here/merge.sh" "$n" >>"$log" 2>&1; then
     echo "#$n merged $sha"
     if [ -n "$wt" ] && command -v herdr-attachments >/dev/null; then

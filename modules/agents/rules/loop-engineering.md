@@ -84,6 +84,7 @@ A wrong reversible decision costs less than a blocked agent.
 Uncertainty alone never belongs here: it falls under "Proceed, then explain".
 
 - Destructive or hard-to-reverse actions: deleting worktrees, branches, files, volumes, or keys; killing processes the repo does not manage; force pushes; `docker compose down` when volumes may be lost; merging or deploying.
+  Exempt: merging your own green PR through a review gate the repository's instructions define (see the forgejo-create-pr skill, step 9).
   First list exactly what will be affected, then wait for confirmation.
   Exempt: files strictly below `/tmp`, `/private/tmp`, or the macOS per-user temporary directory that you or your session created.
   Delete those without asking, as a standalone `rm` with literal absolute paths: the Claude Code hook approves only that form, and the auto mode check judges any other.
