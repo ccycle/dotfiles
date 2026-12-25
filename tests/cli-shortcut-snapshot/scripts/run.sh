@@ -183,6 +183,7 @@ BRANCH="$BRANCH" perl -CSD -Mutf8 -ne '
   s/\b[0-9a-f]{7,40}\b/<sha>/g;
   s/\b\d+(?:\.\d+)?(?:ms|s)\b/<duration>/g;
   s/\bv\d+(?:\.\d+)+\b/<version>/g;
+  s/^-bash-[\d.]+[\$#]/<prompt>/;
   s/ +/ /g;
   s/ +$//;
   print;
