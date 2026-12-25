@@ -55,7 +55,14 @@ fi
 
 self=$(printf '%q' "$0")
 footer='Enter send  C-n new  Tab next  Esc close'
-if compgen -G "$unsent/*.failed" >/dev/null; then footer+=$'\n''Unsent prompts are kept in:'$'\n'"${unsent/#$HOME/\~}"; fi
+stranded() {
+  local file
+  for file in "$unsent"/prompt.??????; do
+    ! pgrep -f -- "--deliver $file" >/dev/null && [[ -e $file ]] && return
+  done
+  return 1
+}
+if compgen -G "$unsent/*.failed" >/dev/null || stranded; then footer+=$'\n''Unsent prompts are kept in:'$'\n'"${unsent/#$HOME/\~}"; fi
 while :; do
   status=0
   stack=$(cards "$(others)")

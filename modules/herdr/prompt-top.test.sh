@@ -19,6 +19,7 @@ cp "$here/prompt-top.sh" "$tmp/bin/"
 cat >"$tmp/bin/open-top.sh" <<'STUB'
 #!/bin/sh
 sleep 1
+while [ -e "$HOLD" ]; do sleep 0.1; done
 echo "open-top $*" >>"$CALLS"
 echo w2:p1
 STUB
@@ -74,7 +75,7 @@ sys.exit(os.waitstatus_to_exitcode(status) & 0xFF)
 PY
 chmod +x "$tmp/bin/"*
 command -v fzf >/dev/null || PATH="$(nix build --inputs-from "$here" nixpkgs#fzf --no-link --print-out-paths | grep -v -- '-man$')/bin:$PATH"
-export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
+export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" HOLD="$tmp/hold" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
 drafts="$tmp/state/herdr/prompt-top-drafts"
 
 enter=$'\r' new=$'\x0e' next=$'\t' esc=$'\x1b' intr=$'\x03' clear=$'\x15'
@@ -160,6 +161,18 @@ check "failure is notified" grep -q '^notification show .*agent_blocked' "$CALLS
 check "failed text is kept" grep -qx idea "$unsent"/prompt.*.failed
 run "$esc"
 check "next popup points at the kept text" grep -qF "$unsent" <<<"$out"
+
+rm "$unsent"/*
+unset BLOCKED
+touch "$HOLD"
+run 'running' "$enter"
+run 'queued' "$enter"
+run "$esc"
+check "running and queued deliveries are not reported" [ "$(grep -cF "$unsent" <<<"$out")" -eq 0 ]
+pkill -9 -f -- "--deliver $unsent"
+rm "$HOLD"
+run "$esc"
+check "a killed delivery is reported" grep -qF "$unsent" <<<"$out"
 
 [ "$failures" -eq 0 ] && echo "all passed" || {
   echo "$failures failed"

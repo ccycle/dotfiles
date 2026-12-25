@@ -144,6 +144,7 @@ It uses fzf as the line editor rather than `read -e`, because only fzf can save 
 It does not wait for the reply or for delivery: the popup closes on submit, because waiting for an agent to start would hold up the work it was meant not to interrupt.
 Delivery therefore outlives the popup, and herdr kills a popup's plain background jobs, so it ignores SIGHUP.
 Nobody is watching it, so a failure raises a toast and keeps the text on disk; deliveries take turns because concurrent ones would claim the same agent name.
+A killed delivery can do neither, so the popup also reports a kept text that no delivery process names; the lock cannot tell, because a queued delivery does not hold it.
 Toasts need `ui.toast.delivery` set: with herdr's default, `notification show` reports success and draws nothing.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
