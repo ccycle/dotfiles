@@ -6,6 +6,20 @@
   "editable": true,
   "time": { "from": "now-30d", "to": "now" },
   "refresh": "1h",
+  "templating": {
+    "list": [
+      {
+        "name": "agent",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(agent:tokens, agent)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
   "panels": [
     {
       "id": 14,
@@ -64,15 +78,51 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Tokens (input+output) used in the selected range, by agent",
+      "title": "$agent: tokens used in the selected range, by type",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "repeat": "agent",
+      "repeatDirection": "h",
+      "maxPerRow": 4,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": { "fillOpacity": 60, "stacking": { "mode": "normal" } }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "input" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "output" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "cache_read" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "cache_write" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": ["lastNotNull"]
+        },
+        "tooltip": { "mode": "multi" }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (agent) ((agent:tokens{type=~\"input|output\"} - agent:tokens{type=~\"input|output\"} @ start()) or agent:tokens{type=~\"input|output\"})",
-          "legendFormat": "{{agent}}"
+          "expr": "sum by (type) ((agent:tokens{agent=\"$agent\"} - agent:tokens{agent=\"$agent\"} @ start()) or agent:tokens{agent=\"$agent\"})",
+          "legendFormat": "{{type}}"
         }
       ]
     },
