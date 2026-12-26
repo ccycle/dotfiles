@@ -39,6 +39,10 @@ def contents_cmd():
     raise RuntimeError("HERDR_ATTACHMENTS_CMD is not set and no herdr-attachments binary was found")
 
 
+def status_note(goal: str) -> str:
+    return f"Goal: {goal}\nDone: nothing yet\nResult: none yet\nNext: nothing\nWaiting on: nothing"
+
+
 def init_git_repo(root: Path, branch: str = "main"):
     env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
     subprocess.run([REAL_GIT, "init", "-b", branch, str(root)], check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -443,7 +447,7 @@ exec "{REAL_GIT}" "$@"
         self.run_cli(["picker-action", "--state-file", str(all_state_file), "default", "x", "link", "", "", os.path.realpath(str(wt_closed)), "closed_worktree"])
         self.assertIn(f"worktree open --path {os.path.realpath(str(wt_closed))} --focus", self.herdr_log.read_text(encoding="utf-8"))
 
-        note_file = Path(self.run_cli(["note", "--cwd", str(wt_open), "Investigation note body"]).stdout.strip())
+        note_file = Path(self.run_cli(["note", "--cwd", str(wt_open), status_note("Investigation note body")]).stdout.strip())
         self.run_cli(["note", "--cwd", str(wt_open), "--append", "Second line needle_token"])
         note_content = note_file.read_text(encoding="utf-8")
         self.assertIn("Investigation note body", note_content)
@@ -1071,13 +1075,29 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
             self.assertIn(f"{self_bin} {sub} ", joined)
         self.assertNotIn(str(installed), joined)
 
+    def test_note_rejects_wrong_shape_without_writing(self):
+        repo = self.root / "repo"
+        init_git_repo(repo, "feat")
+        self.write_workspaces([
+            {"workspace_id": "w1", "label": "feat", "tokens": {}, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
+        ])
+        proc = self.run_cli(["note", "--cwd", str(repo), "Now: x\nNext: y\nWaiting on: nothing"], check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("line 1 must start with `Goal: `", proc.stderr)
+        self.assertIn("Waiting on: <person, event", proc.stderr)
+        self.assertEqual(list(self.state_dir.rglob("*.md")), [])
+        self.assertNotIn("Now: x", self.run_cli(["show", "--cwd", str(repo)]).stdout)
+
+        self.run_cli(["note", "--cwd", str(repo), "--append", "2026-12-26: dispatched"])
+        self.assertIn("Waiting on: <person", self.run_cli(["note", "--template"]).stdout)
+
     def test_relocated_note_file_falls_back_to_state_notes_dir(self):
         repo = self.root / "repo"
         init_git_repo(repo, "feat")
         self.write_workspaces([
             {"workspace_id": "w1", "label": "feat", "tokens": {}, "worktree": {"checkout_path": str(repo), "repo_key": str(repo / ".git")}},
         ])
-        note_path = Path(self.run_cli(["note", "--cwd", str(repo), "Relocated note secret_marker"]).stdout.strip())
+        note_path = Path(self.run_cli(["note", "--cwd", str(repo), status_note("Relocated note secret_marker")]).stdout.strip())
         entry_key = note_path.stem
         entry = self.load_entry(entry_key)
         entry["note_file"] = f"/nonexistent/old-state/notes/{entry_key}.md"

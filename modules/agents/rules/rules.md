@@ -131,20 +131,4 @@ When running in a Herdr workspace or worktree and `herdr-attachments` is in `PAT
 - The workspace note is mandatory: the user opens it (`prefix+u`) to see at a glance what the work is for, what has been done, what came of it, and what comes next.
   Write it as soon as the task is understood, and rewrite it whenever the state changes (plan decided, PR opened, blocked, waiting on the user, finished, abandoned), before ending the turn.
   Only the agent that owns the workspace's task writes it, not its subagents or helpers.
-
-The note must read on its own, so its `Goal` line states the purpose even though the summary (`set-summary`) names it too; both change only when the goal does.
-The note has five status lines of one short sentence each, then a blank line and at most five dated history lines, newest first:
-
-```bash
-herdr-attachments note 'Goal: <what the work is for>
-Done: <what has been done, or "nothing yet">
-Result: <outcome so far or final result, or "none yet">
-Next: <what is about to be done, or "nothing">
-Waiting on: <person, event, or "nothing">
-
-<YYYY-MM-DD>: <decision or milestone>'
-```
-
-`note` without `--append` replaces the whole note, which is what keeps it short, so read the current one with `herdr-attachments show` first and carry over what still matters.
-Lines in another shape (a dispatch record, the user's own edit) move into the history.
-When the history is full, drop the oldest line; anything that must outlive it belongs in the PR or issue.
+  `herdr-attachments note --template` prints the format, which `herdr-attachments note '<text>'` enforces.

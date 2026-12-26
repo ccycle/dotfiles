@@ -1,6 +1,7 @@
 mod config;
 mod git_ws;
 mod model;
+mod note_format;
 mod picker;
 mod plugin;
 mod proc_util;
@@ -114,7 +115,9 @@ enum Commands {
         append: bool,
         #[arg(long, help = "Open the note in $EDITOR (default vi); TEXT and --append are ignored")]
         edit: bool,
-        #[arg(allow_hyphen_values = true, help = "Note text, words joined with spaces; required unless --edit is set")]
+        #[arg(long, help = "Print the note format `note <text>` enforces")]
+        template: bool,
+        #[arg(allow_hyphen_values = true, help = "Note text, words joined with spaces; required unless --edit is set; without --append it must match --template")]
         text: Vec<String>,
     },
     #[command(about = "Refresh the PR states of attached links and the sidebar badges")]
@@ -469,8 +472,17 @@ fn run(cli: Cli) -> Result<(), String> {
             target,
             append,
             edit,
+            template,
             text,
         } => {
+            if template {
+                println!("{}", note_format::template_help());
+                return Ok(());
+            }
+            let body = text.join(" ").trim().to_string();
+            if !edit && !append {
+                note_format::validate(&body)?;
+            }
             let ctx = resolve_target(target.workspace.as_deref(), target.cwd.as_deref())?;
             let np = note_path(&ctx.entry_key);
             fs::create_dir_all(notes_dir())
@@ -491,7 +503,6 @@ fn run(cli: Cli) -> Result<(), String> {
                     .unwrap_or_else(|| "vi".to_string());
                 let _ = Command::new(editor).arg(&np).status();
             } else {
-                let body = text.join(" ").trim().to_string();
                 if body.is_empty() {
                     return Err("note text required unless --edit is set".to_string());
                 }
