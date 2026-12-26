@@ -64,5 +64,49 @@
       "title": "汤姆猫 on X: \"ちなみに、これらの記事はすべて私の個人的な考えや視点に基づいており、構成や整理には人工知能技術を一部使用しました。 しかし、私が日本文化に抱く観察や愛情は、幼い頃から深く日本文化に触れてきた経験に根ざしています。 私にとって、人工知能はあくまで思考を整理するためのツールに過ぎません。私が本当に伝えたい感情や思いは、私自身の経験から生まれています。 日本の友人の皆様、いつも応援ありがとうございます。これからも私の考えを発信し続けていきます。\" / X",
       "url": "https://x.com/tom_jerry1088/status/2123235703677174007?a=89qrzQCQwecIgpx2bJ4&s=12"
     }
+  },
+  {
+    "key": "RXHPFNQ7",
+    "version": 4100,
+    "data": {
+      "key": "RXHPFNQ7",
+      "version": 4100,
+      "itemType": "blogPost",
+      "title": "確かにIOを値として扱えると関数型プログラミングっぽい #func_party https://t.co/6lI3MsSKxy",
+      "url": "https://twitter.com/wint7/status/1443881410834558982"
+    }
+  },
+  {
+    "key": "NIFKA9JA",
+    "version": 4100,
+    "data": {
+      "key": "NIFKA9JA",
+      "version": 4100,
+      "itemType": "webpage",
+      "title": "Xユーザーのken\\d\\xさん: 「https://t.co/SCVWQPXV5o Postmanが５月にクラウドオンリーに移行したため、オフライン化できなくなった。そのため、APIキー等のシークレットもクラウド間同期されてやばい、って話。記事元ではVaultの適切な利用は難しいから、オフライン機能やE2E暗号化できるInsomnia, Bruno, VSに移行を促している」 / X",
+      "url": "https://x.com/ken5scal/status/1794896303153094693"
+    }
+  },
+  {
+    "key": "AW5IXMTF",
+    "version": 4100,
+    "data": {
+      "key": "AW5IXMTF",
+      "version": 4100,
+      "itemType": "forumPost",
+      "title": "あとは、最初はラーメン代稼ぎを頑張る。余計なことにお金は使わない。ある程度貯まったらどっかで貯まったお金で自社開発に全リソースをつぎ込む。",
+      "url": "https://twitter.com/voluntas/status/1633672429490020352"
+    }
+  },
+  {
+    "key": "G2JAN33C",
+    "version": 4100,
+    "data": {
+      "key": "G2JAN33C",
+      "version": 4100,
+      "itemType": "forumPost",
+      "title": "esm周りでトラブって以来tsx使ってるけど、2024年6月においてはどういう結論になるのか気になってる https://github.com/TypeStrong/ts-node/issues/1997",
+      "url": "https://twitter.com/sadnessOjisan/status/1798272112165302745"
+    }
   }
 ]

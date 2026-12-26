@@ -1,4 +1,5 @@
 import datetime
+import gzip
 import html
 import json
 import os
@@ -7,12 +8,18 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 
 ZOTERO = "https://api.zotero.org"
 FXTWITTER = "https://api.fxtwitter.com"
+WAYBACK = "https://web.archive.org"
+USER_AGENT = {"User-Agent": "zotero-twitter-fulltext"}
 TAG = "twitter-fulltext"
 STATUS_URL = re.compile(r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([^/?#]+)/status/(\d+)")
 FX_DELAY_SECONDS = 1.0
+WAYBACK_DELAY_SECONDS = 5.0
+WAYBACK_MAX_CAPTURES = 3
+WAYBACK_MIMETYPES = {"text/html", "application/json"}
 FX_UNAVAILABLE = {(404, "NOT_FOUND"), (401, "PRIVATE_TWEET")}
 ZOTERO_WRITE_BATCH = 50
 LIST_TAGS = {"unordered-list-item": "ul", "ordered-list-item": "ol"}
@@ -47,21 +54,74 @@ def zotero_all(key, path):
             return version, out
 
 
+class Unavailable(Exception):
+    def __init__(self, code):
+        super().__init__(f"fxtwitter answered {code}")
+        self.code = code
+
+
 def fetch_post(user, status_id):
     try:
-        _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", {"User-Agent": "zotero-twitter-fulltext"})
+        _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", USER_AGENT)
     except urllib.error.HTTPError as e:
         try:
             message = json.loads(e.read()).get("message")
         except ValueError:
             raise e from None
         if (e.code, message) in FX_UNAVAILABLE:
-            return None
+            raise Unavailable(e.code) from None
         raise
     data = json.loads(raw)
     if data.get("code") != 200 or "tweet" not in data:
         raise RuntimeError(f"fxtwitter answered {data.get('code')} {data.get('message')}")
     return data["tweet"]
+
+
+class OpenGraph(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.og = {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("property") or "").startswith("og:"):
+            self.og[a["property"]] = a.get("content") or ""
+
+
+def captured_post(mimetype, body, user, status_id):
+    if mimetype == "application/json":
+        doc = json.loads(body)
+        data = doc.get("data") or {}
+        if data.get("id") != status_id or "text" not in data:
+            return None
+        author = next((u for u in doc.get("includes", {}).get("users", []) if u.get("id") == data.get("author_id")), {})
+        return {"text": data["text"], "created_at": data.get("created_at", ""), "author": {"name": author.get("name", user), "screen_name": author.get("username", user)}}
+    page = OpenGraph()
+    page.feed(body)
+    text = page.og.get("og:description", "").strip("\u201c\u201d")
+    if not text or not page.og.get("og:url", "").endswith(f"/status/{status_id}"):
+        return None
+    return {"text": text, "created_at": "", "author": {"name": page.og.get("og:title", "").removesuffix(" on Twitter") or user, "screen_name": user}}
+
+
+def wayback(path):
+    time.sleep(WAYBACK_DELAY_SECONDS)
+    return request("GET", WAYBACK + path, USER_AGENT)[1]
+
+
+def archived_note(url, user, status_id):
+    raw = wayback(f"/cdx/search/cdx?url=twitter.com/{user}/status/{status_id}&output=json&fl=timestamp,original,mimetype")
+    captures = [row for row in json.loads(raw)[1:] if row[2] in WAYBACK_MIMETYPES]
+    for timestamp, original, mimetype in captures[:WAYBACK_MAX_CAPTURES]:
+        body = wayback(f"/web/{timestamp}id_/{original}")
+        if body[:2] == b"\x1f\x8b":
+            body = gzip.decompress(body)
+        post = captured_post(mimetype, body.decode("utf-8"), user, status_id)
+        if post:
+            captured = f"{timestamp[:4]}-{timestamp[4:6]}-{timestamp[6:8]}"
+            source = f"{WAYBACK}/web/{timestamp}/{original}"
+            return note_html(url, post) + f'<p>Recovered from the Internet Archive, captured {captured}: <a href="{esc(source)}">{esc(source)}</a></p>'
+    return None
 
 
 def esc(s):
@@ -100,7 +160,8 @@ def post_body(post):
 
 def note_html(url, post):
     a = post["author"]
-    out = f'<p><a href="{esc(url)}">{esc(a["name"])} (@{esc(a["screen_name"])})</a> · {esc(post["created_at"])}</p>'
+    date = f" · {esc(post['created_at'])}" if post["created_at"] else ""
+    out = f'<p><a href="{esc(url)}">{esc(a["name"])} (@{esc(a["screen_name"])})</a>{date}</p>'
     out += post_body(post)
     q = post.get("quote")
     if q:
@@ -118,7 +179,7 @@ def run(key, state_file):
     version, items = zotero_all(key, f"{lib}/items/top?since={since}")
     _, tagged = zotero_all(key, f"{lib}/items?itemType=note&tag={TAG}")
     done = {n["data"].get("parentItem") for n in tagged}
-    failures, written, pending = 0, 0, []
+    failures, written, archived, archive_errors, pending = 0, 0, 0, 0, []
 
     def flush():
         nonlocal failures, written
@@ -135,14 +196,22 @@ def run(key, state_file):
         if not m or item["key"] in done:
             continue
         try:
-            post = fetch_post(*m.groups())
-            note = note_html(url, post) if post else None
+            note = note_html(url, fetch_post(*m.groups()))
+        except Unavailable as gone:
+            note = None
+            if gone.code == 404:
+                try:
+                    note = archived_note(url, *m.groups())
+                except Exception as e:
+                    print(f"{item['key']} {url}: Internet Archive: {type(e).__name__}: {e}", file=sys.stderr)
+                    archive_errors += 1
+            if note is None:
+                print(f"{item['key']} {url}: {gone}; skipped without a note", file=sys.stderr)
+                continue
+            archived += 1
         except Exception as e:
             print(f"{item['key']} {url}: {type(e).__name__}: {e}", file=sys.stderr)
             failures += 1
-            continue
-        if note is None:
-            print(f"{item['key']} {url}: deleted or private on Twitter; skipped without a note", file=sys.stderr)
             continue
         pending.append({"itemType": "note", "parentItem": item["key"], "note": note, "tags": [{"tag": TAG}]})
         if len(pending) >= ZOTERO_WRITE_BATCH:
@@ -150,7 +219,7 @@ def run(key, state_file):
         time.sleep(FX_DELAY_SECONDS)
     if pending:
         flush()
-    print(f"since={since} items={len(items)} notes_written={written} failures={failures} library_version={version}")
+    print(f"since={since} items={len(items)} notes_written={written} from_archive={archived} archive_errors={archive_errors} failures={failures} library_version={version}")
     if failures:
         return 1
     os.makedirs(os.path.dirname(state_file), exist_ok=True)
