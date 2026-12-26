@@ -60,22 +60,9 @@ lib.mkIf pkgs.stdenv.isDarwin (
     # (~/Library/Application Support/rbw/config.json on Darwin), not
     # something home-manager can express declaratively, so an activation
     # script keeps it pointed at the current selector.
-    home.activation.rbw-pinentry-config = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      if "${pkgs.rbw}/bin/rbw" config show 2>/dev/null | grep -qF "${pinentrySelector}"; then
-        echo "[rbw-pinentry-config] already up to date, skipping"
-      else
-        echo "[rbw-pinentry-config] setting rbw pinentry to ${pinentrySelector}"
-        "${pkgs.rbw}/bin/rbw" config set pinentry "${pinentrySelector}"
-      fi
-    '';
-
-    home.activation.rbw-lock-timeout-config = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      if "${pkgs.rbw}/bin/rbw" config show 2>/dev/null | grep -qF '"lock_timeout": ${toString rbwLockTimeoutSeconds},'; then
-        echo "[rbw-lock-timeout-config] already up to date, skipping"
-      else
-        echo "[rbw-lock-timeout-config] setting rbw lock_timeout to ${toString rbwLockTimeoutSeconds}"
-        "${pkgs.rbw}/bin/rbw" config set lock_timeout ${toString rbwLockTimeoutSeconds}
-      fi
+    home.activation.rbw-config = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      run ${pkgs.bash}/bin/bash ${./set-rbw-config.sh} "${pkgs.rbw}/bin/rbw" "${pkgs.jq}/bin/jq" \
+        "${pinentrySelector}" ${toString rbwLockTimeoutSeconds}
     '';
 
     programs.zsh.initContent = lib.mkIf (!headless) ''
