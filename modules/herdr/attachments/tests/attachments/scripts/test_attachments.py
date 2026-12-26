@@ -864,7 +864,6 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
                 "$pr_open": "#3fb950",
                 "$pr_merged": "#a371f7",
                 "$pr_closed": "#f85149",
-                "$pin_divider": "#8b949e",
             },
         )
         self.assertTrue({f"$pr_{s}" for s in PR_STATES}.issubset(set(styled)))
