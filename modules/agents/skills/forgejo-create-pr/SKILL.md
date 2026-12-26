@@ -86,7 +86,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
      ```
 
 8. **Monitor CI and Repair Failures**
-   - Wait for CI to finish, not for a guessed delay: start [scripts/wait-for-ci.sh](scripts/wait-for-ci.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh`) on the PR's head commit as a background command whose exit notifies you (Claude Code: Bash with `run_in_background`), and do not schedule a wakeup or `sleep` for CI:
+   - Wait for CI to finish, not for a guessed delay: start [scripts/wait-for-ci.sh](scripts/wait-for-ci.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh`) on the PR's head commit as a background command whose exit notifies you (Claude Code: Bash with `run_in_background`), and do not schedule a wakeup or `sleep` for CI. Run it as the background command itself, with nothing piped or chained after it (no `| tail`, no `| grep`, no `; echo`), because the next bullet interprets the exit status the notification reports; read the output file afterwards for the run list:
      ```bash
      ~/.claude/skills/forgejo-create-pr/scripts/wait-for-ci.sh <remote> "$(git rev-parse HEAD)" 480 60
      ```
