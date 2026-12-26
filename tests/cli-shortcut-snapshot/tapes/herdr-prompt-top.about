@@ -1,3 +1,3 @@
-title: Send several prompts to top
-description: prefix+t keeps drafts: Ctrl-N sets one aside, Tab switches, Esc keeps them, Enter sends one; the popup closes after the last one.
+title: Send a prompt to top
+description: prefix+t takes one line: Esc cancels, Enter sends it to a new top agent and closes the popup.
 transcript: yes

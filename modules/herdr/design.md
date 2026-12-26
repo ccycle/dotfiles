@@ -100,8 +100,8 @@ The top screen is one workspace labelled `top` whose tabs each run a chat agent 
 It only takes requests, so it is always free for the next one.
 herdr restores workspaces across restarts, so nothing keeps it alive; [open-top.sh](open-top.sh) recreates it on demand.
 prefix+t ([prompt-top.sh](prompt-top.sh)) captures a request in a popup and submits it to a new agent in its own unfocused top tab, so requests do not pile into one conversation and an idea costs no context switch.
-Ideas arrive while another is being written and herdr allows one popup at a time, so the popup itself holds several drafts.
-It uses fzf as the line editor rather than `read -e`, because only fzf can save the line on every keystroke and so keep it when the popup is closed or killed.
+The popup takes a single line with `read -e`.
+Holding several drafts in an fzf-based popup was tried and dropped as too heavy for how rarely more than one prompt is sent.
 The popup finds a killed delivery's kept text by checking that no delivery process names it, not by asking the delivery lock, because a queued delivery does not hold the lock.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.

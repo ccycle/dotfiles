@@ -19,10 +19,6 @@ Type "t"
 Sleep 2s
 Type "first idea, half written"
 Sleep 1500ms
-Ctrl+N
-Sleep 1500ms
-Type "second idea"
-Sleep 1500ms
 Escape
 Sleep 1500ms
 
@@ -30,13 +26,7 @@ Ctrl+B
 Sleep 300ms
 Type "t"
 Sleep 2500ms
-Tab
-Sleep 1500ms
-Tab
-Sleep 1500ms
-Enter
-Sleep 2500ms
-Type ", now finished"
+Type "second idea"
 Sleep 1500ms
 Enter
 Sleep 2s

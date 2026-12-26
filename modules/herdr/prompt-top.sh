@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 trap 'exit 0' INT
-state="${XDG_STATE_HOME:-$HOME/.local/state}/herdr"
-drafts="$state/prompt-top-drafts"
-typing="$drafts.typing"
-unsent="$state/prompt-top-unsent"
+unsent="${XDG_STATE_HOME:-$HOME/.local/state}/herdr/prompt-top-unsent"
 
 if [[ ${1-} == --deliver ]]; then
   file=$2
@@ -20,81 +17,22 @@ if [[ ${1-} == --deliver ]]; then
   exit 0
 fi
 
+echo "Send to top: Enter sends, Esc or Ctrl-C cancels"
+bind 'set keyseq-timeout 100' 2>/dev/null
+bind '"\e": "\C-a\C-k\C-d"' 2>/dev/null
 mkdir -p "$unsent"
-touch "$drafts"
-
-current() { head -n 1 "$drafts"; }
-others() { tail -n +2 "$drafts"; }
-store() {
-  printf '%s\n' "$@" | awk 'NR == 1 || /[^[:space:]]/' >"$drafts.tmp"
-  mv "$drafts.tmp" "$drafts"
-}
-flush() {
-  [[ -e $typing ]] || return 0
-  store "$(<"$typing")" "$(others)"
-  rm "$typing"
-}
-
-rule=$(printf '─%.0s' {1..300})
-# Back cards first, so the draft Tab brings up sits right behind the front one.
-cards() {
-  local back=() line edge='' i shown
-  while IFS= read -r line; do
-    [[ -z $line ]] || back+=("$line")
-  done <<<"$1"
-  shown=$((${#back[@]} < 3 ? ${#back[@]} : 3))
-  for ((i = shown - 1; i >= 0; i--)); do
-    line=${back[i]}
-    ((i < 2 || ${#back[@]} == shown)) || line="(+$((${#back[@]} - shown))) $line"
-    printf '%s┌─ %s %s\n' "$edge" "$line" "$rule"
-    edge+='│'
-  done
-  printf '%s┌%s\n' "$edge" "$rule"
-}
-
-flush
-trap 'flush; exit 0' HUP
-[[ $(current) =~ [^[:space:]] ]] || store "$(others)"
-
-footer='Enter send  C-n new  Tab next  Esc close'
 stranded() {
   local file
   for file in "$unsent"/prompt.??????; do
-    ! pgrep -f -- "--deliver $file" >/dev/null && [[ -e $file ]] && return
+    [[ -e $file ]] && ! pgrep -f -- "--deliver $file" >/dev/null && return
   done
   return 1
 }
-if compgen -G "$unsent/*.failed" >/dev/null || stranded; then footer+=$'\n''Unsent prompts are kept in:'$'\n'"${unsent/#$HOME/\~}"; fi
-while :; do
-  status=0
-  stack=$(cards "$(others)")
-  front=${stack##*$'\n'}
-  result=$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf \
-    --disabled --reverse --no-info --no-separator --print-query --query="$(current)" --prompt=" ${front%%┌*}│> " \
-    --header="$stack" --header-first --pointer='' --ellipsis='' \
-    --footer="$footer" --footer-border=none \
-    --expect=ctrl-n,tab --with-shell='bash -c' \
-    --preview="printf '%s' {q}" --preview-window=down,wrap-word,border-top \
-    --bind="change:execute-silent(printf '%s\\n' {q} >$(printf %q "$typing"))" </dev/null) || status=$?
-  flush
-  # 1 is fzf's "accepted with an empty list".
-  ((status <= 1)) || exit 0
+if compgen -G "$unsent/*.failed" >/dev/null || stranded; then echo "Unsent prompts are kept in $unsent"; fi
+IFS= read -r -e -p "> " text || exit 0
+[[ $text =~ [^[:space:]] ]] || exit 0
 
-  { IFS= read -r text && IFS= read -r key; } <<<"$result"$'\n' || true
-  rest=$(others)
-  case $key in
-  ctrl-n) store '' "$rest" "$text" ;;
-  tab) [[ -z $rest ]] || store "$rest" "$text" ;;
-  *)
-    store "$text" "$rest"
-    [[ $text =~ [^[:space:]] ]] || exit 0
-    file=$(mktemp "$unsent/prompt.XXXXXX")
-    printf '%s\n' "$text" >"$file"
-    store "$rest"
-    trap '' HUP
-    lockf -k "$unsent/.lock" "$0" --deliver "$file" </dev/null >/dev/null 2>&1 &
-    trap 'flush; exit 0' HUP
-    [[ -n $rest ]] || exit 0
-    ;;
-  esac
-done
+file=$(mktemp "$unsent/prompt.XXXXXX")
+printf '%s\n' "$text" >"$file"
+trap '' HUP
+lockf -k "$unsent/.lock" "$0" --deliver "$file" </dev/null >/dev/null 2>&1 &

@@ -138,7 +138,7 @@ type = "popup"
 description = "send a prompt to a new top agent"
 command = "$HOME/.config/herdr/scripts/prompt-top.sh"
 width = "70%"
-height = "40%"
+height = "25%"
 
 [[keys.command]]
 key = "prefix+shift+t"

@@ -62,13 +62,10 @@ def settle(first):
 
 alive = settle(10)
 for key in sys.argv[2:]:
-    if key == "HANGUP":
-        os.kill(pid, signal.SIGHUP)
-        break
     if alive:
         os.write(fd, key.encode())
         alive = settle(2)
-if alive and "HANGUP" not in sys.argv:
+if alive:
     os.kill(pid, signal.SIGKILL)
 os.close(fd)
 status = os.waitpid(pid, 0)[1]
@@ -76,11 +73,9 @@ sys.stdout.buffer.write(screen)
 sys.exit(os.waitstatus_to_exitcode(status) & 0xFF)
 PY
 chmod +x "$tmp/bin/"*
-command -v fzf >/dev/null || PATH="$(nix build --inputs-from "$here" nixpkgs#fzf --no-link --print-out-paths | grep -v -- '-man$')/bin:$PATH"
 export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" HOLD="$tmp/hold" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
-drafts="$tmp/state/herdr/prompt-top-drafts"
 
-enter=$'\r' new=$'\x0e' next=$'\t' esc=$'\x1b' intr=$'\x03' clear=$'\x15'
+enter=$'\r' esc=$'\x1b' intr=$'\x03'
 
 unsent="$tmp/state/herdr/prompt-top-unsent"
 delivered() {
@@ -98,7 +93,9 @@ run() {
 sent() {
   delivered && [ "$(grep '^agent prompt' "$CALLS")" = "agent prompt w2:p1 $1" ]
 }
-saved() { [ "$(cat "$drafts")" = "$(printf '%s\n' "$@")" ]; }
+
+run "$esc"
+check "nothing is printed about unsent prompts when there are none" bash -c '! grep -qE "pgrep|Unsent" <<<"$0"' "$out"
 
 for input in '' '  '; do
   run "$input" "$enter"
@@ -117,53 +114,18 @@ check "delivered text is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
 run ac $'\e[D' b "$enter"
 check "arrow keys edit the line" sent abc
 
-run 'first idea' "$new" 'second idea' "$enter"
-check "set aside, then the current draft is sent" sent 'second idea'
-run "$enter"
-check "the other draft is shown next time and sent" sent 'first idea'
-
-run 'one more' "$new" 'and another' "$enter"
-check "Enter with drafts left sends one and keeps the popup open" [ "$status" -ne 0 ]
-check "only the front draft is sent" sent 'and another'
-run "$enter"
-check "Enter on the last draft closes the popup" [ "$status" -eq 0 ]
-check "the last draft is sent" sent 'one more'
-run 'a1' "$new" 'b2' "$enter" "$enter"
-check "each Enter sends the next draft in order" [ "$(delivered && grep '^agent prompt' "$CALLS")" = 'agent prompt w2:p1 b2
-agent prompt w2:p1 a1' ]
-check "deliveries take turns, because concurrent ones would claim the same agent name" bash -c '! grep -qx overlap "$0"' "$CALLS"
-
-run 'alpha' "$new" 'beta' "$next" ' more' "$enter"
-check "Tab switches drafts and edits stick" sent 'alpha more'
-run "$enter"
-check "the draft switched away from is kept" sent 'beta'
-
-for cancel in "$esc" "$intr" HANGUP; do
-  rm -f "$drafts"
-  run 'kept one' "$new" 'half written' "$cancel"
+for cancel in "$esc" "$intr"; do
+  run 'half written' "$cancel"
+  check "cancel: exits 0" [ "$status" -eq 0 ]
   check "cancel: sends nothing" [ ! -s "$CALLS" ]
-  check "cancel: both drafts are saved" saved 'half written' 'kept one'
-  run "$enter"
-  check "reopen: the current draft reappears" sent 'half written'
-  run "$enter"
-  check "reopen: the set-aside draft reappears" sent 'kept one'
 done
 
-rm -f "$drafts"
-run 'kept' "$new" "$esc"
-run "$enter"
-check "a set-aside draft is shown after an empty input was cancelled" sent 'kept'
-
-run 'discard me' "$clear" "$esc"
-run "$enter"
-check "a cleared draft is gone" [ ! -s "$CALLS" ]
-
-rm -f "$drafts"
-run 'one' "$new" 'two' "$new" 'three' "$new" 'four' "$new" 'five' "$esc"
-run "$esc"
-check "set-aside drafts are drawn as stacked cards" grep -q '┌─ one ' <<<"$out"
-check "cards beyond three are counted" grep -q '(+1) three' <<<"$out"
-rm -f "$drafts"
+touch "$HOLD"
+run 'first' "$enter"
+run 'second' "$enter"
+rm "$HOLD"
+check "both deliveries finish" delivered
+check "deliveries take turns, because concurrent ones would claim the same agent name" bash -c '! grep -qx overlap "$0"' "$CALLS"
 
 export BLOCKED=1
 run 'idea' "$enter"

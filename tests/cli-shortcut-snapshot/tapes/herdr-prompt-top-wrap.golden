@@ -7,15 +7,12 @@
 
 
 
+
+
  ┌popup──────────────────────────────────────────────────────────────────┐
- │ ┌─────────────────────────────────────────────────────────────────── │
- │ │> ilure with the repository name, and add a regression test ENDMARK │
- │ │
- │ │
- │ Enter send C-n new Tab next Esc close │
- │────────────────────────────────────────────────────────────────────── │
- │BEGINMARK refactor the sync job so that each repository is fetched in │
- │↳ its own worker, keep the retry policy unchanged, log every failure │
- │↳ with the repository name, and add a regression test ENDMARK │
+ │Send to top: Enter sends, Esc or Ctrl-C cancels │
+ │> BEGINMARK refactor the sync job so that each repository is fetched i │
+ │n its own worker, keep the retry policy unchanged, log every failure w │
+ │ith the repository name, and add a regression test ENDMARK │
  │ │
  └───────────────────────────────────────────────────────────────────────┘
