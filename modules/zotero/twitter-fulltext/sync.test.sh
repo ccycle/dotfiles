@@ -13,6 +13,7 @@ sys.path.insert(0, here)
 import sync
 
 sync.FX_DELAY_SECONDS = 0
+sync.ZOTERO_WRITE_BATCH = 1
 fixture = lambda name: open(os.path.join(here, "fixtures", name), "rb").read()
 LIB = "https://api.zotero.org/users/12345"
 FAILING_POST = "https://api.fxtwitter.com/rS_alonewolf/status/2135389902690787621"
@@ -20,13 +21,14 @@ DELETED_POST = "https://api.fxtwitter.com/tom_jerry1088/status/21232357036771740
 
 
 def fake_api(fx_down):
-    posts, fetched = [], []
+    posts, fetched, calls = [], [], []
 
     def request(method, url, headers, body=None):
         assert headers.get("Zotero-API-Key", "test-key") == "test-key", headers
         if method == "POST":
             assert url == f"{LIB}/items", url
             posts.extend(json.loads(body))
+            calls.append("POST")
             return {}, json.dumps({"successful": {}, "failed": {}}).encode()
         if url == "https://api.zotero.org/keys/current":
             return {}, b'{"userID": 12345}'
@@ -37,17 +39,22 @@ def fake_api(fx_down):
             return {"Last-Modified-Version": "4500", "Total-Results": "1"}, fixture("zotero-notes-tagged.json")
         if url.startswith("https://api.fxtwitter.com/"):
             fetched.append(url)
+            calls.append("fx")
             if url == FAILING_POST and fx_down:
                 raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"<html>route gone</html>"))
             if url == DELETED_POST:
                 raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(fixture("fxtwitter-not-found.json")))
             if url.endswith("/ryuzee/status/2051081853738828257"):
+                if fx_down:
+                    malformed = json.loads(fixture("fxtwitter-article.json"))
+                    del malformed["tweet"]["author"]
+                    return {}, json.dumps(malformed).encode()
                 return {}, fixture("fxtwitter-article.json")
             return {}, fixture("fxtwitter-note-tweet.json")
         raise AssertionError(f"unexpected request {method} {url}")
 
     sync.request = request
-    return posts, fetched
+    return posts, fetched, calls
 
 
 failures = 0
@@ -61,7 +68,7 @@ def check(name, cond):
 
 state = os.path.join(work, "state", "version")
 
-posts, fetched = fake_api(fx_down=True)
+posts, fetched, calls = fake_api(fx_down=True)
 rc = sync.run("test-key", state)
 by_parent = {n["parentItem"]: n for n in posts}
 check("fxtwitter failure exits non-zero", rc == 1)
@@ -72,15 +79,17 @@ note = by_parent.get("TR333HK2", {}).get("note", "")
 check("note carries the full post text beyond the stored title", "最大でも以下の5つしか与えない" in note and len(note) > 600)
 check("note carries author, date and post URL", "(@cu30rry_)" in note and "Dec 22" in note and 'href="https://x.com/cu30rry_/status/2135322203365220688"' in note)
 check("note carries the quoted post", "<blockquote>" in note and "ClaudeDevs" in note)
-article = by_parent.get("9N97JXK4", {}).get("note", "")
-check("Twitter article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
+check("malformed post fails only its own item", "9N97JXK4" not in by_parent)
+check("notes are written while fetching, not only at the end", "POST" in calls and calls.index("POST") < len(calls) - 1 - calls[::-1].index("fx"))
 check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_parent and not any("bcherny" in u for u in fetched))
 check("non-Twitter item is ignored", "5HA9VBMH" not in by_parent)
 check("deleted post gets no note", "EQNAP9GD" not in by_parent)
 
-posts, fetched = fake_api(fx_down=False)
+posts, fetched, calls = fake_api(fx_down=False)
 rc = sync.run("test-key", state)
 check("rerun after recovery exits 0 although a post stays deleted", rc == 0 and "EQNAP9GD" not in {n["parentItem"] for n in posts})
+article = next((n["note"] for n in posts if n["parentItem"] == "9N97JXK4"), "")
+check("Twitter article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
 check("rerun writes the state file", os.path.exists(state) and open(state).read().strip() == "4500")
 
 sys.exit(failures)

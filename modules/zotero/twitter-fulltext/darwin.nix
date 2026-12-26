@@ -31,7 +31,7 @@ in
       };
       script = ''
         ${config.services.scheduledJobs.jobs.zotero-twitter-fulltext.guard}
-        exec ${pkgs.python3}/bin/python3 -I ${./sync.py} ${config.sops.secrets.zotero_api_key.path} ${stateFile}
+        exec ${pkgs.python3}/bin/python3 -I -u ${./sync.py} ${config.sops.secrets.zotero_api_key.path} ${stateFile}
       '';
     };
   };

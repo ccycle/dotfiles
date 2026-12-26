@@ -114,7 +114,17 @@ def run(key, state_file):
     version, items = zotero_all(key, f"{lib}/items/top?since={since}")
     _, tagged = zotero_all(key, f"{lib}/items?itemType=note&tag={TAG}")
     done = {n["data"].get("parentItem") for n in tagged}
-    failures, notes = 0, []
+    failures, written, pending = 0, 0, []
+
+    def flush():
+        nonlocal failures, written
+        _, res = zotero(key, "POST", f"{lib}/items", pending)
+        for idx, err in res.get("failed", {}).items():
+            print(f"{pending[int(idx)]['parentItem']}: Zotero rejected the note: {err}", file=sys.stderr)
+            failures += 1
+        written += len(pending) - len(res.get("failed", {}))
+        pending.clear()
+
     for item in items:
         url = item["data"].get("url", "")
         m = STATUS_URL.match(url)
@@ -122,21 +132,21 @@ def run(key, state_file):
             continue
         try:
             post = fetch_post(*m.groups())
+            note = note_html(url, post) if post else None
         except Exception as e:
-            print(f"{item['key']} {url}: {e}", file=sys.stderr)
+            print(f"{item['key']} {url}: {type(e).__name__}: {e}", file=sys.stderr)
             failures += 1
             continue
-        if post is None:
+        if note is None:
             print(f"{item['key']} {url}: deleted or private on Twitter; skipped without a note", file=sys.stderr)
             continue
-        notes.append({"itemType": "note", "parentItem": item["key"], "note": note_html(url, post), "tags": [{"tag": TAG}]})
+        pending.append({"itemType": "note", "parentItem": item["key"], "note": note, "tags": [{"tag": TAG}]})
+        if len(pending) >= ZOTERO_WRITE_BATCH:
+            flush()
         time.sleep(FX_DELAY_SECONDS)
-    for i in range(0, len(notes), ZOTERO_WRITE_BATCH):
-        _, res = zotero(key, "POST", f"{lib}/items", notes[i : i + ZOTERO_WRITE_BATCH])
-        for idx, err in res.get("failed", {}).items():
-            print(f"{notes[i + int(idx)]['parentItem']}: Zotero rejected the note: {err}", file=sys.stderr)
-            failures += 1
-    print(f"since={since} items={len(items)} notes_written={len(notes)} failures={failures} library_version={version}")
+    if pending:
+        flush()
+    print(f"since={since} items={len(items)} notes_written={written} failures={failures} library_version={version}")
     if failures:
         return 1
     os.makedirs(os.path.dirname(state_file), exist_ok=True)
