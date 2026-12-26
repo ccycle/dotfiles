@@ -20,7 +20,7 @@ fake_rbw() {
   chmod +x "$bin/rbw"
 }
 
-printf '#!/bin/sh\ncat "$2" >"%s/config"\necho "$1 ${*:3}" >"%s/argv"\ncat >"%s/stdin"\n' "$bin" "$bin" "$bin" >"$bin/curl"
+printf '#!/usr/bin/env bash\ncat "$2" >"%s/config"\necho "$1 ${*:3}" >"%s/argv"\ncat >"%s/stdin"\n' "$bin" "$bin" "$bin" >"$bin/curl"
 chmod +x "$bin/curl"
 
 fake_rbw 'echo "rbw is locked" >&2; exit 1'
