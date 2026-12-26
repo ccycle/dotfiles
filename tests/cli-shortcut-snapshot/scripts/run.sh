@@ -12,6 +12,7 @@
 #
 # See ../design.md for the full rationale.
 set -euo pipefail
+unset "${!HERDR_@}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUITE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -111,6 +112,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+set -m
+(
+  while kill -0 $$ 2>/dev/null; do sleep 1; done
+  stop_leftover_servers
+) >/dev/null 2>&1 &
+set +m
+
 cd "$REPO_ROOT"
 
 EFFECTIVE_TAPE="$TAPE"
@@ -132,8 +140,7 @@ esac
 WORKTREE_CONFIG="$WORK_DIR/herdr-config.toml"
 "$REPO_ROOT/.agents/skills/cli-shortcut-snapshot/scripts/rewrite-config.sh" >"$WORKTREE_CONFIG"
 
-env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID \
-  HERDR_CONFIG_PATH="$WORKTREE_CONFIG" PROMPT_COMMAND="set +m" \
+env HERDR_CONFIG_PATH="$WORKTREE_CONFIG" PROMPT_COMMAND="set +m" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
   timeout --foreground --kill-after=10 300 vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 

@@ -53,10 +53,8 @@ the checkout's own `modules/herdr/<name>`, so a tape exercises the branch's scri
 
 Running `herdr --session <name>` from inside another herdr-managed pane
 fails with `nested herdr is disabled by default`.
-[scripts/run.sh](scripts/run.sh) strips `HERDR_ENV`/`HERDR_PANE_ID`/`HERDR_WORKSPACE_ID`/
-`HERDR_TAB_ID` from the environment before invoking VHS — enough to pass
-the guard while still launching a completely isolated, disposable named
-session unrelated to the caller's real one.
+[scripts/run.sh](scripts/run.sh) drops every `HERDR_*` variable it inherits before setting its own.
+That passes the guard, and it keeps the caller's socket and binary paths out of the recording.
 
 ### Leftover Servers
 
@@ -64,6 +62,10 @@ A tape may move `XDG_CONFIG_HOME` to a private directory, where `herdr session s
 [scripts/run.sh](scripts/run.sh) cannot see the session.
 Cleanup therefore also finds `herdr server` processes by the `SESSION_NAME` they inherit from the runner,
 so no tape has to report where it put its config.
+
+A killed runner runs no `EXIT` trap, so a watcher in its own process group repeats that cleanup once the runner is gone.
+It does not cover a kill that walks the process tree and takes the watcher too,
+nor a server that starts after the runner alone was killed and the tape kept running.
 
 ## Why VHS
 

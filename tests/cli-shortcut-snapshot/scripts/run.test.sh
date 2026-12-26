@@ -28,9 +28,13 @@ cat >"$root/bin/nix" <<'STUB'
 #!/usr/bin/env bash
 export XDG_CONFIG_HOME="$FAKE_ROOT/private-xdg" READY="$FAKE_ROOT/$TAPE_RC.ready"
 cd "$FAKE_ROOT"
+set -m
 (exec -a herdr "$BASH" server >/dev/null 2>&1) &
+set +m
 echo $! >"$FAKE_ROOT/$TAPE_RC.pid"
 while [ ! -e "$READY" ]; do sleep 0.05; done
+compgen -e HERDR_ >"$FAKE_ROOT/herdr-env"
+[ "$TAPE_RC" != killed ] || kill -KILL 0
 exit "$TAPE_RC"
 STUB
 chmod +x "$root/bin/"*
@@ -47,6 +51,34 @@ for tape_rc in 0 1; do
     failures=$((failures + 1))
   fi
 done
+
+set -m
+PATH="$root/bin:$PATH" FAKE_ROOT="$root" TAPE_RC=killed \
+  "$suite/scripts/run.sh" "$suite/tapes/fake.tape" >/dev/null 2>&1 &
+wait $! 2>/dev/null
+set +m
+pid="$(cat "$root/killed.pid")"
+for _ in $(seq 1 100); do
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 0.1
+done
+if kill -0 "$pid" 2>/dev/null; then
+  echo "FAIL runner process group killed: server $pid left running"
+  failures=$((failures + 1))
+else
+  echo "ok   runner process group killed: server is stopped"
+fi
+
+HERDR_SOCKET_PATH=/live.sock HERDR_BIN_PATH=/live/herdr HERDR_SESSION=live HERDR_ENV=1 \
+  PATH="$root/bin:$PATH" FAKE_ROOT="$root" TAPE_RC=0 \
+  "$suite/scripts/run.sh" "$suite/tapes/fake.tape" >/dev/null 2>&1
+leaked="$(grep -vx HERDR_CONFIG_PATH "$root/herdr-env" | tr '\n' ' ')"
+if [ -z "$leaked" ]; then
+  echo "ok   the caller's HERDR_* variables do not reach the recording"
+else
+  echo "FAIL caller variables reach the recording: $leaked"
+  failures=$((failures + 1))
+fi
 
 [ "$failures" -eq 0 ] || exit 1
 echo "all passed"

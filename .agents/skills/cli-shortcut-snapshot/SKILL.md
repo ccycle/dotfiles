@@ -123,6 +123,6 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
   own foreground process. Remote control (`herdr pane send-keys`/
   `terminal attach`) does not reach herdr's keybinding router.
-- [scripts/run.sh](scripts/run.sh) strips `HERDR_*` env vars before invoking VHS to
+- [scripts/run.sh](scripts/run.sh) drops the caller's `HERDR_*` env vars to
   bypass herdr's nested-herdr guard — safe because the recording always
   uses a disposable, isolated named session.
