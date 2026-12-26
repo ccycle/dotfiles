@@ -124,7 +124,12 @@ Fall back to the `!`-prefix suggestion from
    output.
    After `rbw unlock`, continue the original task once `rbw unlocked` exits 0.
 
-7. **Close only the tab you created**, once you have what you need, with
+7. **Close only the tab you created**, once you have what you need.
+   "What you need" includes what the user needs: when the command prints
+   something the user must copy or read (signature, code, URL, report), keep
+   the tab open until the effect of that use is verified or the user says they
+   are done.
+   Close it with
    [scripts/close-handoff.sh](scripts/close-handoff.sh), never with a bare
    `herdr tab close`: a shell back at its prompt can still have background
    jobs from the command, and closing the tab kills them.
