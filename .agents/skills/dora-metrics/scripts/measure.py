@@ -299,65 +299,34 @@ def dora(args):
     print(json.dumps(result, indent=2))
 
 
-PROMETHEUS_WINDOWS = {"7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90), "365d": timedelta(days=365)}
-LEAD_TIME_BUCKETS_SECONDS = tuple(h * 3600 for h in (1, 4, 12, 24, 72, 168, 336, 720))
+PROMETHEUS_RETENTION = timedelta(days=365)
 
 
 def prometheus_text(rows, failed_numbers, now):
+    cutoff = now - PROMETHEUS_RETENTION
+    recent = [r for r in rows if r["merged"] > cutoff]
+    changes = [r for r in recent if not r["rework"]]
     lines = [
-        "# HELP dora_pr_deployments Merged PRs to main in the trailing window.",
-        "# TYPE dora_pr_deployments gauge",
-        "# HELP dora_pr_lead_time_window_seconds First commit to merge, per merged PR in the trailing window.",
-        "# TYPE dora_pr_lead_time_window_seconds gauge",
-        "# HELP dora_pr_lead_time_stage_seconds One stage of first commit to merge, per merged PR in the trailing window.",
+        "# HELP dora_pr_merged_timestamp_seconds Unix merge timestamp of a merged PR to main within Prometheus retention.",
+        "# TYPE dora_pr_merged_timestamp_seconds gauge",
+        *[f'dora_pr_merged_timestamp_seconds{{pr="{r["number"]}"}} {int(r["merged"].timestamp())}' for r in recent],
+        "# HELP dora_pr_lead_time_seconds First commit to merge per merged PR to main within Prometheus retention.",
+        "# TYPE dora_pr_lead_time_seconds gauge",
+        *[f'dora_pr_lead_time_seconds{{pr="{r["number"]}"}} {round(r["lead_hours"] * 3600)}' for r in recent],
+        "# HELP dora_pr_rework 1 if the merged PR consists only of fix/revert commits, else 0.",
+        "# TYPE dora_pr_rework gauge",
+        *[f'dora_pr_rework{{pr="{r["number"]}"}} {int(r["rework"])}' for r in recent],
+        "# HELP dora_pr_failed_change 1 if the non-rework PR was followed within 7 days by a same-scope, same-file rework PR, else 0.",
+        "# TYPE dora_pr_failed_change gauge",
+        *[f'dora_pr_failed_change{{pr="{r["number"]}"}} {int(r["number"] in failed_numbers)}' for r in changes],
+        "# HELP dora_pr_lead_time_stage_seconds One stage of first commit to merge, per merged PR with a final CI run.",
         "# TYPE dora_pr_lead_time_stage_seconds gauge",
-        "# HELP dora_pr_rework_rate Share of merged PRs in the trailing window made only of fix/revert commits.",
-        "# TYPE dora_pr_rework_rate gauge",
-        "# HELP dora_pr_change_failure_rate Share of non-rework PRs in the trailing window followed within 7 days by a same-scope rework PR.",
-        "# TYPE dora_pr_change_failure_rate gauge",
-    ]
-    for window, length in PROMETHEUS_WINDOWS.items():
-        in_window = [r for r in rows if r["merged"] > now - length]
-        changes = [r for r in in_window if not r["rework"]]
-        lines.append(f'dora_pr_deployments{{window="{window}"}} {len(in_window)}')
-        lead = summarize([r["lead_hours"] for r in in_window])
-        for percentile, key in (("50", "median"), ("90", "p90")):
-            if key in lead:
-                lines.append(f'dora_pr_lead_time_window_seconds{{window="{window}",percentile="{percentile}"}} {round(lead[key] * 3600)}')
-        for stage in LEAD_TIME_STAGES:
-            durations = summarize([r["ci"]["stages"][stage] for r in in_window if r["ci"]])
-            for percentile, key in (("50", "median"), ("90", "p90")):
-                if key in durations:
-                    lines.append(
-                        f'dora_pr_lead_time_stage_seconds{{window="{window}",stage="{stage}",percentile="{percentile}"}} {round(durations[key] * 3600)}'
-                    )
-        if in_window:
-            lines.append(f'dora_pr_rework_rate{{window="{window}"}} {round(sum(r["rework"] for r in in_window) / len(in_window), 3)}')
-        if changes:
-            failed = sum(r["number"] in failed_numbers for r in changes)
-            lines.append(f'dora_pr_change_failure_rate{{window="{window}"}} {round(failed / len(changes), 3)}')
-    lines += [
-        "# HELP dora_pr_merged_total Merged PRs to main measured since the first one.",
-        "# TYPE dora_pr_merged_total counter",
-        f"dora_pr_merged_total {len(rows)}",
-        "# HELP dora_pr_rework_total Merged PRs made only of fix/revert commits.",
-        "# TYPE dora_pr_rework_total counter",
-        f"dora_pr_rework_total {sum(r['rework'] for r in rows)}",
-        "# HELP dora_pr_changes_total Merged PRs that are not rework.",
-        "# TYPE dora_pr_changes_total counter",
-        f"dora_pr_changes_total {sum(not r['rework'] for r in rows)}",
-        "# HELP dora_pr_failed_changes_total Non-rework PRs followed within 7 days by a same-scope rework PR.",
-        "# TYPE dora_pr_failed_changes_total counter",
-        f"dora_pr_failed_changes_total {len(failed_numbers)}",
-        "# HELP dora_pr_lead_time_seconds First commit to merge per merged PR.",
-        "# TYPE dora_pr_lead_time_seconds histogram",
-    ]
-    for le in LEAD_TIME_BUCKETS_SECONDS:
-        lines.append(f'dora_pr_lead_time_seconds_bucket{{le="{le}"}} {sum(r["lead_hours"] * 3600 <= le for r in rows)}')
-    lines += [
-        f'dora_pr_lead_time_seconds_bucket{{le="+Inf"}} {len(rows)}',
-        f"dora_pr_lead_time_seconds_sum {round(sum(r['lead_hours'] for r in rows) * 3600)}",
-        f"dora_pr_lead_time_seconds_count {len(rows)}",
+        *[
+            f'dora_pr_lead_time_stage_seconds{{pr="{r["number"]}",stage="{stage}"}} {round(r["ci"]["stages"][stage] * 3600)}'
+            for r in recent
+            if r["ci"]
+            for stage in LEAD_TIME_STAGES
+        ],
     ]
     return "\n".join(lines) + "\n"
 

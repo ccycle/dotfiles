@@ -203,7 +203,7 @@ for agent-driven investigation.
 - **PR-based DORA metrics come from a textfile collector on the Forgejo host ([dora-metrics/darwin.nix](dora-metrics/darwin.nix)).**
   Lead time, rework rate and the fix-follows-change failure rate exist only in git and Forgejo; the [dora-metrics skill](../../.agents/skills/dora-metrics/design.md) already measures them, so the collector runs its script hourly instead of keeping a second implementation.
   It keeps its own blob-less bare clone, because comin's checkout under `/var/lib/comin/repository` had refs pointing at missing objects on 2026-12-20.
-  Trailing-window gauges are exact from the first run; the all-time counters and lead-time histogram let `increase(...[$__range])` answer any range, but only back to the collector's first run.
+  Per-PR gauges (`pr` label) carry merge timestamp, lead time, its stages (`stage` label), rework flag, and change-failure flag (non-rework PRs only) for merges within the 365-day retention window, so Grafana aggregates any `$__range` directly from the first run instead of precomputing fixed windows or waiting for counter history; keeping `rework` and `failed_change` as gauge values rather than labels avoids series churn when a later fix flips a PR to failed.
 
 ## Performance SLI Rules
 

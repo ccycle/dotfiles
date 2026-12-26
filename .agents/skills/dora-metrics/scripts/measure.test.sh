@@ -19,29 +19,62 @@ from datetime import datetime, timedelta, timezone
 
 now = datetime(2026, 12, 20, tzinfo=timezone.utc)
 rows = [
-    {"number": 1, "merged": now - timedelta(days=100), "lead_hours": 2.0, "rework": False, "ci": None},
-    {"number": 2, "merged": now - timedelta(days=20), "lead_hours": 30.0, "rework": False, "ci": None},
-    {"number": 3, "merged": now - timedelta(days=3), "lead_hours": 0.5, "rework": True, "ci": None},
-    {"number": 4, "merged": now - timedelta(days=1), "lead_hours": 800.0, "rework": False, "ci": None},
+    {"number": 1, "merged": now - timedelta(days=400), "lead_hours": 1.0, "rework": False, "ci": None},
+    {"number": 2, "merged": now - timedelta(days=100), "lead_hours": 2.0, "rework": False, "ci": None},
+    {"number": 3, "merged": now - timedelta(days=20), "lead_hours": 30.0, "rework": False, "ci": None},
+    {"number": 4, "merged": now - timedelta(days=3), "lead_hours": 0.5, "rework": True, "ci": None},
+    {"number": 5, "merged": now - timedelta(days=1, microseconds=100000), "lead_hours": 800.0, "rework": False, "ci": None},
 ]
-text = measure.prometheus_text(rows, {2}, now)
-lines = set(text.splitlines())
+text = measure.prometheus_text(rows, {3}, now)
+lines = text.splitlines()
+line_set = set(lines)
 for expected in [
-    'dora_pr_deployments{window="7d"} 2',
-    'dora_pr_deployments{window="365d"} 4',
-    'dora_pr_rework_rate{window="7d"} 0.5',
-    'dora_pr_change_failure_rate{window="7d"} 0.0',
-    'dora_pr_change_failure_rate{window="30d"} 0.5',
-    'dora_pr_lead_time_window_seconds{window="30d",percentile="50"} 108000',
-    "dora_pr_merged_total 4",
-    "dora_pr_rework_total 1",
-    "dora_pr_changes_total 3",
-    "dora_pr_failed_changes_total 1",
-    'dora_pr_lead_time_seconds_bucket{le="3600"} 1',
-    'dora_pr_lead_time_seconds_bucket{le="2592000"} 3',
-    'dora_pr_lead_time_seconds_bucket{le="+Inf"} 4',
+    f'dora_pr_merged_timestamp_seconds{{pr="2"}} {int((now - timedelta(days=100)).timestamp())}',
+    f'dora_pr_merged_timestamp_seconds{{pr="3"}} {int((now - timedelta(days=20)).timestamp())}',
+    f'dora_pr_merged_timestamp_seconds{{pr="4"}} {int((now - timedelta(days=3)).timestamp())}',
+    f'dora_pr_merged_timestamp_seconds{{pr="5"}} {int((now - timedelta(days=1, microseconds=100000)).timestamp())}',
+    'dora_pr_lead_time_seconds{pr="2"} 7200',
+    'dora_pr_lead_time_seconds{pr="3"} 108000',
+    'dora_pr_lead_time_seconds{pr="4"} 1800',
+    'dora_pr_lead_time_seconds{pr="5"} 2880000',
+    'dora_pr_rework{pr="2"} 0',
+    'dora_pr_rework{pr="3"} 0',
+    'dora_pr_rework{pr="4"} 1',
+    'dora_pr_rework{pr="5"} 0',
+    'dora_pr_failed_change{pr="2"} 0',
+    'dora_pr_failed_change{pr="3"} 1',
+    'dora_pr_failed_change{pr="5"} 0',
 ]:
-    assert expected in lines, (expected, text)
+    assert expected in line_set, (expected, text)
+
+assert 'pr="1"' not in text, text
+assert 'dora_pr_failed_change{pr="4"}' not in text, text
+for removed in [
+    "dora_pr_deployments",
+    "dora_pr_lead_time_window_seconds",
+    "dora_pr_rework_rate",
+    "dora_pr_change_failure_rate",
+    "dora_pr_merged_total",
+    "dora_pr_rework_total",
+    "dora_pr_changes_total",
+    "dora_pr_failed_changes_total",
+    "dora_pr_lead_time_seconds_bucket",
+]:
+    assert removed not in text, (removed, text)
+
+sample_families = [line.split("{", 1)[0] for line in lines if not line.startswith("#")]
+seen_families = []
+for family in sample_families:
+    if not seen_families or seen_families[-1] != family:
+        assert family not in seen_families, f"interleaved metric family {family}: {lines}"
+        seen_families.append(family)
+assert seen_families == [
+    "dora_pr_merged_timestamp_seconds",
+    "dora_pr_lead_time_seconds",
+    "dora_pr_rework",
+    "dora_pr_failed_change",
+], seen_families
+
 def pr(number, days, rework, scopes, files):
     return {"number": number, "merged": now - timedelta(days=days), "rework": rework, "scopes": scopes, "files": files}
 
@@ -87,12 +120,13 @@ pushed_before_open = measure.lead_time_stages(
 assert pushed_before_open["stages"] == {"pr_creation_wait": 2.0, "rework": 0.0, "final_ci": 0.5, "merge_wait": 0.5}, pushed_before_open
 assert measure.lead_time_stages(first, opened, merged, "merge", pr490_statuses[:2], pr490_tasks) is None
 
-staged = rows[3] | {"ci": ci, "lead_hours": measure.hours(merged - first)}
-staged_text = set(measure.prometheus_text(rows[:3] + [staged], set(), now).splitlines())
-assert 'dora_pr_lead_time_stage_seconds{window="7d",stage="rework",percentile="50"} 1080' in staged_text, staged_text
+staged = rows[4] | {"ci": ci, "lead_hours": measure.hours(merged - first)}
+staged_text = set(measure.prometheus_text(rows[:4] + [staged], set(), now).splitlines())
+assert 'dora_pr_lead_time_stage_seconds{pr="5",stage="rework"} 1080' in staged_text, staged_text
+assert 'dora_pr_lead_time_stage_seconds{pr="4"' not in "\n".join(staged_text), staged_text
 assert measure.stage_breakdown([staged])["stages"]["rework"]["share_of_p90_tail"] == round(0.3 / staged["lead_hours"], 3)
 
 empty = measure.prometheus_text([], set(), now)
-assert "dora_pr_rework_rate{" not in empty and "dora_pr_change_failure_rate{" not in empty, empty
+assert all(line.startswith("#") for line in empty.splitlines()), empty
 print("ok")
 PY
