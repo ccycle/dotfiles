@@ -46,3 +46,13 @@
   A stall can also mean the agent got the text but reported `working` late (a cold local model), so before resending, `dispatch.sh` treats the prompt as received when the agent is now working or blocked, or when herdr's `agent_session` is a file path (pi's session file, created on the first user message) that exists. This keeps a slow start from getting the prompt twice.
 - **Three attempts, then a hard failure naming the agent and pane.**
   The worktree is kept, because removing it is irreversible and the caller can resend with `--into`.
+
+## Closing the dispatching top tab
+
+- **A dispatch from the `top` workspace leaves a watcher that closes the dispatching tab once the worktree is gone.**
+  Each top tab holds one request, and its work ends when the worktree is removed after the PR merges, so that is when the tab stops being useful.
+- **One detached poller per dispatch, not a herdr plugin or a hook in the cleanup script.**
+  The user picked watching the worktree's state over a `workspace.closed` plugin, which needed a plugin manifest, an installer entry, a CI copy and a tab record on disk.
+  Polling `herdr worktree list` catches every removal path, including herdr's own UI; the cost is one sleeping process per open dispatch, lost on reboot, which then leaves the tab open.
+- **A tab with several dispatches closes with its last worktree.**
+  A watcher whose branch is gone exits without closing while another watcher for the same tab runs; two branches removed within one poll can leave the tab open.
