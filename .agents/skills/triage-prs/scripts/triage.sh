@@ -77,7 +77,15 @@ Do not merge the PR. Reply with one line: the new head SHA." --wait --until work
   echo "$line, prompted $pane"
 }
 
-for n in "$@"; do
+started_at="$(git -C "$here" rev-parse HEAD)" || exit 2
+restart_if_rebased() {
+  [ "$(git -C "$here" rev-parse HEAD)" = "$started_at" ] || TRIAGE_PRS_LOCKED=1 exec "$here/triage.sh" "$@"
+}
+
+while [ $# -gt 0 ]; do
+  restart_if_rebased "$@"
+  n="$1"
+  shift
   row="$("$here/prs.sh" 2>>"$log" | awk -F'\t' -v n="$n" '$1 == n')"
   [ -n "$row" ] || {
     echo "#$n not open"
@@ -104,6 +112,7 @@ for n in "$@"; do
         "Rebase conflict: $sha. Rebase onto origin/main and resolve it, keeping the intent of both sides."
       continue
     }
+    restart_if_rebased "$n" "$@"
   fi
   "$here/ci-state.sh" "$sha" --wait 1800 >/dev/null 2>>"$log"
   case $? in

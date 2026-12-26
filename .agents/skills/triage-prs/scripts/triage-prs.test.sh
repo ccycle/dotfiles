@@ -213,6 +213,51 @@ printf '#!/usr/bin/env bash\nprintf "5\\tclean\\tHEAD\\tyes\\tsuccess\\tnone\\ti
 PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" "$self/triage.sh" 5 >/dev/null
 check "triage.sh refreshes the merged PR's sidebar state in its worktree" "$(grep -c '^sync --force --cwd .*/clean$' "$tmp/contents.log")" 1
 
+own_scripts_rebase() { # own_scripts_rebase <name> <pr-number>...
+  local repo="$tmp/$1" wt="$tmp/$1-wt" rp=modules/agents/skills/forgejo-create-pr/scripts
+  shift
+  git init -q --bare -b main "$repo.git"
+  git clone -q "$repo.git" "$repo" 2>/dev/null
+  git -C "$repo" config user.name test
+  git -C "$repo" config user.email test@invalid
+  git -C "$repo" config commit.gpgsign false
+  mkdir -p "$repo/s" "$repo/$rp"
+  cp "$here/triage.sh" "$repo/s/triage.sh"
+  cp "$here/../../../../$rp/rebase-push.sh" "$repo/$rp/rebase-push.sh"
+  cat >"$repo/s/prs.sh" <<'STUB'
+#!/usr/bin/env bash
+on_main=no
+git -C "$(dirname "$0")" merge-base --is-ancestor origin/main pr && on_main=yes
+printf '%s\tpr\tpr\t%s\tsuccess\twX:p1\tidle\n' 5 "$on_main" 6 "$on_main"
+STUB
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$repo/s/ci-state.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$repo/s/merge.sh"
+  chmod +x "$repo"/s/*.sh "$repo/$rp/rebase-push.sh"
+  git -C "$repo" add . && git -C "$repo" commit -qm scripts && git -C "$repo" push -q origin main
+  git -C "$repo" worktree add -q -b pr "$wt" main
+  commit "$wt" own pr
+  git -C "$wt" push -q origin pr
+  perl -pi -e 's/^unset TRIAGE_PRS_LOCKED$/$&\necho new-version/' "$repo/s/triage.sh"
+  cat >"$repo/s/ci-state.sh" <<'STUB'
+#!/usr/bin/env bash
+python3 -c 'import fcntl, sys; fcntl.flock(open(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)' \
+  "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)/triage-prs.lock" 2>/dev/null || echo held >>"$LOCK_SEEN"
+STUB
+  git -C "$repo" commit -qam new-scripts && git -C "$repo" push -q origin main
+  [ -z "${REJECT_PUSH-}" ] || {
+    printf '#!/bin/sh\nexit 1\n' >"$repo.git/hooks/pre-receive"
+    chmod +x "$repo.git/hooks/pre-receive"
+  }
+  : >"$tmp/lock.seen"
+  HERDR_PANE_ID=wX:p1 PATH="$tmp/stub:$PATH" REAL_GIT="$real_git" FETCH_LOG=/dev/null FETCH_FAILS=0 LOCK_SEEN="$tmp/lock.seen" \
+    "$wt/s/triage.sh" "$@" 2>/dev/null | grep -v '^log:' | sed 's/ [0-9a-f]\{40\}$//; s/rebase failed: .*, fix/rebase failed, fix/'
+}
+check "triage.sh restarts with the new scripts after rebasing its own worktree" \
+  "$(own_scripts_rebase self-rebase 5)" "$(printf 'new-version\n#5 merged')"
+check "the restarted triage.sh still holds the lock" "$(cat "$tmp/lock.seen")" held
+check "triage.sh restarts for the remaining PRs when its own rebase was not pushed" \
+  "$(REJECT_PUSH=1 own_scripts_rebase self-rebase-rejected 5 6 | head -2)" "$(printf '#5 rebase failed, fix it in this pane\nnew-version')"
+
 cat >"$self/prs.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "$RUN $(cat "$MAIN_STATE")" >>"$PRS_CALLS"

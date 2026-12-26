@@ -15,6 +15,12 @@ The cost: no human sees a golden or test change before it merges, so a PR that r
 
 - A path-based allowlist (as in the [automerge gate](../../../modules/forgejo/automerge-gate/design.md)) was not used either: it holds back every PR outside a few directories.
 
+## One Run Uses One Version of the Scripts
+
+An agent runs `triage.sh` for its own PR from its own worktree, so the rebase replaces the running scripts, and the old `triage.sh` would call new helpers.
+The run therefore re-executes itself, keeping the lock, when its worktree's HEAD moved.
+Running from a copy outside the worktree was not used: the scripts reach their repository and sibling skills by relative path.
+
 ## Non-Goals
 
 - Web UI Playwright e2e runs in CI: they need the services and browsers of each stack, which the macOS host runner does not provide per PR.
