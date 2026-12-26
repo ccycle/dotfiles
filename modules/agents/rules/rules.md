@@ -128,7 +128,7 @@ When running in a Herdr workspace or worktree and `herdr-attachments` is in `PAT
 - Set a one-line goal when starting from an issue, PR, alert, or prompt: `herdr-attachments set-summary "<goal>"`.
 - Record key links as they arise, including PR, issue, and ticket URLs the user gives you (GitHub, Forgejo, Linear, ...): `herdr-attachments add <url> --kind <pr|issue|report|preview|note|doc|ref> --title "<short title>"`. Always pass `--kind`: `pr` and `issue` are inferred only from GitHub/Forgejo PR and issue URLs and Linear issue URLs, so any other tracker URL is stored as `ref`.
 - Before creating a new worktree for a URL or PR/issue number, check `herdr-attachments find <url-or-ref>` for an existing workspace.
-- The workspace note is mandatory: the user opens it (`prefix+u`) to see at a glance what the work is for, what has been done, what comes next, and what came of it.
+- The workspace note is mandatory: the user opens it (`prefix+u`) to see at a glance what the work is for, what has been done, what came of it, and what comes next.
   Write it as soon as the task is understood, and rewrite it whenever the state changes (plan decided, PR opened, blocked, waiting on the user, finished, abandoned), before ending the turn.
   Only the agent that owns the workspace's task writes it, not its subagents or helpers.
 
@@ -138,8 +138,8 @@ The note has five status lines of one short sentence each, then a blank line and
 ```bash
 herdr-attachments note 'Goal: <what the work is for>
 Done: <what has been done, or "nothing yet">
-Next: <what is about to be done, or "nothing">
 Result: <outcome so far or final result, or "none yet">
+Next: <what is about to be done, or "nothing">
 Waiting on: <person, event, or "nothing">
 
 <YYYY-MM-DD>: <decision or milestone>'
