@@ -19,6 +19,7 @@ cat >"$tmp/bin/herdr" <<'SH'
 #!/bin/sh
 case "$1 $2" in
 "worktree list")
+  echo >>"$POLLS"
   [ ! -e "$DOWN" ] || exit 1
   printf '{"result":{"worktrees":[%s]}}' "$(sed 's/.*/{"branch":"&"}/' "$BRANCHES" | paste -sd, -)" ;;
 "agent get")
@@ -28,13 +29,17 @@ case "$1 $2" in
 esac
 SH
 chmod +x "$tmp/bin/herdr"
-export PATH="$tmp/bin:$PATH" BRANCHES="$tmp/branches" AGENT="$tmp/agent" DOWN="$tmp/down"
+export PATH="$tmp/bin:$PATH" BRANCHES="$tmp/branches" AGENT="$tmp/agent" DOWN="$tmp/down" POLLS="$tmp/polls"
 b="feat-$$"
 
 state() { printf '{"agent_status":"%s","completion_seq":%s,"state_change_seq":%s}' "$1" "$2" "$3" >"$AGENT"; }
 await() {
-  rm -f "$tmp/out"
+  rm -f "$tmp/out" "$POLLS"
   "$here/await-dispatch.sh" "$b" 0.1 >"$tmp/out" 2>&1 &
+  for _ in $(seq 100); do
+    [ -s "$POLLS" ] && break
+    sleep 0.1
+  done
   sleep 0.5
 }
 pending() { [ ! -s "$tmp/out" ]; }
