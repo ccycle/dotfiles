@@ -78,7 +78,7 @@ Every prompt you send starts with these lines (non-Claude agents may not load th
 
 ```
 Read ~/.claude/CLAUDE.md and ~/.claude/rules/loop-engineering.md before anything else.
-Bar: <the checks this work must pass, e.g. "verify-change for the affected profile">
+Bar: <the checks this work must pass, e.g. "the repo's pre-push checks and CI pass">
 ```
 
 For `prompt` items, send the memo item as a follow-up to the existing agent, without `--wait`:

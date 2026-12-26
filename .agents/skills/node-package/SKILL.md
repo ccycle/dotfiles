@@ -54,7 +54,7 @@ is exposed automatically.
    ./result/bin/<binary> --version
    rm result
    ```
-2. Run the `verify-change` skill for the full syntax/structure/build-dry-run check.
+2. Before pushing, run the `verify-change` skill as its "When to Use" says.
 
 ## Do not use node2nix
 

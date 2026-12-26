@@ -1,6 +1,6 @@
 ---
 name: verify-change
-description: Verify code changes using syntax checking, linting, and build dry-runs. Must be run before committing any changes to Nix configuration files.
+description: Verify changes to this repo with syntax, structure and lint checks. Run check.sh --no-build once before pushing, not after each edit (right after editing a .nix file, only nix-instantiate --parse that file). CI builds the profiles.
 ---
 
 # Change Verification
@@ -17,7 +17,7 @@ Run the verification script from the repository root:
 
 Profiles are discovered from the flake's `darwinConfigurations`. If no profile is specified, all profiles compatible with the current system (architecture) are checked.
 
-Before opening or updating a PR, pass `--no-build`: it runs every check except the profile builds (steps 3 and 4), which [verify.yaml](../../../.forgejo/workflows/verify.yaml) runs on push. The builds take minutes locally and duplicate that CI job.
+Pass `--no-build` by default: it runs every check except the profile builds (steps 3 and 4), which [verify.yaml](../../../.forgejo/workflows/verify.yaml) runs on push. The builds take minutes locally and duplicate that CI job.
 
 ## Checks Performed
 
@@ -49,5 +49,6 @@ The selection rule is documented in [select-tests.sh](scripts/select-tests.sh) i
 
 ## When to Use
 
-- **ALWAYS** run this skill after modifying any `.nix` file.
-- Use it to diagnose "why my config isn't building" issues.
+- Once, before pushing a branch, with `--no-build`.
+- Not after each edit: right after editing a `.nix` file, run only `nix-instantiate --parse <file>` on it.
+- Without `--no-build` only when you need the system output or are debugging a "why my config isn't building" issue or a CI build failure.

@@ -33,7 +33,7 @@ Already-running shells keep stale home-manager session variables because `__HM_S
 
 ## Prerequisites
 
-- Run `verify-change` first to ensure no build errors
+- Run `check.sh --no-build` first (see the example); the switch itself does the build
 - The script needs no sudo password: `sudo -H nix ...` matches the NOPASSWD rule in [modules/system/darwin.nix](../../../modules/system/darwin.nix).
   Run it directly.
   Do not probe with `sudo -n true` — that command is not covered by the rule, so it fails without a cached sudo credential even though the script would pass.
@@ -42,6 +42,6 @@ Already-running shells keep stale home-manager session variables because `__HM_S
 ## Example
 
 ```bash
-.agents/skills/verify-change/scripts/check.sh "$(scutil --get LocalHostName)"
+.agents/skills/verify-change/scripts/check.sh --no-build
 .agents/skills/darwin-rebuild/scripts/darwin-rebuild.sh
 ```

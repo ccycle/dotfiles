@@ -1423,7 +1423,7 @@ async fn run_verify(root: &Path, profile: VerifyProfile, cmd: VerifyCmd) -> Stri
             run_cmd(
                 root,
                 ".agents/skills/verify-change/scripts/check.sh",
-                &["--skip-script-tests"],
+                &["--no-build", "--skip-script-tests"],
             )
             .await
         }
@@ -1431,7 +1431,7 @@ async fn run_verify(root: &Path, profile: VerifyProfile, cmd: VerifyCmd) -> Stri
             run_cmd(
                 root,
                 ".agents/skills/verify-change/scripts/check.sh",
-                &["--script-tests"],
+                &["--no-build", "--script-tests"],
             )
             .await
         }

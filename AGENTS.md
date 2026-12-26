@@ -27,13 +27,11 @@ The [export-session-info-to-local-md skill](modules/agents/skills/export-session
 
 These dotfiles-specific rules extend `~/.claude/rules/loop-engineering.md`:
 
-- **Completion criteria (Nix):** Nix changes must pass `nix flake check` (or the [verify-change skill](.agents/skills/verify-change/SKILL.md)).
-- **Pre-PR verification:** Before pushing a PR branch, run [check.sh](.agents/skills/verify-change/scripts/check.sh) with `--no-build`; [verify.yaml](.forgejo/workflows/verify.yaml) builds every profile on push and the PR does not merge until it passes. Build locally (all profiles, or one with `[profile]`) only when you need the system output or are debugging a CI build failure.
+- **Pre-PR verification:** This is the whole local verification cadence for Nix changes. Right after editing a `.nix` file, run only `nix-instantiate --parse <file>` on that file. Once, before pushing a PR branch, run [check.sh](.agents/skills/verify-change/scripts/check.sh) with `--no-build`; [verify.yaml](.forgejo/workflows/verify.yaml) builds every profile on push and the PR does not merge until it passes. Build locally (all profiles, or one with `[profile]`) only when you need the system output or are debugging a CI build failure.
 - **Reviewer deliverables (TUI):** For CLI/TUI shortcut changes, capture a snapshot or recording with the [cli-shortcut-snapshot skill](.agents/skills/cli-shortcut-snapshot/SKILL.md).
 - **Merge your own green PR:** Once your own PR's CI is green, merge it with [triage.sh](.agents/skills/triage-prs/scripts/triage.sh) `<n>`, without waiting for the user. Design: [the PR triage design](.agents/skills/triage-prs/design.md).
 - **Reversible launchd operations:** Restarting, kickstarting, printing, bootstrapping, or booting out launchd services defined by this repo (`org.nixos.*`, `com.github.nlewo.comin`) with `sudo -n launchctl ...` (see the [service-ops skill](.agents/skills/service-ops/SKILL.md)) is reversible — run them without asking or a Herdr handoff, and report them afterwards.
 - **Token efficiency (Nix):** Because the directory structure mirrors the dependency graph, read only the target module and its parent aggregation file; read sibling modules only if the change depends on them.
-- **Incremental verification (Nix):** After editing a `.nix` file, run `nix-instantiate --parse <file>` on just the changed file before running full [verify-change](.agents/skills/verify-change/SKILL.md). When checking a single profile, pass the profile name to avoid checking all profiles.
 - **Forgejo is the primary forge:** `origin` is Forgejo (`forgejo.mac-mini-m4-pro.internal`) and `github` is a secondary remote. Run `git remote -v` before any PR operation and open PRs with the [forgejo-create-pr skill](modules/agents/skills/forgejo-create-pr/SKILL.md) (never `gh pr create`, even if a prompt names it).
 - **Extend existing dashboards first:** When a visualization request names an existing Grafana dashboard as a candidate, extend that dashboard with data the stack already collects; use a separate linked page only for data Prometheus or Loki cannot hold, and confirm before adding a new exporter or plugin.
 - **Host shell environment quirks:** `sed` is BSD (use `perl -pi -e` for in-place edits), `stat` is GNU coreutils in interactive agent shells (use `/usr/bin/stat -f ...` for BSD format flags) but the Forgejo runner has BSD `stat` and `touch` first on PATH, so a `*.test.sh` that needs GNU flags puts coreutils on its own PATH with `nix build --inputs-from` as [modules/comin/health-gate/gate.test.sh](modules/comin/health-gate/gate.test.sh) does, `$TMPDIR` can be empty in agent shells (write temp files to the session scratchpad or `/tmp`), and paths under `~/.claude/projects/` start with `-` (pass `--` or `./` before them).
@@ -91,7 +89,6 @@ Modules must access external flake inputs through the `inputs` attribute, not as
 
 ## Nix Development Rules
 
-- **Syntax Validation:** Run `nix-instantiate --parse <file>` before committing. For flake-based files, `nix flake check` or `nix build --dry-run` catches evaluation errors.
 - **Secrets Management:** Secrets are managed with sops-nix — never hardcode them in Nix files. Edit the per-module `secrets.yaml` files with the `sops` CLI, never the encrypted file directly. Reference secrets via `config.sops.secrets.<name>.path`.
 - **No Override Inputs:** comin deploys the committed flake as-is, so never use `--override-input` or gitignored `.local/*` flakes. Commit per-host values in `modules/<host>/darwin.nix`. `verify-change` enforces this.
 - **Flake Lock:** Never edit `flake.lock` directly — use `nix flake update` or `nix flake lock --update-input <input>`.
@@ -192,7 +189,7 @@ We use [Agent Skills](https://agentskills.io) for task automation and guideline 
 
 - **[nix-module](./.agents/skills/nix-module/SKILL.md):** Use this skill when creating new features or modules. It handles the directory structure and boilerplate generation.
 - **[credentials-manager](./.agents/skills/credentials-manager/SKILL.md):** Use this skill for managing secrets and Nix access tokens.
-- **[verify-change](./.agents/skills/verify-change/SKILL.md):** Use this skill to verify changes before committing. It runs syntax checks, lints, and build dry-runs.
+- **[verify-change](./.agents/skills/verify-change/SKILL.md):** Use this skill to verify changes before pushing; when to run it is set by **Pre-PR verification** above.
 - **[obsidian-manager](./modules/agents/skills/obsidian-manager/SKILL.md):** Use this skill to draft zettelkasten notes on the user's behalf. Note conventions live in `references/note-conventions.md`; it never edits existing notes.
 
 ## Legacy Guidelines
@@ -213,4 +210,4 @@ When asked to implement a feature:
 3. **Use `credentials-manager` Skill:** If handling secrets, refer to [.agents/skills/credentials-manager/SKILL.md](.agents/skills/credentials-manager/SKILL.md).
 4. **Check Structure:** Does it fit into an existing feature directory? If not, create `modules/<feature>`. Ensure file dependencies are clear from the structure.
 5. **Separate Platforms:** Use `darwin.nix` for system config and `home.nix` for user config inside each feature directory.
-6. **Verify Changes:** Run [.agents/skills/verify-change/scripts/check.sh](.agents/skills/verify-change/scripts/check.sh) before finishing the task.
+6. **Verify Changes:** Follow **Pre-PR verification** under Repository-Specific Operational Rules.

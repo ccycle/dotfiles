@@ -17,10 +17,9 @@ This skill runs the real activation inside a throwaway macOS VM instead.
 
 ## Two tiers
 
-- **Build-only, unlimited parallelism:** for most parallel checks,
-  [verify-change](../verify-change/SKILL.md) (`nix build --no-link`) is enough.
-  It touches only the shared Nix store, whose per-path locks deduplicate
-  concurrent builds of the same derivations.
+- **Build-only:** when a change affects only evaluation or the build, the CI
+  profile builds in [verify.yaml](../../../.forgejo/workflows/verify.yaml) are
+  enough; do not use this skill.
 - **Activation, at most 2 at once:** this skill. Use it when the change affects
   activation (symlinks, launchd, `/etc`, secrets), not just evaluation.
 

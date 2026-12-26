@@ -69,7 +69,7 @@ delegate() {
   fi
   herdr agent prompt "$pane" "PR #$n ($branch) needs a fix before it can merge. origin/main is now $(git -C "$here" rev-parse origin/main).
 $problem
-Bar: verify-change passes for the affected profile; every commit is signed (git verify-commit); push with git push --force-with-lease.
+Bar: check.sh --no-build of verify-change passes and CI is green; every commit is signed (git verify-commit); push with git push --force-with-lease.
 Do not merge the PR. Reply with one line: the new head SHA." --wait --until working --until blocked --timeout 60000 >>"$log" 2>&1 || {
     echo "$line, prompting $pane failed; see the log"
     return

@@ -86,14 +86,13 @@ Then run the repo's normal checks:
 
 ```bash
 nix fmt -- modules/grafana/drv.nix modules/git/gwq/drv.nix
-.agents/skills/verify-change/scripts/check.sh
+.agents/skills/verify-change/scripts/check.sh --no-build
 ```
 
-Note: `verify-change`'s build dry-run does **not** catch a stale
-`vendorHash` by itself — `nix build --dry-run` never reaches the build
-phase where vendoring is checked. That's what this skill's `--build` step
-is for. The full real-build safety net for this class of breakage is the
-CI "Build and push to Attic" step in [.forgejo/workflows/verify.yaml](../../../.forgejo/workflows/verify.yaml).
+Note: `check.sh --no-build` does **not** catch a stale `vendorHash`. That's
+what this skill's `--build` step is for. The full real-build safety net for
+this class of breakage is the CI "Build and push to Attic" step in
+[.forgejo/workflows/verify.yaml](../../../.forgejo/workflows/verify.yaml).
 
 ## Do not
 
