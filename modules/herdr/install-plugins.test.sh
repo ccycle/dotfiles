@@ -18,7 +18,7 @@ mkdir -p "$tmp/bin" "$tmp/home/.config/herdr/attachments-plugin"
 : >"$tmp/home/.config/herdr/attachments-plugin/herdr-plugin.toml"
 cat >"$tmp/bin/herdr" <<'EOF'
 #!/bin/sh
-echo "$*" >>"$CALLS"
+echo "$*${RUSTUP_TOOLCHAIN:+ [toolchain $RUSTUP_TOOLCHAIN]}" >>"$CALLS"
 case "$1 $2" in
 "plugin list") printf '%s\n' $INSTALLED | jq -Rn '{result: {plugins: [inputs | {plugin_id: ., source: {kind: "remote"}, plugin_root: ("/plugins/" + .)}]}}' ;;
 "plugin install") [ "$FAIL_INSTALL" = 1 ] && exit 1 ;;
@@ -26,9 +26,10 @@ esac
 exit 0
 EOF
 chmod +x "$tmp/bin/herdr"
+unset RUSTUP_TOOLCHAIN
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls"
 
-all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-attachments herdr-dagr"
+all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-context herdr-attachments herdr-dagr"
 
 activate() {
   export INSTALLED="$1" FAIL_INSTALL="$2"
@@ -53,6 +54,10 @@ check "herdr.auto-title installs at its stable ref: the default branch builds fr
   grep -qx 'plugin install kryptamine/herdr-auto-title --ref stable -y' "$CALLS"
 check "herdr-dagr installs at a release tag: only a release commit gets the prebuilt binary, any other ref needs cargo" \
   grep -qx 'plugin install aemrebarut/herdr-dagr --ref v0.3.1 -y' "$CALLS"
+check "herdr-context builds with the toolchain its Cargo.toml requires: the host's stable toolchain can be older" \
+  grep -qx 'plugin install Anthodev/herdr-context --ref v0.20.0 -y \[toolchain 1.97.1\]' "$CALLS"
+check "the herdr-context toolchain does not leak into other plugin builds" \
+  [ "$(grep -c toolchain "$CALLS")" -eq 1 ]
 check "devswha.ovis is not installed: nothing in this repository uses it and it overlaps with Tailscale SSH" \
   bash -c '! grep -q ovis "$0"' "$CALLS"
 

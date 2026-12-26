@@ -4,6 +4,10 @@
 
 Install herdr itself, its repo-managed configuration, and any missing plugins declaratively during activation, while plugin upgrades stay manual via `herdr-install-plugins`.
 
+herdr-context is pinned to a tag together with the Rust toolchain its build uses.
+The build would otherwise use the host's `stable` toolchain, which rustup only advances when asked, and can be older than the crate's `rust-version`.
+Upgrading means bumping both in [install-plugins.sh](install-plugins.sh).
+
 ## Non-Goals
 
 - Packaging third-party herdr plugins as Nix derivations.

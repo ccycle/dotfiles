@@ -18,6 +18,7 @@ plugins=(
   "herdr.auto-title kryptamine/herdr-auto-title stable"
   "worktreeinclude untalfranfernandez/herdr-worktreeinclude"
   "herdr-dagr aemrebarut/herdr-dagr v0.3.1"
+  "herdr-context Anthodev/herdr-context v0.20.0 1.97.1"
 )
 
 local_plugins=(
@@ -36,15 +37,15 @@ fi
 installed_ids=$(herdr plugin list --json | jq -r '.result.plugins[].plugin_id')
 
 for entry in "${plugins[@]}"; do
-  read -r id repo ref <<<"$entry"
+  read -r id repo ref toolchain <<<"$entry"
   if grep -qxF "$id" <<<"$installed_ids"; then
     if [ "$missing_only" = 0 ]; then
       echo "==> updating $id"
-      herdr plugin update "$id" -y
+      env ${toolchain:+RUSTUP_TOOLCHAIN="$toolchain"} herdr plugin update "$id" -y
     fi
   else
     echo "==> installing $id from $repo"
-    herdr plugin install "$repo" ${ref:+--ref "$ref"} -y
+    env ${toolchain:+RUSTUP_TOOLCHAIN="$toolchain"} herdr plugin install "$repo" ${ref:+--ref "$ref"} -y
   fi
 done
 
