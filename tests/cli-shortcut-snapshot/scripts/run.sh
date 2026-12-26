@@ -77,6 +77,7 @@ REPORTS_RETENTION_DAYS=14
 WORK_DIR="$(mktemp -d)"
 OUT_WEBM="$WORK_DIR/${TAPE_NAME}.webm"
 OUT_TXT="$WORK_DIR/${TAPE_NAME}.txt"
+VHS_TMPDIR_FILE="$WORK_DIR/vhs-tmpdir"
 export SESSION_NAME="cli-shortcut-snapshot-$$"
 
 stop_leftover_servers() {
@@ -93,9 +94,19 @@ stop_leftover_servers() {
   done
 }
 
+stop_leftover_chrome() {
+  local vhs_tmpdir pid
+  vhs_tmpdir="$(cat "$VHS_TMPDIR_FILE" 2>/dev/null)" && [ -n "$vhs_tmpdir" ] || return 0
+  for pid in $(ps axww -o pid=,command= | awk -v dir="--user-data-dir=$vhs_tmpdir/" \
+    '{ for (i = 2; i <= NF; i++) if (index($i, dir) == 1) { print $1; break } }'); do
+    kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+  done
+}
+
 cleanup() {
   herdr session stop "$SESSION_NAME" >/dev/null 2>&1 || true
   stop_leftover_servers
+  stop_leftover_chrome
   herdr session delete "$SESSION_NAME" >/dev/null 2>&1 || true
   if [ "$MODE" = "record" ] && [ -f "$OUT_WEBM" ] && mkdir -p "$REPORTS_DIR" 2>/dev/null; then
     rm -rf "${REPORTS_DIR:?}"/*
@@ -116,6 +127,7 @@ set -m
 (
   while kill -0 $$ 2>/dev/null; do sleep 1; done
   stop_leftover_servers
+  stop_leftover_chrome
 ) >/dev/null 2>&1 &
 set +m
 
@@ -142,6 +154,7 @@ WORKTREE_CONFIG="$WORK_DIR/herdr-config.toml"
 
 env HERDR_CONFIG_PATH="$WORKTREE_CONFIG" PROMPT_COMMAND="set +m" \
   nix develop "$REPO_ROOT#cli-shortcut-snapshot" -c \
+  bash -c 'echo "$TMPDIR" >"$1" && shift && exec "$@"' record-vhs-tmpdir "$VHS_TMPDIR_FILE" \
   timeout --foreground --kill-after=10 300 vhs "$EFFECTIVE_TAPE" ${VHS_ARGS[@]+"${VHS_ARGS[@]}"}
 
 if [ "$MODE" = "record" ]; then

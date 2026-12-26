@@ -67,6 +67,16 @@ A killed runner runs no `EXIT` trap, so a watcher in its own process group repea
 It does not cover a kill that walks the process tree and takes the watcher too,
 nor a server that starts after the runner alone was killed and the tape kept running.
 
+### Leftover Chrome
+
+VHS renders through a headless Chrome that go-rod starts in its own process group with leakless off,
+so a `vhs` killed by SIGKILL, by the `timeout` kill-after, or by Ctrl+C leaves that Chrome running under PID 1.
+Until 2026-12-26, cancelled runs of the `tui-snapshots.yaml` workflow (see Not in CI) left such Chrome sets running as root on the Forgejo runner.
+go-rod puts Chrome's `--user-data-dir` under `TMPDIR`, which `nix develop` sets to a fresh `nix-shell.*` directory per run.
+The runner records that directory, so cleanup and the watcher kill exactly the Chrome this run started: never a concurrent run's, never the user's browser.
+Pointing `TMPDIR` at the runner's own work directory instead was rejected:
+the longer path pushed herdr's socket in `herdr-attachments-focus-sync` past the 104-byte macOS socket path limit.
+
 ## Why VHS
 
 VHS was initially rejected because it drives whatever shell/command it
