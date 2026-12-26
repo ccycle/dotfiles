@@ -6,12 +6,12 @@
   "editable": true,
   "time": { "from": "now-30d", "to": "now" },
   "refresh": "5m",
-  "description": "Top row shows comin operational DORA ($peer) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro; PR panels need a 7d, 30d, 90d or 365d range). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
+  "description": "Top row shows comin operational DORA ($peer) alongside PR-based DORA (git + Forgejo on mac-mini-m4-pro). comin panels derive from comin_deployment_info, where distinct commit_ids count deployments. Bounded by Prometheus retention (365d).",
   "panels": [
     {
       "id": 100,
       "type": "row",
-      "title": "Overview · comin & PR-based (7d / 30d / 90d / 365d)",
+      "title": "Overview · comin & PR-based",
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
       "panels": []
@@ -151,7 +151,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "noValue": "Select 7d / 30d / 90d / 1y"
+          "noValue": "No collector data"
         },
         "overrides": []
       },
@@ -160,7 +160,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "merged PRs",
-          "expr": "(dora_pr_deployments{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_deployments{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_deployments{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_deployments{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "expr": "count(dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()) or (0 * count(dora_pr_merged_timestamp_seconds))"
         }
       ]
     },
@@ -180,7 +180,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "noValue": "Select 7d / 30d / 90d / 1y"
+          "noValue": "No merged PRs in range"
         },
         "overrides": []
       },
@@ -188,8 +188,14 @@
         {
           "refId": "A",
           "instant": true,
-          "legendFormat": "p{{percentile}}",
-          "expr": "(dora_pr_lead_time_window_seconds{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_lead_time_window_seconds{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_lead_time_window_seconds{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_lead_time_window_seconds{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "legendFormat": "p50",
+          "expr": "quantile(0.5, dora_pr_lead_time_seconds and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
+        },
+        {
+          "refId": "B",
+          "instant": true,
+          "legendFormat": "p90",
+          "expr": "quantile(0.9, dora_pr_lead_time_seconds and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
@@ -209,7 +215,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "Select 7d / 30d / 90d / 1y",
+          "noValue": "No non-rework PRs in range",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -226,7 +232,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "change failure rate",
-          "expr": "(dora_pr_change_failure_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_change_failure_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_change_failure_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_change_failure_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "expr": "avg(dora_pr_failed_change and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
@@ -246,7 +252,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "Select 7d / 30d / 90d / 1y",
+          "noValue": "No merged PRs in range",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -263,7 +269,7 @@
           "refId": "A",
           "instant": true,
           "legendFormat": "rework rate",
-          "expr": "(dora_pr_rework_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_rework_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_rework_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_rework_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "expr": "avg(dora_pr_rework and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
@@ -375,24 +381,29 @@
     {
       "id": 27,
       "type": "timeseries",
-      "title": "PR lead time trend (7d / 30d / 90d / 365d)",
-      "description": "Each point is the selected-range p50/p90 lead time at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR lead time trend",
+      "description": "Each point is the selected-range p50/p90 lead time at that timestamp.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 0, "y": 17 },
       "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
       "targets": [
         {
           "refId": "A",
-          "legendFormat": "p{{percentile}}",
-          "expr": "(dora_pr_lead_time_window_seconds{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_lead_time_window_seconds{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_lead_time_window_seconds{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_lead_time_window_seconds{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "legendFormat": "p50",
+          "expr": "quantile(0.5, dora_pr_lead_time_seconds and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "p90",
+          "expr": "quantile(0.9, dora_pr_lead_time_seconds and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
     {
       "id": 28,
       "type": "timeseries",
-      "title": "PR rework & change failure rate (7d / 30d / 90d / 365d)",
-      "description": "Each point is the selected-range rate at that timestamp. Populates once dora-metrics is deployed on mac-mini-m4-pro.",
+      "title": "PR rework & change failure rate",
+      "description": "Each point is the selected-range rate at that timestamp.",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 17 },
       "fieldConfig": {
@@ -414,12 +425,12 @@
         {
           "refId": "A",
           "legendFormat": "rework rate",
-          "expr": "(dora_pr_rework_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_rework_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_rework_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_rework_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "expr": "avg(dora_pr_rework and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         },
         {
           "refId": "B",
           "legendFormat": "change failure rate",
-          "expr": "(dora_pr_change_failure_rate{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_change_failure_rate{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_change_failure_rate{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_change_failure_rate{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "expr": "avg(dora_pr_failed_change and (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
@@ -437,15 +448,21 @@
         "showUnfilled": true
       },
       "fieldConfig": {
-        "defaults": { "unit": "s", "min": 0, "noValue": "Select 7d / 30d / 90d / 1y" },
+        "defaults": { "unit": "s", "min": 0, "noValue": "No merged PRs in range" },
         "overrides": []
       },
       "targets": [
         {
           "refId": "A",
           "instant": true,
-          "legendFormat": "{{stage}} p{{percentile}}",
-          "expr": "(dora_pr_lead_time_stage_seconds{window=\"7d\"} and on() (vector($__range_s) == 604800)) or (dora_pr_lead_time_stage_seconds{window=\"30d\"} and on() (vector($__range_s) == 2592000)) or (dora_pr_lead_time_stage_seconds{window=\"90d\"} and on() (vector($__range_s) == 7776000)) or (dora_pr_lead_time_stage_seconds{window=\"365d\"} and on() (vector($__range_s) == 31536000))"
+          "legendFormat": "{{stage}} p50",
+          "expr": "quantile by (stage) (0.5, dora_pr_lead_time_stage_seconds and on(pr) (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
+        },
+        {
+          "refId": "B",
+          "instant": true,
+          "legendFormat": "{{stage}} p90",
+          "expr": "quantile by (stage) (0.9, dora_pr_lead_time_stage_seconds and on(pr) (dora_pr_merged_timestamp_seconds > (time() - $__range_s) and dora_pr_merged_timestamp_seconds <= time()))"
         }
       ]
     },
