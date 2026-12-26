@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 ZOTERO = "https://api.zotero.org"
@@ -11,6 +12,7 @@ FXTWITTER = "https://api.fxtwitter.com"
 TAG = "twitter-fulltext"
 STATUS_URL = re.compile(r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([^/?#]+)/status/(\d+)")
 FX_DELAY_SECONDS = 1.0
+FX_UNAVAILABLE = {(404, "NOT_FOUND"), (401, "PRIVATE_TWEET")}
 ZOTERO_WRITE_BATCH = 50
 LIST_TAGS = {"unordered-list-item": "ul", "ordered-list-item": "ol"}
 BLOCK_TAGS = {"header-one": "h2", "header-two": "h3", "header-three": "h4", "blockquote": "blockquote", "code-block": "pre"}
@@ -45,7 +47,16 @@ def zotero_all(key, path):
 
 
 def fetch_post(user, status_id):
-    _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", {"User-Agent": "zotero-twitter-fulltext"})
+    try:
+        _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", {"User-Agent": "zotero-twitter-fulltext"})
+    except urllib.error.HTTPError as e:
+        try:
+            message = json.loads(e.read()).get("message")
+        except ValueError:
+            raise e from None
+        if (e.code, message) in FX_UNAVAILABLE:
+            return None
+        raise
     data = json.loads(raw)
     if data.get("code") != 200 or "tweet" not in data:
         raise RuntimeError(f"fxtwitter answered {data.get('code')} {data.get('message')}")
@@ -114,6 +125,9 @@ def run(key, state_file):
         except Exception as e:
             print(f"{item['key']} {url}: {e}", file=sys.stderr)
             failures += 1
+            continue
+        if post is None:
+            print(f"{item['key']} {url}: deleted or private on Twitter; skipped without a note", file=sys.stderr)
             continue
         notes.append({"itemType": "note", "parentItem": item["key"], "note": note_html(url, post), "tags": [{"tag": TAG}]})
         time.sleep(FX_DELAY_SECONDS)

@@ -13,7 +13,7 @@ Twitter posts saved to Zotero from the iOS app or the web library arrive as item
 ## Why This Structure
 
 - The text goes into a child note, not an HTML snapshot attachment. Every Zotero client, the iOS app included, searches note text; attachment full text is indexed only by the desktop app, and attachment files count against the storage quota.
-- A tag on the note marks the job's own work. Whether an item is done is one tag query per run, so reruns and the backfill stay idempotent. A note the user adds by hand with the same tag counts as done too, which is how to silence a post that can no longer be fetched.
+- A tag on the note marks the job's own work. Whether an item is done is one tag query per run, so reruns and the backfill stay idempotent.
 - The job polls the Web API with `since=<library version>` on a launchd schedule instead of listening on the streaming API. Nothing has to stay resident, a missed run just catches up on the next one, and the first run with no saved version is the backfill.
 - The saved library version advances only when a run has no failures, so a failed item is retried on every run until it succeeds or is marked done.
 - Failures are exit codes. A non-zero exit of a launchd job this repo defines already raises the `LaunchdJobFailed` alert, so the job adds no metric of its own; the log names the item and the reason.
@@ -27,6 +27,6 @@ Twitter posts saved to Zotero from the iOS app or the web library arrive as item
 
 ## Constraints
 
-- The text comes from fxtwitter (`api.fxtwitter.com`), an unauthenticated third-party service that scrapes Twitter. It can disappear, be rate-limited, or change its JSON shape without notice. Any of these makes every new Twitter item fail: the job exits non-zero, the alert fires, the items stay without notes, and they are filled in once fxtwitter works again. A deleted or private post keeps failing until it is silenced as described above.
+- The text comes from fxtwitter (`api.fxtwitter.com`), an unauthenticated third-party service that scrapes Twitter. It can disappear, be rate-limited, or change its JSON shape without notice. Any of these makes every new Twitter item fail: the job exits non-zero, the alert fires, the items stay without notes, and they are filled in once fxtwitter works again. fxtwitter answering that a post is deleted or private is not a failure: such a post is skipped without a note, because retrying cannot change the answer and would keep the alert firing. Only that explicit answer counts; any other error, including a bare 404, still fails the run.
 - Whether fxtwitter returns the complete text of every long post was only spot-checked against posts whose stored title was shorter.
 - The Web API key needs write access to the user's library and lives in sops: a launchd job cannot use the bws-agent path because that needs an unlocked rbw.

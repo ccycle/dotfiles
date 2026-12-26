@@ -16,6 +16,7 @@ sync.FX_DELAY_SECONDS = 0
 fixture = lambda name: open(os.path.join(here, "fixtures", name), "rb").read()
 LIB = "https://api.zotero.org/users/12345"
 FAILING_POST = "https://api.fxtwitter.com/rS_alonewolf/status/2135389902690787621"
+DELETED_POST = "https://api.fxtwitter.com/tom_jerry1088/status/2123235703677174007"
 
 
 def fake_api(fx_down):
@@ -37,7 +38,9 @@ def fake_api(fx_down):
         if url.startswith("https://api.fxtwitter.com/"):
             fetched.append(url)
             if url == FAILING_POST and fx_down:
-                raise urllib.error.HTTPError(url, 502, "Bad Gateway", {}, io.BytesIO(b""))
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"<html>route gone</html>"))
+            if url == DELETED_POST:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(fixture("fxtwitter-not-found.json")))
             if url.endswith("/ryuzee/status/2051081853738828257"):
                 return {}, fixture("fxtwitter-article.json")
             return {}, fixture("fxtwitter-note-tweet.json")
@@ -73,10 +76,11 @@ article = by_parent.get("9N97JXK4", {}).get("note", "")
 check("Twitter article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
 check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_parent and not any("bcherny" in u for u in fetched))
 check("non-Twitter item is ignored", "5HA9VBMH" not in by_parent)
+check("deleted post gets no note", "EQNAP9GD" not in by_parent)
 
 posts, fetched = fake_api(fx_down=False)
 rc = sync.run("test-key", state)
-check("rerun after recovery exits 0", rc == 0)
+check("rerun after recovery exits 0 although a post stays deleted", rc == 0 and "EQNAP9GD" not in {n["parentItem"] for n in posts})
 check("rerun writes the state file", os.path.exists(state) and open(state).read().strip() == "4500")
 
 sys.exit(failures)
