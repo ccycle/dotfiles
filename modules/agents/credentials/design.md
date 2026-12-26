@@ -6,7 +6,7 @@ Agents push, sign, and call forges while the user's personal Bitwarden vault is 
 The human keeps rbw for personal credentials and for editing sops files.
 
 [darwin.nix](darwin.nix) installs the credentials through system-level sops-nix, owned by the user and mode 0400.
-[provision.sh](provision.sh) creates the encrypted file and the signing key once; single keys are rotated with [secret-rotate.sh](../../../.agents/skills/credentials-manager/scripts/secret-rotate.sh).
+Single keys are rotated with [secret-rotate.sh](../../../.agents/skills/credentials-manager/scripts/secret-rotate.sh).
 
 ## Threat Model
 
