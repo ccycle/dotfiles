@@ -5,7 +5,7 @@ contents_dir="$(cd "$(dirname "$0")/../../.." && pwd)"
 if [ -n "${HERDR_ATTACHMENTS_BIN:-}" ]; then
   contents="$HERDR_ATTACHMENTS_BIN"
 else
-  cargo build --manifest-path "$contents_dir/Cargo.toml" --quiet
+  cargo build --manifest-path "$contents_dir/Cargo.toml" --target-dir "$contents_dir/target" --quiet
   contents="$contents_dir/target/debug/herdr-attachments"
 fi
 root="$(mktemp -d)"

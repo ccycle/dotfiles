@@ -4,7 +4,7 @@ set -euo pipefail
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(git -C "$SUITE_DIR" rev-parse --show-toplevel)"
 ATTACHMENTS_DIR="$REPO_ROOT/modules/herdr/attachments"
-cargo build --manifest-path "$ATTACHMENTS_DIR/Cargo.toml" --quiet
+cargo build --manifest-path "$ATTACHMENTS_DIR/Cargo.toml" --target-dir "$ATTACHMENTS_DIR/target" --quiet
 HANDLER="$ATTACHMENTS_DIR/target/debug/herdr-attachments"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

@@ -8,7 +8,7 @@ root="$(mktemp -d)"
 if [ -n "${HERDR_ATTACHMENTS_BIN:-}" ]; then
   bin="$HERDR_ATTACHMENTS_BIN"
 else
-  cargo build --manifest-path "$attachments_dir/Cargo.toml" --quiet
+  cargo build --manifest-path "$attachments_dir/Cargo.toml" --target-dir "$attachments_dir/target" --quiet
   bin="$attachments_dir/target/debug/herdr-attachments"
 fi
 
