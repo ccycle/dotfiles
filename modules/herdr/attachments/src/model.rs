@@ -123,6 +123,93 @@ impl FromStr for PrState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Review {
+    Approved,
+    ChangesRequested,
+    Pending,
+    NotRequired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mergeability {
+    Mergeable,
+    Conflicts,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ci {
+    Passing,
+    Failing,
+    Running,
+    NoChecks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrStatus {
+    pub review: Review,
+    pub mergeability: Mergeability,
+    pub ci: Ci,
+    pub awaiting_reply: bool,
+}
+
+impl PrStatus {
+    pub fn labels(&self) -> Vec<&'static str> {
+        let mut out = vec![match self.review {
+            Review::Approved => "approved",
+            Review::ChangesRequested => "changes requested",
+            Review::Pending => "review pending",
+            Review::NotRequired => "no review required",
+        }];
+        out.push(match self.ci {
+            Ci::Passing => "CI passing",
+            Ci::Failing => "CI failing",
+            Ci::Running => "CI running",
+            Ci::NoChecks => "no CI",
+        });
+        match self.mergeability {
+            Mergeability::Mergeable => out.push("mergeable"),
+            Mergeability::Conflicts => out.push("conflicts"),
+            Mergeability::Unknown => {}
+        }
+        if self.awaiting_reply {
+            out.push("comments waiting");
+        }
+        out
+    }
+}
+
+pub fn next_action(state: Option<PrState>, status: Option<&PrStatus>) -> Option<&'static str> {
+    let state = state?;
+    match state {
+        PrState::Merged => return Some("nothing - merged"),
+        PrState::Closed => return Some("nothing - closed"),
+        PrState::Draft | PrState::Open => {}
+    }
+    let s = status?;
+    Some(if s.review == Review::ChangesRequested {
+        "fix requested changes"
+    } else if s.awaiting_reply {
+        "reply to comments"
+    } else if s.mergeability == Mergeability::Conflicts {
+        "resolve conflicts"
+    } else if s.ci == Ci::Failing {
+        "fix CI"
+    } else if s.ci == Ci::Running {
+        "wait for CI"
+    } else if state == PrState::Draft {
+        "mark ready for review"
+    } else if s.review == Review::Pending {
+        "wait for review"
+    } else {
+        "merge"
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LiveStatus {
     Open,
     ClosedWorktree,
@@ -185,6 +272,8 @@ pub struct Link {
     pub added_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr_state: Option<PrState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_status: Option<PrStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -376,6 +465,7 @@ mod tests {
             added_by: "agent".to_string(),
             added_at: String::new(),
             pr_state,
+            pr_status: None,
         }
     }
 
@@ -410,5 +500,75 @@ mod tests {
             badge_tokens(&entry).get("pr_open").map(String::as_str),
             Some("PR#9 +2")
         );
+    }
+
+    fn status(
+        review: Review,
+        mergeability: Mergeability,
+        ci: Ci,
+        awaiting_reply: bool,
+    ) -> PrStatus {
+        PrStatus {
+            review,
+            mergeability,
+            ci,
+            awaiting_reply,
+        }
+    }
+
+    #[test]
+    fn next_action_priorities() {
+        use Ci::*;
+        use Mergeability::*;
+        use Review::*;
+        let open = Some(PrState::Open);
+        assert_eq!(next_action(None, None), None);
+        assert_eq!(next_action(open, None), None);
+        assert_eq!(
+            next_action(Some(PrState::Merged), None),
+            Some("nothing - merged")
+        );
+        assert_eq!(
+            next_action(Some(PrState::Closed), None),
+            Some("nothing - closed")
+        );
+        let cases = [
+            (
+                open,
+                status(ChangesRequested, Conflicts, Failing, true),
+                "fix requested changes",
+            ),
+            (
+                open,
+                status(Approved, Conflicts, Failing, true),
+                "reply to comments",
+            ),
+            (
+                open,
+                status(Approved, Conflicts, Failing, false),
+                "resolve conflicts",
+            ),
+            (open, status(Approved, Mergeable, Failing, false), "fix CI"),
+            (
+                open,
+                status(Approved, Mergeable, Running, false),
+                "wait for CI",
+            ),
+            (
+                Some(PrState::Draft),
+                status(NotRequired, Unknown, Passing, false),
+                "mark ready for review",
+            ),
+            (
+                open,
+                status(Pending, Mergeable, Passing, false),
+                "wait for review",
+            ),
+            (open, status(Approved, Mergeable, Passing, false), "merge"),
+            (open, status(NotRequired, Unknown, NoChecks, false), "merge"),
+        ];
+        for (state, st, want) in cases {
+            assert_eq!(next_action(state, Some(&st)), Some(want), "{st:?}");
+        }
     }
 }

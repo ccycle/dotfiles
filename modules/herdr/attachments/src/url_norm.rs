@@ -230,6 +230,7 @@ pub fn upsert_link<'a>(
         added_by: added_by.unwrap_or("agent").to_string(),
         added_at: now_iso(),
         pr_state: None,
+        pr_status: None,
     };
     entry.links.push(item);
     let last = entry.links.len() - 1;
@@ -304,6 +305,7 @@ pub fn edit_links_bulk(
             if let Some(k) = kind {
                 if k != LinkKind::Pr {
                     item.pr_state = None;
+                    item.pr_status = None;
                 }
                 item.kind = k;
             }
@@ -347,6 +349,7 @@ pub fn edit_link(
         if let Some(p) = parsed {
             if target.norm_url != p.norm_url {
                 target.pr_state = None;
+                target.pr_status = None;
             }
             target.url = p.url.clone();
             target.norm_url = p.norm_url.clone();
@@ -355,6 +358,7 @@ pub fn edit_link(
         if let Some(k) = kind {
             if k != LinkKind::Pr {
                 target.pr_state = None;
+                target.pr_status = None;
             }
             target.kind = k;
         }

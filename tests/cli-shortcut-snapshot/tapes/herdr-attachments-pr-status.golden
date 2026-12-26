@@ -1,0 +1,29 @@
+ > 7/7 (0) │ · repo [closed]
+ ─────────────────────────────────────────────────────────────────────── │ repo :: main
+ CURRENT: repo | (no summary) │
+ Enter: open | Tab: all | ctrl-y: copy | ctrl-r: sync PR │ Links (7):
+ ctrl-a/l/d: add/edit/delete link | shift-tab: select | shift-arrows·· │ ▶ [PR#101]
+ ▌ [PR#101] → fix requested changes (changes requested · CI passing · ·· │ → fix requested changes (changes requested · CI passing · mergeable)
+ ▌ [PR#102] → reply to comments (approved · CI passing · mergeable · c·· │ https://github.com/demo/repo/pull/101
+ ▌ [PR#103] → resolve conflicts (approved · CI passing · conflicts) ht·· │ [PR#102]
+ ▌ [PR#104] → fix CI (approved · CI failing · mergeable) https://githu·· │ → reply to comments (approved · CI passing · mergeable · comments waiting)
+ ▌ [PR#105] → wait for review (review pending · CI passing · mergeable·· │ https://github.com/demo/repo/pull/102
+ ▌ [PR#106] → merge (approved · CI passing · mergeable) https://github·· │ [PR#103]
+ ▌ [PR#107] → nothing - merged https://github.com/demo/repo/pull/107 │ → resolve conflicts (approved · CI passing · conflicts)
+ │ https://github.com/demo/repo/pull/103
+ │ [PR#104]
+ │ → fix CI (approved · CI failing · mergeable)
+ │ https://github.com/demo/repo/pull/104
+ │ [PR#105]
+ │ → wait for review (review pending · CI passing · mergeable)
+ │ https://github.com/demo/repo/pull/105
+ │ [PR#106]
+ │ → merge (approved · CI passing · mergeable)
+ │ https://github.com/demo/repo/pull/106
+ │ [PR#107]
+ │ → nothing - merged
+ │ https://github.com/demo/repo/pull/107
+ │
+ │
+ │
+ │

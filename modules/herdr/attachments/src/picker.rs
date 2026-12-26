@@ -14,7 +14,9 @@ use crate::git_ws::{
     context_from_workspace, enrich_entry, index_workspaces, list_live_agents,
     list_live_workspaces, load_all_entries, resolve_target_with_workspaces,
 };
-use crate::model::{Entry, Link, LinkKind, PickerMode, PickerState, TargetContext, ToggleField};
+use crate::model::{
+    Entry, Link, LinkKind, PickerMode, PickerState, TargetContext, ToggleField, next_action,
+};
 use crate::proc_util::{copy_url, herdr_bin, open_url, run_cmd};
 use crate::store::{
     default_entry, load_entry, load_entry_strict, lock_entry, note_path, note_text_for, notes_dir,
@@ -65,6 +67,26 @@ fn kind_color(kind: LinkKind) -> &'static str {
         LinkKind::Preview => ANSI_GREEN,
         LinkKind::Note | LinkKind::Doc | LinkKind::Ref => ANSI_YELLOW,
     }
+}
+
+fn pr_status_display(link: &Link) -> String {
+    if link.kind != LinkKind::Pr {
+        return String::new();
+    }
+    let Some(action) = next_action(link.pr_state, link.pr_status.as_ref()) else {
+        return String::new();
+    };
+    let color = match action {
+        "merge" => ANSI_GREEN,
+        a if a.starts_with("nothing") => ANSI_DIM,
+        a if a.starts_with("wait") || a.starts_with("mark") => ANSI_YELLOW,
+        _ => ANSI_RED,
+    };
+    let detail = link
+        .pr_status
+        .map(|s| format!(" {ANSI_DIM}({}){ANSI_RESET}", s.labels().join(" · ")))
+        .unwrap_or_default();
+    format!("{color}{ANSI_BOLD}→ {action}{ANSI_RESET}{detail} ")
 }
 
 pub fn flatten_text(text: &str, max_len: usize) -> String {
@@ -174,12 +196,13 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                     } else {
                         format!("  {ANSI_DIM}{md_snippet}{ANSI_RESET}")
                     };
+                    let pr = pr_status_display(link);
                     let display = if !title.is_empty() {
                         format!(
-                            "{col}[{tag}]{ANSI_RESET} {title}  {ANSI_DIM}{url}{ANSI_RESET}{extra}"
+                            "{col}[{tag}]{ANSI_RESET} {pr}{title}  {ANSI_DIM}{url}{ANSI_RESET}{extra}"
                         )
                     } else {
-                        format!("{col}[{tag}]{ANSI_RESET} {url}{extra}")
+                        format!("{col}[{tag}]{ANSI_RESET} {pr}{url}{extra}")
                     };
                     lines.push(
                         [key.as_str(), "link", url, ws_id, checkout, live_status, &display]
@@ -234,7 +257,8 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                     } else {
                         format!("{url}{extra}")
                     };
-                    let display = format!("{ws_badge}  {kc}[{tag}]{ANSI_RESET} {detail}");
+                    let pr = pr_status_display(link);
+                    let display = format!("{ws_badge}  {kc}[{tag}]{ANSI_RESET} {pr}{detail}");
                     lines.push(
                         [key.as_str(), "link", url, ws_id, checkout, live_status, &display]
                             .join("\t"),
@@ -458,6 +482,10 @@ pub fn cmd_preview(entry_key: &str, selected_url: &str) {
             format!(" — {flat_title}")
         };
         println!("{marker}{kc}[{tag}]{ANSI_RESET}{title}");
+        let pr = pr_status_display(link);
+        if !pr.is_empty() {
+            println!("    {pr}");
+        }
         println!("    {}", link.url);
     }
 

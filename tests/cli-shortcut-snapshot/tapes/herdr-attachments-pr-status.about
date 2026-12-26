@@ -1,0 +1,3 @@
+title: herdr-attachments のリンクピッカーで PR ごとの次の対応を表示
+description: prefix+u のピッカーで各 PR の行に「次にやること」を表示する。レビュー状態・CI・マージ可否・未返信コメントから導き、fix requested changes / reply to comments / resolve conflicts / fix CI / wait for review / merge / nothing - merged のいずれかになる。
+transcript: yes

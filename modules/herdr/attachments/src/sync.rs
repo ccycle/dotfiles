@@ -14,7 +14,8 @@ use crate::git_ws::{
     context_from_workspace, index_workspaces, list_live_workspaces, match_workspace_for_entry,
 };
 use crate::model::{
-    BADGE_TOKENS, Entry, Link, LinkKind, PrState, TargetContext, badge_tokens,
+    BADGE_TOKENS, Ci, Entry, Link, LinkKind, Mergeability, PrState, PrStatus, Review,
+    TargetContext, badge_tokens,
 };
 use crate::proc_util::{curl_bin, direnv_env, herdr_bin, run_cmd, run_cmd_with_env, which};
 use crate::store::{entry_path, load_entry_strict, lock_entry, save_entry};
@@ -123,11 +124,172 @@ pub fn pr_state_from_forgejo(item: &Value) -> Option<PrState> {
     PrState::from_str(&state_raw.to_lowercase()).ok()
 }
 
+pub type PrLookup = (PrState, Option<PrStatus>);
+
+fn login(v: &Value, key: &str) -> String {
+    v.get(key)
+        .and_then(|u| u.get("login"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn parse_time(v: &Value, key: &str) -> Option<chrono::DateTime<chrono::FixedOffset>> {
+    chrono::DateTime::parse_from_rfc3339(v.get(key)?.as_str()?).ok()
+}
+
+fn last_speaker_is_not<'a>(
+    author: &str,
+    activity: impl Iterator<Item = (String, Option<chrono::DateTime<chrono::FixedOffset>>)> + 'a,
+) -> bool {
+    activity
+        .filter_map(|(who, at)| Some((at?, who)))
+        .max_by_key(|(at, _)| *at)
+        .is_some_and(|(_, who)| who != author)
+}
+
+pub fn pr_status_from_gh(item: &Value) -> PrStatus {
+    let s = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("");
+    let review = match s("reviewDecision") {
+        "APPROVED" => Review::Approved,
+        "CHANGES_REQUESTED" => Review::ChangesRequested,
+        "REVIEW_REQUIRED" => Review::Pending,
+        _ => Review::NotRequired,
+    };
+    let mergeability = match s("mergeable") {
+        "MERGEABLE" => Mergeability::Mergeable,
+        "CONFLICTING" => Mergeability::Conflicts,
+        _ => Mergeability::Unknown,
+    };
+    let checks = item.get("statusCheckRollup").and_then(Value::as_array);
+    let (mut failing, mut running) = (false, false);
+    for c in checks.into_iter().flatten() {
+        let f = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("");
+        match (f("status"), f("conclusion"), f("state")) {
+            (
+                _,
+                "FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE",
+                _,
+            )
+            | (_, _, "FAILURE" | "ERROR") => failing = true,
+            (_, _, "PENDING" | "EXPECTED") => running = true,
+            (st, _, "") if !st.is_empty() && st != "COMPLETED" => running = true,
+            _ => {}
+        }
+    }
+    let ci = if failing {
+        Ci::Failing
+    } else if running {
+        Ci::Running
+    } else if checks.is_some_and(|c| !c.is_empty()) {
+        Ci::Passing
+    } else {
+        Ci::NoChecks
+    };
+    let author = login(item, "author");
+    let list = |k: &str| {
+        item.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let comments = list("comments")
+        .into_iter()
+        .map(|c| (login(&c, "author"), parse_time(&c, "createdAt")));
+    let reviews = list("latestReviews")
+        .into_iter()
+        .filter(|r| r.get("state").and_then(Value::as_str) == Some("COMMENTED"))
+        .map(|r| (login(&r, "author"), parse_time(&r, "submittedAt")));
+    PrStatus {
+        review,
+        mergeability,
+        ci,
+        awaiting_reply: last_speaker_is_not(&author, comments.chain(reviews)),
+    }
+}
+
+pub fn pr_status_from_forgejo(
+    pr: &Value,
+    reviews: &[Value],
+    comments: &[Value],
+    combined_status: &Value,
+) -> PrStatus {
+    let mut decisions: BTreeMap<String, &str> = BTreeMap::new();
+    for r in reviews {
+        if r.get("dismissed").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let state = r.get("state").and_then(Value::as_str).unwrap_or("");
+        if matches!(state, "APPROVED" | "REQUEST_CHANGES") {
+            decisions.insert(login(r, "user"), state);
+        }
+    }
+    let requested = pr
+        .get("requested_reviewers")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let review = if decisions.values().any(|&d| d == "REQUEST_CHANGES") {
+        Review::ChangesRequested
+    } else if decisions.values().any(|&d| d == "APPROVED") {
+        Review::Approved
+    } else if requested {
+        Review::Pending
+    } else {
+        Review::NotRequired
+    };
+    let draft = pr.get("draft").and_then(Value::as_bool).unwrap_or(false);
+    let mergeability = match pr.get("mergeable").and_then(Value::as_bool) {
+        _ if draft => Mergeability::Unknown,
+        Some(true) => Mergeability::Mergeable,
+        Some(false) => Mergeability::Conflicts,
+        None => Mergeability::Unknown,
+    };
+    let total = combined_status
+        .get("total_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let ci = match combined_status
+        .get("state")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+    {
+        _ if total == 0 => Ci::NoChecks,
+        "success" => Ci::Passing,
+        "pending" => Ci::Running,
+        "failure" | "error" => Ci::Failing,
+        _ => Ci::NoChecks,
+    };
+    let author = login(pr, "user");
+    let activity = comments
+        .iter()
+        .map(|c| (login(c, "user"), parse_time(c, "created_at")))
+        .chain(
+            reviews
+                .iter()
+                .filter(|r| r.get("state").and_then(Value::as_str) == Some("COMMENT"))
+                .map(|r| (login(r, "user"), parse_time(r, "submitted_at"))),
+        );
+    PrStatus {
+        review,
+        mergeability,
+        ci,
+        awaiting_reply: last_speaker_is_not(&author, activity),
+    }
+}
+
+fn curl_json(url: &str) -> Option<Value> {
+    let res = run_cmd(&curl_bin(), &["-fsS", "--max-time", "3", url], None, 4)?;
+    if !res.success() {
+        return None;
+    }
+    serde_json::from_str(&res.stdout).ok()
+}
+
 pub fn lookup_pr_state(
     url: &str,
     workspace_dir: Option<&Path>,
     forges: &BTreeMap<String, ForgeConfig>,
-) -> Option<PrState> {
+) -> Option<PrLookup> {
     static HOST_PATH_RE: OnceLock<Regex> = OnceLock::new();
     let host_path_re = HOST_PATH_RE.get_or_init(|| {
         Regex::new(r"^https://([^/]+)(/[^?#]*)").expect("valid host path regex")
@@ -152,14 +314,22 @@ pub fn lookup_pr_state(
             let env_diff = workspace_dir.map(direnv_env).unwrap_or_default();
             let res = run_cmd_with_env(
                 "gh",
-                &["pr", "view", &pr_url, "--json", "state,isDraft"],
+                &[
+                    "pr",
+                    "view",
+                    &pr_url,
+                    "--json",
+                    "state,isDraft,reviewDecision,mergeable,statusCheckRollup,author,comments,latestReviews",
+                ],
                 workspace_dir,
                 &env_diff,
                 4,
             )?;
             if res.success() {
                 let val: Value = serde_json::from_str(&res.stdout).ok()?;
-                return pr_state_from_gh(&val);
+                let state = pr_state_from_gh(&val)?;
+                let status = (!state.is_terminal()).then(|| pr_status_from_gh(&val));
+                return Some((state, status));
             }
             None
         }
@@ -169,17 +339,30 @@ pub fn lookup_pr_state(
                 Regex::new(r"^/([^/]+)/([^/]+)/pulls/(\d+)").expect("valid fj path regex")
             });
             let path_caps = fj_re.captures(path)?;
-            let api_url = format!(
-                "https://{}/api/v1/repos/{}/{}/pulls/{}",
-                &caps[1], &path_caps[1], &path_caps[2], &path_caps[3]
+            let repo_api = format!(
+                "https://{}/api/v1/repos/{}/{}",
+                &caps[1], &path_caps[1], &path_caps[2]
             );
-            let curl = curl_bin();
-            let res = run_cmd(&curl, &["-fsS", "--max-time", "3", &api_url], None, 4)?;
-            if res.success() {
-                let val: Value = serde_json::from_str(&res.stdout).ok()?;
-                return pr_state_from_forgejo(&val);
+            let number = &path_caps[3];
+            let pr = curl_json(&format!("{repo_api}/pulls/{number}"))?;
+            let state = pr_state_from_forgejo(&pr)?;
+            if state.is_terminal() {
+                return Some((state, None));
             }
-            None
+            let sha = pr.get("head").and_then(|h| h.get("sha")).and_then(Value::as_str);
+            let (reviews, comments, ci) = thread::scope(|sc| {
+                let r = sc.spawn(|| curl_json(&format!("{repo_api}/pulls/{number}/reviews")));
+                let c = sc.spawn(|| curl_json(&format!("{repo_api}/issues/{number}/comments")));
+                let ci = sha.and_then(|sha| curl_json(&format!("{repo_api}/commits/{sha}/status")));
+                (r.join().ok().flatten(), c.join().ok().flatten(), ci)
+            });
+            let status = match (reviews, comments, ci) {
+                (Some(Value::Array(r)), Some(Value::Array(c)), Some(ci)) => {
+                    Some(pr_status_from_forgejo(&pr, &r, &c, &ci))
+                }
+                _ => None,
+            };
+            Some((state, status))
         }
     }
 }
@@ -193,10 +376,11 @@ pub fn record_pr_state(entry: &mut Entry, link_idx: usize, config: &AppConfig) {
         return;
     }
     let dir = entry.checkout_path.as_deref().map(Path::new);
-    if let Some(state) = lookup_pr_state(&url, dir, &config.forges)
+    if let Some((state, status)) = lookup_pr_state(&url, dir, &config.forges)
         && let Some(item) = entry.links.get_mut(link_idx)
     {
         item.pr_state = Some(state);
+        item.pr_status = status;
         entry.last_pr_sync_at = Some(now_epoch_secs());
     }
 }
@@ -268,10 +452,11 @@ fn refresh_pr_states(
     for idx in refreshable_indices {
         let url = entry.links[idx].url.clone();
         let dir = entry.checkout_path.as_deref().map(Path::new);
-        if let Some(state) = lookup_pr_state(&url, dir, &config.forges)
-            && entry.links[idx].pr_state != Some(state)
+        if let Some((state, status)) = lookup_pr_state(&url, dir, &config.forges)
+            && (entry.links[idx].pr_state, entry.links[idx].pr_status) != (Some(state), status)
         {
             entry.links[idx].pr_state = Some(state);
+            entry.links[idx].pr_status = status;
             changed = true;
         }
     }
@@ -412,6 +597,108 @@ mod tests {
         assert_eq!(
             pr_state_from_forgejo(&json!({"state": "closed", "draft": false, "merged": false})),
             Some(PrState::Closed)
+        );
+    }
+
+    #[test]
+    fn pr_status_from_gh_fields() {
+        let st = pr_status_from_gh(&json!({
+            "reviewDecision": "CHANGES_REQUESTED",
+            "mergeable": "CONFLICTING",
+            "author": {"login": "me"},
+            "statusCheckRollup": [
+                {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                {"__typename": "CheckRun", "status": "IN_PROGRESS", "conclusion": ""},
+            ],
+            "comments": [
+                {"author": {"login": "bob"}, "createdAt": "2026-01-01T00:00:00Z"},
+                {"author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"},
+            ],
+            "latestReviews": [
+                {"author": {"login": "bob"}, "state": "COMMENTED", "submittedAt": "2026-01-03T00:00:00Z"},
+            ],
+        }));
+        assert_eq!(
+            st,
+            PrStatus {
+                review: Review::ChangesRequested,
+                mergeability: Mergeability::Conflicts,
+                ci: Ci::Running,
+                awaiting_reply: true,
+            }
+        );
+        let st = pr_status_from_gh(&json!({
+            "reviewDecision": "",
+            "mergeable": "MERGEABLE",
+            "author": {"login": "me"},
+            "statusCheckRollup": [
+                {"__typename": "StatusContext", "state": "ERROR"},
+                {"__typename": "CheckRun", "status": "QUEUED", "conclusion": ""},
+            ],
+            "comments": [{"author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"}],
+            "latestReviews": [],
+        }));
+        assert_eq!(
+            (st.review, st.mergeability, st.ci, st.awaiting_reply),
+            (
+                Review::NotRequired,
+                Mergeability::Mergeable,
+                Ci::Failing,
+                false
+            )
+        );
+        assert_eq!(
+            pr_status_from_gh(&json!({"statusCheckRollup": []})).ci,
+            Ci::NoChecks
+        );
+    }
+
+    #[test]
+    fn pr_status_from_forgejo_fields() {
+        let pr = json!({"user": {"login": "me"}, "draft": false, "mergeable": true, "requested_reviewers": [{"login": "bob"}]});
+        let ok = json!({"state": "success", "total_count": 6});
+        let reviews = [
+            json!({"user": {"login": "bob"}, "state": "REQUEST_CHANGES", "dismissed": false, "submitted_at": "2026-12-26T10:00:00+09:00"}),
+            json!({"user": {"login": "bob"}, "state": "APPROVED", "dismissed": false, "submitted_at": "2026-12-26T11:00:00+09:00"}),
+            json!({"user": {"login": "eve"}, "state": "REQUEST_CHANGES", "dismissed": true, "submitted_at": "2026-12-26T11:00:00+09:00"}),
+        ];
+        let st = pr_status_from_forgejo(&pr, &reviews, &[], &ok);
+        assert_eq!(
+            st,
+            PrStatus {
+                review: Review::Approved,
+                mergeability: Mergeability::Mergeable,
+                ci: Ci::Passing,
+                awaiting_reply: false,
+            }
+        );
+        assert_eq!(
+            pr_status_from_forgejo(&pr, &[], &[], &ok).review,
+            Review::Pending
+        );
+
+        let draft = json!({"user": {"login": "me"}, "draft": true, "mergeable": false, "requested_reviewers": []});
+        let comments = [
+            json!({"user": {"login": "me"}, "created_at": "2026-12-26T14:00:00+09:00"}),
+            json!({"user": {"login": "bob"}, "created_at": "2026-12-26T06:00:00Z"}),
+        ];
+        let pending = json!({"state": "pending", "total_count": 2});
+        let st = pr_status_from_forgejo(&draft, &[], &comments, &pending);
+        assert_eq!(
+            st,
+            PrStatus {
+                review: Review::NotRequired,
+                mergeability: Mergeability::Unknown,
+                ci: Ci::Running,
+                awaiting_reply: true,
+            }
+        );
+        let open_conflict = json!({"user": {"login": "me"}, "draft": false, "mergeable": false});
+        let none = json!({"state": "", "total_count": 0});
+        let st = pr_status_from_forgejo(&open_conflict, &[], &[], &none);
+        assert_eq!(
+            (st.mergeability, st.ci),
+            (Mergeability::Conflicts, Ci::NoChecks)
         );
     }
 }
