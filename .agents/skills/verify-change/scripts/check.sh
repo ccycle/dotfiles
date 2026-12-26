@@ -461,8 +461,6 @@ check_drv_call_sites
 
 check_herdr_config
 
-check_herdr_tapes
-
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   echo "=== 🎨 Skipping formatting check (enforced by lint.yaml in CI) ==="
   echo ""
@@ -479,6 +477,7 @@ check_script_tests "${SCRIPT_TESTS_MODE}"
 # 3. Build every compatible profile (or only the one given as [profile])
 if [ "$BUILD" -eq 0 ]; then
   echo "=== 🏗️ Skipping profile builds (--no-build; verify.yaml builds every profile on push) ==="
+  check_herdr_tapes
   echo "🎉 Static checks passed. Push and let CI build the profiles."
   exit 0
 fi
@@ -514,5 +513,6 @@ if [ "${#failed_builds[@]}" -ne 0 ]; then
 fi
 
 check_macos_defaults_drift
+check_herdr_tapes
 
 echo "🎉 All checks passed! You are safe to commit."
