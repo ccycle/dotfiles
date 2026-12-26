@@ -39,7 +39,7 @@ Before opening or updating a PR, pass `--no-build`: it runs every check except t
 
 ## Affected Test Suites
 
-Test suites co-located with their feature (`modules/<feature>/tests/<name>/`) are not part of `check.sh`; they need Docker and minutes per run. List the ones the current change affects, or run them with `--run`:
+Test suites co-located with their feature (`modules/<feature>/tests/<name>/`) are not part of `check.sh`, since most need Docker and minutes per run; a suite that needs neither opts in with a `run.test.sh` beside its `run.sh`. List the ones the current change affects, or run them with `--run`:
 
 ```bash
 .agents/skills/verify-change/scripts/select-tests.sh [--run] [base-ref]
