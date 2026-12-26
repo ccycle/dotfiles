@@ -76,7 +76,7 @@ def fetch_thread(status_id):
     if data.get("code") != 200 or not data.get("status") or not isinstance(data.get("thread"), list):
         raise RuntimeError(f"fxtwitter answered {data.get('code')} {data.get('message')}")
     status = data["status"]
-    own = [p for p in data["thread"] if p["author"]["screen_name"] == status["author"]["screen_name"]]
+    own = [p for p in data["thread"] if (p.get("author") or {}).get("screen_name") == status["author"]["screen_name"]]
     return status, own or [status]
 
 
@@ -164,7 +164,9 @@ def post_body(post):
 def post_with_quote(post):
     out = post_body(post)
     q = post.get("quote")
-    if q:
+    if q and q.get("type") == "tombstone":
+        out += f'<blockquote><p><a href="{esc(q["url"])}">{esc(q.get("message") or q.get("reason") or "unavailable")}</a></p></blockquote>'
+    elif q:
         out += f'<blockquote><p><a href="{esc(q["url"])}">{esc(q["author"]["name"])} (@{esc(q["author"]["screen_name"])})</a></p>{post_body(q)}</blockquote>'
     return out
 

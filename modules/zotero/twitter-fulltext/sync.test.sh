@@ -151,5 +151,20 @@ posts, fetched, calls, sinces, archive = fake_api(fx_down=False)
 sync.run("test-key", state)
 check("the first run of a day retries every item without a note", sinces == ["0"] and DELETED_POST in fetched)
 
+tombstone = json.loads(fixture("fxtwitter-post-tombstone-quote.json"))
+try:
+    quoted = sync.post_with_quote(tombstone)
+except Exception as e:
+    quoted = f"{type(e).__name__}: {e}"
+check("post quoting a private or deleted post keeps a link to the quote", '<blockquote><p><a href="https://x.com/i/status/2125268239433482665">' in quoted and "private" in quoted)
+
+sync.request = lambda method, url, headers, body=None: ({}, fixture("fxtwitter-thread-tombstone.json"))
+try:
+    status, thread = sync.fetch_thread("2041139541202047468")
+    kept = [p["id"] for p in thread]
+except Exception as e:
+    kept = f"{type(e).__name__}: {e}"
+check("deleted post inside a thread is left out of the note", kept == ["2041139541202047468"])
+
 sys.exit(failures)
 EOF

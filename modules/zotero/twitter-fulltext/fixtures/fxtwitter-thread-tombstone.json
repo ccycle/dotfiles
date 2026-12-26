@@ -1,0 +1,31 @@
+{
+  "code": 200,
+  "status": {
+    "id": "2041139541202047468",
+    "url": "https://x.com/7_eito_7/status/2041139541202047468",
+    "text": "Claudeの制限すぐ来る人、これ絶対読んだ方がいい。\n\n「トークン量を減らして制限を回避する方法10選」が\n850万インプでバズってて、絶対真似した方がいいので分かりやすく解説します👇\nhttps://x.com/0x_kaize/status/2038286026284667239?s=20",
+    "created_at": "Mon Apr 06 13:02:43 +0000 2026",
+    "author": {
+      "name": "Eito",
+      "screen_name": "7_eito_7"
+    }
+  },
+  "thread": [
+    {
+      "id": "2041139541202047468",
+      "url": "https://x.com/7_eito_7/status/2041139541202047468",
+      "text": "Claudeの制限すぐ来る人、これ絶対読んだ方がいい。\n\n「トークン量を減らして制限を回避する方法10選」が\n850万インプでバズってて、絶対真似した方がいいので分かりやすく解説します👇\nhttps://x.com/0x_kaize/status/2038286026284667239?s=20",
+      "created_at": "Mon Apr 06 13:02:43 +0000 2026",
+      "author": {
+        "name": "Eito",
+        "screen_name": "7_eito_7"
+      }
+    },
+    {
+      "type": "tombstone",
+      "provider": "twitter",
+      "reason": "unavailable",
+      "message": "This post is unavailable"
+    }
+  ]
+}
