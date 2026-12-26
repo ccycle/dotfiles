@@ -109,13 +109,18 @@ The agent kind is therefore not checked at build time.
 
 "Never implement here" is enforced by a PreToolUse hook ([top-workspace-guard.py](../claude/hooks/top-workspace-guard.py)) that resolves the label of the session's own workspace, not by flags on the agent's command line.
 herdr restores a pane's agent with `claude --resume <id>`, and anyone can start `claude` in the pane by hand, so no start path carries the flags reliably; the workspace label is the only signal every path shares.
-The prompt file in top.env only tells the agent why it is refused.
+The prompt file in top.env is not an enforcement path: it tells the agent why it is refused and how to take a request.
 
 Trade-offs of the hook:
 
 - Bash stays allowed because dispatching needs it, so write detection is lexical: redirections, file-mutating commands and work-tree-changing git subcommands outside temporary directories are refused, while code run through an interpreter (`python -c`) or command substitution is not inspected.
 
 Rejected: `--disallowedTools` in top.env (lost on restore, and a second copy of the rule); a `permissions.deny` entry (settings apply to every session and cannot depend on the workspace).
+
+A request is often too thin to show its problem, and a misread one surfaces only after its worktree exists, so the top agent reads the code before it dispatches.
+Its question is scoped to readings that change the solution, because a question costs the context switch the top workspace exists to avoid.
+
+Rejected: asking about every request (spends that switch even when the answer changes nothing); leaving the question to the worktree agent (it surfaces in a tab that is easy to miss, after the worktree already exists).
 
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
 

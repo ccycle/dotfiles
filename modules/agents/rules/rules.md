@@ -100,7 +100,7 @@ Use the `no-comments` skill to strip comments from a diff and encode what they c
 Every instruction serves a problem the user wants solved; the work is judged against that problem, not against the literal instruction.
 
 - When an instruction states only a solution ("do X", "change A to B", "add option Y") and not the problem it is meant to solve, infer the most likely problem from the instruction and the code, and state it in the report.
-  Do not ask the user which problem it is.
+  Do not ask the user which problem it is, unless a prompt for your session says when to.
 - Check the requested solution against that problem; if a different solution fits better, implement the better one and report the difference and why.
 - Prefer the minimal, in-session mechanism first (such as a background wait in the owning session); propose a new daemon, poller, webhook receiver, or monitor agent only as an upgrade path if the user picks it over the minimal option.
 - When the user asks how to approach or plan a task, deliver the plan and decision points and wait for explicit go-ahead before running task-performing commands (read-only measurement to inform the plan is fine).
