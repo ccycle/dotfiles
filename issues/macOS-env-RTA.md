@@ -1,3 +1,5 @@
-- できる限り高速にmacOSの環境構築を終わらせることが目標
-- git, nix がインストールさえできていれば環境構築が即完了できるようにしたい
-- bitwarden には事前に各種秘密鍵を保存しておく
+- 目標: git と nix がある状態から、環境構築をできる限り速く終わらせる
+- 現状: 手順は [README](../README.md) の Setup と [bootstrap-machine スキル](../.agents/skills/bootstrap-machine/SKILL.md) にある。age key は Bitwarden に保存済みの前提
+- 残り: rbw の設定から age key の配置までを 1 コマンドにする
+- 残り: rbw のメール設定を手順に加え、`.#secrets` シェルの説明 (sops を含むと書いてある) と中身 (rbw と pinentry_mac) をそろえる
+- 残り: 新しいマシンか VM で所要時間を測り、目標時間を決める
