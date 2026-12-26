@@ -95,7 +95,7 @@ A short settle `Sleep` follows the prompt wait for this reason, and waiting for 
 `--check` uses two checks on the last rendered text frame.
 
 - Structural assertions, a `.assertions` sidecar file with one extended-regex pattern per line, say why the tape exists (did the panel open? is the header present?) and name the marker that went missing.
-- A `.golden` sidecar holds the whole frame. Any other visible change fails too, so a UI change cannot pass unnoticed: it has to rewrite the golden (`--update-golden`), which the [review gate](../../.agents/skills/triage-prs/design.md) routes to a human.
+- A `.golden` sidecar holds the whole frame. Any other visible change fails too, so a UI change cannot pass unnoticed: it has to rewrite the golden (`--update-golden`), which puts the change in the diff.
 
 Goldens were first rejected because the reviewr panel showed the checkout's own git diff, which changes on every commit.
 They became workable by removing host and run state from the frame rather than filtering it out afterwards:

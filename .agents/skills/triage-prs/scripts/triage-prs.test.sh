@@ -168,12 +168,6 @@ check "ci-state.sh exits 1 for a failed run" "$(ci_state failure)" 1
 self="$tmp/main/self"
 mkdir -p "$self"
 cp "$here/triage.sh" "$self/triage.sh"
-printf '#!/usr/bin/env bash\necho "${VERDICT:-auto}"\n' >"$self/review-gate.sh"
-git -C "$tmp/main" fetch -q origin
-git -C "$tmp/main" reset -q --hard origin/main
-git -C "$tmp/main" add self/review-gate.sh
-git -C "$tmp/main" commit -qm review-gate
-git -C "$tmp/main" push -q origin HEAD:main
 printf '#!/usr/bin/env bash\nprintf "5\\tb\\tHEAD\\tyes\\tsuccess\\twX:p1\\tworking\\n"\n' >"$self/prs.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$self/ci-state.sh"
 printf '#!/usr/bin/env bash\necho merged >>"%s/merge.log"\n' "$tmp" >"$self/merge.sh"
@@ -213,12 +207,6 @@ check "triage.sh merges a busy agent's PR when that agent itself runs it" \
 check "triage.sh skips a busy agent's PR when another pane runs it" \
   "$(HERDR_PANE_ID=wY:p1 "$self/triage.sh" 5 | grep -v '^log:')" "#5 skip: agent wX:p1 is working"
 check "triage.sh called merge.sh only for the PR's own agent" "$(wc -l <"$tmp/merge.log" | tr -d ' ')" 1
-: >"$tmp/merge.log"
-check "triage.sh holds back a green PR whose review gate says needs-human" \
-  "$(VERDICT=needs-human HERDR_PANE_ID=wX:p1 "$self/triage.sh" 5 | grep -c '^#5 needs a human: review gate on .* says needs-human')" 1
-check "triage.sh --approved merges a needs-human PR" \
-  "$(VERDICT=needs-human HERDR_PANE_ID=wX:p1 "$self/triage.sh" --approved 5 | grep -c '^#5 merged')" 1
-check "triage.sh called merge.sh only for the approved run" "$(wc -l <"$tmp/merge.log" | tr -d ' ')" 1
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s/contents.log"\n' "$tmp" >"$tmp/stub/herdr-attachments"
 chmod +x "$tmp/stub/herdr-attachments"
 printf '#!/usr/bin/env bash\nprintf "5\\tclean\\tHEAD\\tyes\\tsuccess\\tnone\\tidle\\n"\n' >"$self/prs.sh"

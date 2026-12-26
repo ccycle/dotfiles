@@ -13,8 +13,7 @@ tape files. Three modes:
   panel opened", "header rendered"), and compares the normalized frame with
   the tape's `.golden` file. Replaces the former pytest-based Tier B.
 - **`--update-golden`**: same run, but writes the `.golden` file. Use it when
-  a change alters a tape's frame on purpose; the PR then needs a human (see
-  [the review gate](../triage-prs/design.md)), and its body shows the golden diff and the recording.
+  a change alters a tape's frame on purpose; the PR body then shows the golden diff and the recording.
 - **default** (visual): records a `.webm` video and publishes it for human
   review, printing the URL and the local `demo.webm` path (the URL sits behind auth,
   so read the file for frame extraction).

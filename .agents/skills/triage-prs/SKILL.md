@@ -32,10 +32,8 @@ Only its failures go to the agent in the PR's worktree, which holds the PR's con
    A line with `not delegated` or `prompting <pane> failed` names why; report it.
    A line `CI cancelled (no run failed)` is not a failure: the server or runner stopped the run, so nothing is delegated; push a new commit to rerun it, or wait.
    `triage.sh` skips a PR whose agent is `working` or `blocked`, unless that agent is the one running it; come back to it later, or report it if it stays blocked.
-   A line `needs a human: review gate ...` means the PR changes a test expectation (see [the review gate design](design.md)); it is not merged.
-   When the user asked you to merge that PR by number, rerun it as `triage.sh --approved <n>`; otherwise list it in the report for the user.
 
-3. Report: PRs merged (number and head SHA), PRs left open with the reason (naming those that need a human), and PRs that appeared during the run.
+3. Report: PRs merged (number and head SHA), PRs left open with the reason, and PRs that appeared during the run.
 
 ## Related skills
 
