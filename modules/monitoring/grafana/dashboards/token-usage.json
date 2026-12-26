@@ -78,17 +78,51 @@
     },
     {
       "id": 6,
-      "type": "bargauge",
-      "title": "Tokens (input+output) used in the selected range, by model",
+      "type": "barchart",
+      "title": "Tokens used in the selected range, by model and type",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 20 },
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "options": { "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "input" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "output" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "cache_read" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "cache_write" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "xField": "model\\type",
+        "showValue": "never",
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": { "rowField": "model", "columnField": "type", "valueField": "Value" }
+        }
+      ],
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (model) ((agent:tokens{type=~\"input|output\"} - agent:tokens{type=~\"input|output\"} @ start()) or agent:tokens{type=~\"input|output\"})",
-          "legendFormat": "{{model}}"
+          "expr": "sum by (model, type) ((agent:tokens - agent:tokens offset $__range) or agent:tokens)",
+          "format": "table",
+          "instant": true
         }
       ]
     },
