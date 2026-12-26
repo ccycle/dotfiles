@@ -2,12 +2,12 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <pages-of-50-runs> [verify-job-id]" >&2
+  echo "usage: $0 <pages-of-50-runs> [verify-run-id]" >&2
   exit 2
 }
 [[ $# -ge 1 && $1 =~ ^[0-9]+$ ]] || usage
 pages=$1
-job=${2:-}
+run=${2:-}
 api=https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles
 
 runs=$(for p in $(seq 1 "$pages"); do curl -fsS "$api/actions/runs?limit=50&page=$p"; done | jq -s '[.[].workflow_runs[]]')
@@ -37,8 +37,9 @@ jq -r '
   | [range(1; $a|length) as $i | select($a[$i].s < $a[$i-1].e)] | "\(length) of \($a|length)"
 ' <<<"$runs"
 
-[[ -n $job ]] || job=$(jq -r '[.[] | select(.workflow_id == "verify.yaml" and .status == "success")][0].id' <<<"$runs")
-echo "== phase durations in verify job $job (from each phase header to the next) =="
+[[ -n $run ]] || run=$(jq -r '[.[] | select(.workflow_id == "verify.yaml" and .status == "success")][0].id' <<<"$runs")
+job=$(curl -fsS "$api/actions/runs/$run/jobs" | jq -r '.[0].id')
+echo "== phase durations in verify run $run (from each phase header to the next) =="
 curl -fsS "$api/actions/jobs/$job/logs" |
   grep -E '^\S+ (=== |⭐ Run|🎉|🏁)' |
   awk '{ split(substr($1,12,12), a, ":"); t = a[1]*3600 + a[2]*60 + a[3]; $1 = ""
