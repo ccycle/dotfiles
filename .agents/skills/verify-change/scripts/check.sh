@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -e
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+cd "${REPO_ROOT}"
+
 # --- Configuration & Helpers ---
 SYSTEM=$(nix eval --raw --impure --expr 'builtins.currentSystem')
 echo "Detected system: $SYSTEM"
@@ -33,19 +36,19 @@ function check_md_links() {
 
 function check_untracked_files() {
   echo "=== 👻 Checking for untracked files the flake build would skip ==="
-  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-untracked-files.sh")
+  "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-untracked-files.sh"
   echo ""
 }
 
 function check_tracing_capture() {
   echo "=== 🔇 Checking Rust tests for thread-local tracing capture ==="
-  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-tracing-capture.sh")
+  "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-tracing-capture.sh"
   echo ""
 }
 
 function check_skill_frontmatter() {
   echo "=== 🧾 Checking SKILL.md frontmatter parses as strict YAML ==="
-  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-skill-frontmatter.sh")
+  "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-skill-frontmatter.sh"
   echo ""
 }
 
@@ -57,7 +60,7 @@ function check_grafana_dashboards() {
 
 function check_unreferenced_scripts() {
   echo "=== 🧹 Checking skill scripts for callers ==="
-  (cd "${REPO_ROOT}" && "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh")
+  "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-unreferenced-scripts.sh"
   echo ""
 }
 
@@ -229,7 +232,6 @@ function check_script_tests() {
   fail_dir="$(mktemp -d)"
 
   (
-    cd "${REPO_ROOT}"
     export PATH="${test_path}"
     export CHECK_SCRIPT_TESTS_FAIL_DIR="${fail_dir}"
     export GIT_CONFIG_GLOBAL=/dev/null
@@ -389,8 +391,6 @@ if [ -f /etc/nix/nix.conf ] && grep -q 'ssl-cert-file' /etc/nix/nix.conf; then
     echo "✅ SSL cert regenerated."
   fi
 fi
-
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 
 SCRIPT_TESTS_MODE="auto"
 BUILD=1
