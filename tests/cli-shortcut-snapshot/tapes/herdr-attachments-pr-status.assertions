@@ -1,13 +1,13 @@
-\[PR#101\] → fix requested changes
-\[PR#102\] → reply to comments
-\[PR#103\] → resolve conflicts
-\[PR#104\] → fix CI
-\[PR#105\] → wait for review
-\[PR#106\] → merge
-\[PR#107\] → nothing - merged
-→ fix requested changes \(changes requested · CI passing · mergeable\)
-→ reply to comments \(approved · CI passing · mergeable · comments waiting\)
-→ resolve conflicts \(approved · CI passing · conflicts\)
-→ fix CI \(approved · CI failing · mergeable\)
-→ wait for review \(review pending · CI passing · mergeable\)
-→ merge \(approved · CI passing · mergeable\)
+\[PR#101\] changes requested
+\[PR#102\] new comments
+\[PR#103\] conflicts
+\[PR#104\] CI failing
+\[PR#105\] review pending
+\[PR#106\] mergeable
+\[PR#107\] merged
+changes requested \(CI passing · mergeable\)
+new comments \(approved · CI passing · mergeable\)
+conflicts \(approved · CI passing\)
+CI failing \(approved · mergeable\)
+review pending \(CI passing · mergeable\)
+mergeable \(approved · CI passing\)

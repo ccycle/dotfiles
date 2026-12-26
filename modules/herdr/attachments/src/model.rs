@@ -175,36 +175,41 @@ impl PrStatus {
             Mergeability::Unknown => {}
         }
         if self.awaiting_reply {
-            out.push("comments waiting");
+            out.push("new comments");
         }
         out
     }
 }
 
-pub fn next_action(state: Option<PrState>, status: Option<&PrStatus>) -> Option<&'static str> {
+pub fn pr_headline(state: Option<PrState>, status: Option<&PrStatus>) -> Option<&'static str> {
     let state = state?;
-    match state {
-        PrState::Merged => return Some("nothing - merged"),
-        PrState::Closed => return Some("nothing - closed"),
-        PrState::Draft | PrState::Open => {}
-    }
-    let s = status?;
+    let fallback = match state {
+        PrState::Merged => return Some("merged"),
+        PrState::Closed => return Some("closed"),
+        PrState::Draft => "draft",
+        PrState::Open => "open",
+    };
+    let Some(s) = status else {
+        return Some(fallback);
+    };
     Some(if s.review == Review::ChangesRequested {
-        "fix requested changes"
+        "changes requested"
     } else if s.awaiting_reply {
-        "reply to comments"
+        "new comments"
     } else if s.mergeability == Mergeability::Conflicts {
-        "resolve conflicts"
+        "conflicts"
     } else if s.ci == Ci::Failing {
-        "fix CI"
+        "CI failing"
     } else if s.ci == Ci::Running {
-        "wait for CI"
+        "CI running"
     } else if state == PrState::Draft {
-        "mark ready for review"
+        "draft"
     } else if s.review == Review::Pending {
-        "wait for review"
+        "review pending"
+    } else if s.mergeability == Mergeability::Mergeable {
+        "mergeable"
     } else {
-        "merge"
+        "open"
     })
 }
 
@@ -517,58 +522,29 @@ mod tests {
     }
 
     #[test]
-    fn next_action_priorities() {
+    fn pr_headline_priorities() {
         use Ci::*;
         use Mergeability::*;
         use Review::*;
         let open = Some(PrState::Open);
-        assert_eq!(next_action(None, None), None);
-        assert_eq!(next_action(open, None), None);
-        assert_eq!(
-            next_action(Some(PrState::Merged), None),
-            Some("nothing - merged")
-        );
-        assert_eq!(
-            next_action(Some(PrState::Closed), None),
-            Some("nothing - closed")
-        );
+        assert_eq!(pr_headline(None, None), None);
+        assert_eq!(pr_headline(open, None), Some("open"));
+        assert_eq!(pr_headline(Some(PrState::Draft), None), Some("draft"));
+        assert_eq!(pr_headline(Some(PrState::Merged), None), Some("merged"));
+        assert_eq!(pr_headline(Some(PrState::Closed), None), Some("closed"));
         let cases = [
-            (
-                open,
-                status(ChangesRequested, Conflicts, Failing, true),
-                "fix requested changes",
-            ),
-            (
-                open,
-                status(Approved, Conflicts, Failing, true),
-                "reply to comments",
-            ),
-            (
-                open,
-                status(Approved, Conflicts, Failing, false),
-                "resolve conflicts",
-            ),
-            (open, status(Approved, Mergeable, Failing, false), "fix CI"),
-            (
-                open,
-                status(Approved, Mergeable, Running, false),
-                "wait for CI",
-            ),
-            (
-                Some(PrState::Draft),
-                status(NotRequired, Unknown, Passing, false),
-                "mark ready for review",
-            ),
-            (
-                open,
-                status(Pending, Mergeable, Passing, false),
-                "wait for review",
-            ),
-            (open, status(Approved, Mergeable, Passing, false), "merge"),
-            (open, status(NotRequired, Unknown, NoChecks, false), "merge"),
+            (open, status(ChangesRequested, Conflicts, Failing, true), "changes requested"),
+            (open, status(Approved, Conflicts, Failing, true), "new comments"),
+            (open, status(Approved, Conflicts, Failing, false), "conflicts"),
+            (open, status(Approved, Mergeable, Failing, false), "CI failing"),
+            (open, status(Approved, Mergeable, Running, false), "CI running"),
+            (Some(PrState::Draft), status(NotRequired, Unknown, Passing, false), "draft"),
+            (open, status(Pending, Mergeable, Passing, false), "review pending"),
+            (open, status(Approved, Mergeable, Passing, false), "mergeable"),
+            (open, status(NotRequired, Unknown, NoChecks, false), "open"),
         ];
         for (state, st, want) in cases {
-            assert_eq!(next_action(state, Some(&st)), Some(want), "{st:?}");
+            assert_eq!(pr_headline(state, Some(&st)), Some(want), "{st:?}");
         }
     }
 }

@@ -15,7 +15,7 @@ use crate::git_ws::{
     list_live_workspaces, load_all_entries, resolve_target_with_workspaces,
 };
 use crate::model::{
-    Entry, Link, LinkKind, PickerMode, PickerState, TargetContext, ToggleField, next_action,
+    Entry, Link, LinkKind, PickerMode, PickerState, TargetContext, ToggleField, pr_headline,
 };
 use crate::proc_util::{copy_url, herdr_bin, open_url, run_cmd};
 use crate::store::{
@@ -73,20 +73,30 @@ fn pr_status_display(link: &Link) -> String {
     if link.kind != LinkKind::Pr {
         return String::new();
     }
-    let Some(action) = next_action(link.pr_state, link.pr_status.as_ref()) else {
+    let Some(headline) = pr_headline(link.pr_state, link.pr_status.as_ref()) else {
         return String::new();
     };
-    let color = match action {
-        "merge" => ANSI_GREEN,
-        a if a.starts_with("nothing") => ANSI_DIM,
-        a if a.starts_with("wait") || a.starts_with("mark") => ANSI_YELLOW,
-        _ => ANSI_RED,
+    let color = match headline {
+        "changes requested" | "conflicts" | "CI failing" => ANSI_RED,
+        "new comments" => ANSI_CYAN,
+        "CI running" | "review pending" | "draft" => ANSI_YELLOW,
+        "mergeable" => ANSI_GREEN,
+        "merged" => ANSI_MAGENTA,
+        _ => ANSI_DIM,
     };
-    let detail = link
+    let facts: Vec<&str> = link
         .pr_status
-        .map(|s| format!(" {ANSI_DIM}({}){ANSI_RESET}", s.labels().join(" · ")))
-        .unwrap_or_default();
-    format!("{color}{ANSI_BOLD}→ {action}{ANSI_RESET}{detail} ")
+        .map(|s| s.labels())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&l| l != headline)
+        .collect();
+    let detail = if facts.is_empty() {
+        String::new()
+    } else {
+        format!(" {ANSI_DIM}({}){ANSI_RESET}", facts.join(" · "))
+    };
+    format!("{color}{ANSI_BOLD}{headline}{ANSI_RESET}{detail} ")
 }
 
 pub fn flatten_text(text: &str, max_len: usize) -> String {

@@ -180,6 +180,7 @@ BRANCH="$BRANCH" perl -CSD -Mutf8 -ne '
   s/\btmp\.\w+/<tmp>/g;
   s/[⟳⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ?//g;
   s/ ?[↑↓]\d+//g;
+  s{ +\d+/\d+ *$}{} if $. == 1;
   s/\b[0-9a-f]{7,40}\b/<sha>/g;
   s/\b\d+(?:\.\d+)?(?:ms|s)\b/<duration>/g;
   s/\bv\d+(?:\.\d+)+\b/<version>/g;
