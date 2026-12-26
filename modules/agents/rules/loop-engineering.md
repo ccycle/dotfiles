@@ -76,6 +76,7 @@ A wrong reversible decision costs less than a blocked agent.
   This covers:
   - investigating a problem you found or were alerted to (read-only measurement, logs, APIs, reproductions in isolated environments);
   - finishing the obvious follow-ups of work the user already approved, such as checking that a deploy or alert cleared;
+  - updating the body of your own open PR, in the same turn as a push that makes its summary, changes, or testing results stale, and saying so in the report;
   - pushing the branch and opening a PR on the user's own origin forge, for finished work or a fix the findings plainly imply.
     End a report with what you will do next (and do it), never with "should I do X next?".
 
