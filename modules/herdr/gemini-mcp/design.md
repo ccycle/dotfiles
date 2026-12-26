@@ -145,10 +145,10 @@ They run with a plain `cargo test` in this directory, and their assertions match
 
 `services.herdrGeminiMcp.enableShellTool` defaults to `false`; when false, both tools stay advertised but refuse every call with an error naming the option, so a host without it fails loudly instead of the tools silently vanishing.
 
-### rbw must already be unlocked
+### Signing is checked before the worktree is touched
 
-Commit signing ([git-ssh-sign-rbw](../../git/user/git-ssh-sign-rbw.sh)) and the `fj` token both read from rbw, and a locked rbw-agent asks for the master password through pinentry, which no one sees under launchd.
-The PR tool checks `rbw unlocked` and runs [signing-ready.sh](../../agents/skills/forgejo-create-pr/scripts/signing-ready.sh) before touching the worktree, and returns an error telling the owner to run `rbw unlock` locally.
+Commit signing and the `fj` token use [the agent credentials](../../agents/credentials/design.md), so no unlock is needed under launchd.
+The PR tool runs [signing-ready.sh](../../agents/skills/forgejo-create-pr/scripts/signing-ready.sh) before touching the worktree.
 Every external command also has a timeout, so a prompt that slips through ends the call instead of hanging it.
 
 ## Build Reproducibility

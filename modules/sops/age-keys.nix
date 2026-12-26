@@ -31,6 +31,14 @@
   # Rules are evaluated in order; the first match wins (sops semantics).
   rules = [
     {
+      path_regex = "modules/agents/credentials/secrets.yaml$";
+      hosts = [
+        "private"
+        "mac-mini-m4"
+        "mac-mini-m4-pro"
+      ];
+    }
+    {
       path_regex = "modules/git/.*secrets.yaml$";
       hosts = [
         "private"

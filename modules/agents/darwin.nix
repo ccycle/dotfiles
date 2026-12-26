@@ -1,0 +1,4 @@
+{ ... }:
+{
+  imports = [ ./credentials/darwin.nix ];
+}

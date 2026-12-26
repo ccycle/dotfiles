@@ -32,7 +32,7 @@ The bot key and token are sops-nix secrets owned by root, and the daemon runs as
 That boundary does not hold yet on hosts where the login user has `NOPASSWD` sudo rules. With `sudo launchctl`, `sudo nix`, and `sudo darwin-rebuild` allowed without a password, an agent can run arbitrary code as root (for example `launchctl submit` with any program) and read the key. Enforce mode therefore refuses to evaluate while any `NOPASSWD` rule exists.
 Closing this gap means one of two things. The agent workflows that rely on `sudo -n launchctl` (see the service-ops skill) can move to a narrower mechanism, such as a root-owned wrapper allowing only `kickstart`/`print` of this repo's labels. Or agents can run as a separate user with no sudo.
 
-Agents already sign commits with the login user's key and can reach the user's Forgejo token through rbw. The bot therefore adds no capability that agents lack today. It adds a separate, auditable identity for unattended pushes to `main` and a policy that agents cannot change unattended.
+Agents already sign commits with the login user's key and can read the [agent Forgejo token](../../agents/credentials/design.md). The bot therefore adds no capability that agents lack today. It adds a separate, auditable identity for unattended pushes to `main` and a policy that agents cannot change unattended.
 
 ## Rejected Alternatives
 

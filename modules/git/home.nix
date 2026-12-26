@@ -2,8 +2,20 @@
   pkgs,
   config,
   lib,
+  osConfig,
   ...
 }:
+let
+  # The empty helper resets the generic helpers for this host only.
+  agentCredential = url: secret: ''
+    [credential "${url}"]
+        helper =
+        username = ccycle
+        helper = "!f() { test \"$1\" = get || return 0; t=$(cat ${
+          osConfig.sops.secrets.${secret}.path
+        }) || { echo quit=1; return 1; }; echo \"password=$t\"; }; f"
+  '';
+in
 {
   options.custom.git.configSource = lib.mkOption {
     type = lib.types.str;
@@ -40,6 +52,10 @@
       [ghq]
           root = ${config.home.homeDirectory}/repositories
     '';
+
+    xdg.configFile."git/agent-credentials/gitconfig".text =
+      agentCredential "https://forgejo.mac-mini-m4-pro.internal" "agent-forgejo-token"
+      + agentCredential "https://github.com" "agent-github-write-pat";
 
     home.packages = [
       pkgs.git-lfs

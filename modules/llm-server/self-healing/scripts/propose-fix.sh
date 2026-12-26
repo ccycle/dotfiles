@@ -10,7 +10,7 @@
 #
 # Env vars (set by darwin.nix): FIX_WORKDIR, FIX_REPO_URL, FIX_REPO,
 # FIX_BASE_BRANCH, FIX_ALLOW_LIST (space-separated path prefixes),
-# FIX_MODEL.
+# FIX_MODEL, FIX_TOKEN_FILE, FIX_SIGNING_KEY_FILE.
 set -euo pipefail
 
 ALERTNAME="$1"
@@ -39,14 +39,9 @@ fi
 
 BRANCH="self-healing/${ALERTNAME}-$(date +%s)"
 
-FORGEJO_HOST="${FIX_REPO_URL#*://}"
-FORGEJO_HOST="${FORGEJO_HOST%%/*}"
-if ! rbw unlocked >/dev/null 2>&1; then
-  abort "rbw is locked or its agent is not running - run 'rbw unlock' as this user; git push and fj both read the Forgejo token from rbw"
-fi
-if ! rbw get "$FORGEJO_HOST" >/dev/null 2>&1; then
-  abort "rbw has no usable entry named '$FORGEJO_HOST' - add it with 'rbw add $FORGEJO_HOST'"
-fi
+for secret_file in "$FIX_TOKEN_FILE" "$FIX_SIGNING_KEY_FILE"; do
+  [ -r "$secret_file" ] || abort "cannot read $secret_file - sops-nix installs it at activation"
+done
 
 if [ ! -d "$FIX_WORKDIR/.git" ]; then
   git clone "$FIX_REPO_URL" "$FIX_WORKDIR"
@@ -110,7 +105,7 @@ Alert: ${ALERTNAME}
 Reason: ${REASON}
 
 Never auto-merged: needs human review and a passing CI run."; then
-  abort "branch $BRANCH was pushed to origin but 'fj pr create' failed - run 'rbw unlock' if rbw locked meanwhile, then open the PR by hand or delete the remote branch"
+  abort "branch $BRANCH was pushed to origin but 'fj pr create' failed - open the PR by hand or delete the remote branch"
 fi
 
 log "$(jq -nc --arg ts "$(TS)" --arg alert "$ALERTNAME" --arg branch "$BRANCH" \

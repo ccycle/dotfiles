@@ -13,8 +13,8 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
 
 1. **Check Auth**
    - Run `fj auth list` to confirm a login for the target instance.
-   - If no login exists, register the host with `fj auth add-token -H <host> unused`; on a machine where `fj` takes its token from rbw (`FJ_TOKEN_COMMAND` set) the stored value is a placeholder. Otherwise run `fj auth login` and ask the user to complete it (GUI/browser step).
-   - On such a machine, a failure naming `FJ_TOKEN_COMMAND` means rbw is locked or has no entry for the host: hand `rbw unlock` over with the herdr-tab-handoff skill.
+   - If no login exists, register the host with `fj auth add-token -H <host> unused`; on a machine where `fj` takes its token from a command (`FJ_TOKEN_COMMAND` set) the stored value is a placeholder. Otherwise run `fj auth login` and ask the user to complete it (GUI/browser step).
+   - On such a machine, a failure naming `FJ_TOKEN_COMMAND` means there is no readable agent token for the host: the message above it names the missing secret file or host. `rbw unlock` does not help; report it to the user.
 
 2. **Gather Context**
    - Pick `<remote>`, the git remote whose URL is the Forgejo instance (`git remote -v`). It is not always `origin`: a clone may push to GitHub as `origin` and to Forgejo as `forgejo`. Every step below uses it.
@@ -23,7 +23,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - Get commit messages: `git log <base>...HEAD --format="%s"`.
 
 3. **Commit Uncommitted Changes**
-   - First run [scripts/signing-ready.sh](scripts/signing-ready.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh`); it covers this step and the rebase in step 4. Exit 3 means signing is blocked: do not commit or rebase. For `rbw is locked`, hand `rbw unlock` over with the herdr-tab-handoff skill, confirm with `rbw unlocked`, and rerun the script. A rebase whose signing fails midway leaves a half-done pick that `git rebase --continue` refuses.
+   - First run [scripts/signing-ready.sh](scripts/signing-ready.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh`); it covers this step and the rebase in step 4. Exit 3 means signing is blocked: do not commit or rebase. The signing key is a sops-nix file, so `rbw unlock` does not help: report the signer's message to the user. A rebase whose signing fails midway leaves a half-done pick that `git rebase --continue` refuses.
    - Run `git status` to check for uncommitted changes.
    - If changes exist, commit them before proceeding (see the `smart-commit` skill for branching and message conventions).
 

@@ -646,19 +646,6 @@ impl HerdrTools {
             )
         })?;
 
-        if run_checked(
-            command(&path, "rbw", ["unlocked"]),
-            "rbw unlocked",
-            Duration::from_secs(10),
-        )
-        .await
-        .is_err()
-        {
-            return Err(McpError::internal_error(
-                "rbw is locked (or rbw-agent is not running): run `rbw unlock` in a local terminal on this host, then retry. Commit signing and the fj token both need it, and this server cannot answer a pinentry prompt.",
-                None,
-            ));
-        }
         run_checked(
             command(&path, &self.scripts.signing_ready, [] as [&str; 0]),
             "signing-ready.sh",
@@ -1790,7 +1777,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            err.message.contains("rbw") || err.message.contains("signing-ready.sh"),
+            err.message.contains("signing-ready.sh"),
             "{}",
             err.message
         );

@@ -15,6 +15,7 @@ let
   # allowed_signers file - the home-manager-deployed ~/.config/git/allowed_signers
   # is scoped to the login user, not readable at system-activation time.
   signingKey = ../git/user/id_ed25519_signing.pub;
+  agentSigningKey = ../agents/credentials/id_ed25519_agent.pub;
   cominPatched = inputs.comin.packages.${system}.comin.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       ./skip-activate-user.patch
@@ -60,7 +61,11 @@ in
     };
 
     environment.etc."comin/allowed_signers".text =
-      ''ccycle713@gmail.com namespaces="git" ${builtins.readFile signingKey}'';
+      lib.concatMapStrings (key: ''ccycle713@gmail.com namespaces="git" ${builtins.readFile key}'')
+        [
+          signingKey
+          agentSigningKey
+        ];
 
     services.comin = {
       package = cominPatched;

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Run bws as the agent's machine account without exposing secret values.
-# The token is fetched from rbw on every call and exported only to bws, so the
-# agent's command line never contains `rbw get` (which the permission rules ask
-# about) and the token never reaches the agent's environment.
+# The token is read from its sops-nix file on every call and exported only to
+# bws, so it never appears on the agent's command line or in its environment.
 set -euo pipefail
 
-token_item=bws-agent-token
+token_file=/run/secrets/agent-bws-token
 
 die() {
   echo "bws-agent: $*" >&2
@@ -16,9 +15,9 @@ usage() {
   die "usage: bws-agent project list | keys <project-id> | run <project-id> -- <command>"
 }
 
-# Validate arguments before touching rbw, so refused calls never fetch the token.
+# Validate arguments before reading the token, so refused calls never touch it.
 login() {
-  BWS_ACCESS_TOKEN="$(rbw get "$token_item")" || die "rbw get $token_item failed; is rbw unlocked?"
+  BWS_ACCESS_TOKEN="$(cat "$token_file")" || die "cannot read $token_file; sops-nix installs it at activation"
   export BWS_ACCESS_TOKEN
 }
 

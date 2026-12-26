@@ -56,7 +56,7 @@ Analyze the current work, create an appropriate branch, and commit only the rele
 
 5. **Check the Commit Signer**
    - Run [signing-ready.sh](../forgejo-create-pr/scripts/signing-ready.sh) (deployed as `~/.claude/skills/forgejo-create-pr/scripts/signing-ready.sh`) before the commit command. It exits 0 without doing anything when `commit.gpgsign` is not true.
-   - Exit 3 means signing is blocked: do not commit. For `rbw is locked`, hand `rbw unlock` over with the herdr-tab-handoff skill, confirm with `rbw unlocked`, and rerun the script.
+   - Exit 3 means signing is blocked: do not commit. The signing key is a sops-nix file, so `rbw unlock` does not help: report the signer's message to the user.
 
 6. **Execute Immediately**
    - Run everything in ONE command chained with `&&`, without waiting for approval:

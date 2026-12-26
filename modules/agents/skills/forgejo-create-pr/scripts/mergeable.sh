@@ -15,7 +15,7 @@ Exit status:
   1  not mergeable: merged/closed, CI failed, conflict, or verification failed
   2  inconclusive: bad arguments, PR or API unreadable, wrong branch,
      remote unreachable when pushing the rebased branch
-  3  blocked on the user: signing failed (rbw locked?), CI not running
+  3  blocked on the user: signing failed, CI not running
   4  base moved again: still behind the base after max_rebases rebases that
      each passed verification; rerun to keep rebasing
   5  CI cancelled (no run failed): not a code failure; push a new commit to

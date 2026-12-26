@@ -52,7 +52,7 @@ case "$origin" in
 https://github.com/* | git@github.com:*)
   command -v gh >/dev/null || die "gh not found in PATH"
   merged_tips=$(gh pr list -R "${origin#*github.com[/:]}" --state merged --head "$branch" --json headRefOid -q '.[].headRefOid') ||
-    die "gh pr list failed (is gh authenticated? rbw locked?)"
+    die "gh pr list failed (is gh authenticated?)"
   ;;
 https://*)
   host=${origin%/*/*}

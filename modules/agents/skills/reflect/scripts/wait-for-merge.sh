@@ -19,7 +19,7 @@ Exit status:
   0  merged (the last line names the base branch)
   1  closed without merging
   2  usage error, unknown or unsupported remote, or repeated failed status queries in a
-     row (e.g. gh cannot read its token because rbw is locked); a single
+     row (e.g. gh cannot read its token file); a single
      failed query is retried after the interval
 
 --interval defaults to 60 seconds.

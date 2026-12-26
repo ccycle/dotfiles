@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Integration test for bws-agent against the real rbw and Bitwarden Secrets Manager.
-# Requires an unlocked rbw and a project readable by the agent machine account
+# Integration test for bws-agent against the real token file and Bitwarden Secrets Manager.
+# Requires the deployed agent-bws-token secret and a project readable by the agent machine account
 # that holds two dummy fixtures:
 #   BWS_SMOKE_TEST   any non-empty value
 #   BWS_SMOKE_SPECIAL_CHARS  a value with characters special to regexes (e.g. `a.b*c[d]+e`),
@@ -24,17 +24,12 @@ check() {
   fi
 }
 
-# Refusals: argument validation runs before rbw, so these need no network.
+# Refusals: argument validation runs before the token is read, so these need no network.
 for args in "secret get x" "secret list p" "project get x" "keys" "run p echo hi" ""; do
   # shellcheck disable=SC2086 # word splitting of $args is intended
   "$agent" $args >/dev/null 2>&1
   check "refuses '${args}'" 2 "$?"
 done
-
-rbw unlocked >/dev/null 2>&1 || {
-  echo "rbw is locked; run 'rbw unlock' first" >&2
-  exit 1
-}
 
 project_id="$("$agent" project list | awk -v n="$project_name" '$2 == n { print $1 }')"
 [ -n "$project_id" ] || {

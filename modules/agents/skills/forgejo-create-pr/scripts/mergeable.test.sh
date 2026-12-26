@@ -148,13 +148,13 @@ out="$(run advance-main)"
 check "base moves after every verified rebase: exit 4, distinct from not mergeable" "$?:${out%%:*}" "4:base moved again"
 
 setup other moved own feature
-printf '#!/bin/sh\necho "git-ssh-sign-rbw: rbw is locked" >&2\nexit 1\n' >"$tmp/bin/sign" && chmod +x "$tmp/bin/sign"
+printf '#!/bin/sh\necho "signer: cannot load key" >&2\nexit 1\n' >"$tmp/bin/sign" && chmod +x "$tmp/bin/sign"
 git -C "$tmp/feature" config commit.gpgsign true
 git -C "$tmp/feature" config gpg.format ssh
 git -C "$tmp/feature" config user.signingkey "ssh-ed25519 AAAA"
 git -C "$tmp/feature" config gpg.ssh.program "$tmp/bin/sign"
 out="$(run)"
-check "signing failure is a blocker naming rbw" "$?:$out" "3:blocked: rebase stopped without a conflict: error: git-ssh-sign-rbw: rbw is locked"
+check "signing failure is a blocker naming the signer" "$?:$out" "3:blocked: rebase stopped without a conflict: error: signer: cannot load key"
 check "signing failure: nothing pushed" "$(on_main)" no
 
 echo dirty >>"$tmp/feature/own"

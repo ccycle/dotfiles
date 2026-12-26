@@ -15,30 +15,34 @@ check() {
   fi
 }
 
-fake_rbw() {
-  printf '#!/bin/sh\n%s\n' "$1" >"$bin/rbw"
-  chmod +x "$bin/rbw"
+fake_cat() {
+  printf '#!/bin/sh\n[ "$1" = /run/secrets/agent-forgejo-token ] || exec /bin/cat "$@"\n%s\n' "$1" >"$bin/cat"
+  chmod +x "$bin/cat"
 }
+host=forgejo.mac-mini-m4-pro.internal
 
 printf '#!/usr/bin/env bash\ncat "$2" >"%s/config"\necho "$1 ${*:3}" >"%s/argv"\ncat >"%s/stdin"\n' "$bin" "$bin" "$bin" >"$bin/curl"
 chmod +x "$bin/curl"
 
-fake_rbw 'echo "rbw is locked" >&2; exit 1'
-out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test https://forge.test/ 2>&1)"
-check "fails when rbw is locked" "$?" 1
-check "names rbw unlock when rbw fails" "$(grep -c 'run rbw unlock' <<<"$out")" 1
+fake_cat 'echo "cat: $1: No such file or directory" >&2; exit 1'
+out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" "$host" https://forge.test/ 2>&1)"
+check "fails when the token file is unreadable" "$?" 1
+check "names the missing file" "$(grep -c /run/secrets/agent-forgejo-token <<<"$out")" 1
 
-fake_rbw 'exit 0'
-PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test https://forge.test/ >/dev/null 2>&1
-check "fails when rbw prints no token" "$?" 1
+fake_cat 'exit 0'
+PATH="$bin:$PATH" "$here/fj-curl.sh" "$host" https://forge.test/ >/dev/null 2>&1
+check "fails when the token file is empty" "$?" 1
 
-fake_rbw '[ "$1 $2" = "get forge.test" ] && echo s3cret-token'
-out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test -sf https://forge.test/api 2>&1 </dev/null)"
+fake_cat 'echo s3cret-token'
+PATH="$bin:$PATH" "$here/fj-curl.sh" other.test https://other.test/ >/dev/null 2>&1
+check "refuses to send the token to another host" "$?" 1
+
+out="$(PATH="$bin:$PATH" "$here/fj-curl.sh" "$host" -sf https://forge.test/api 2>&1 </dev/null)"
 check "passes the curl args through" "$(cat "$bin/argv")" "-K -sf https://forge.test/api"
-check "sends the host's rbw token as a curl config header" "$(cat "$bin/config")" 'header = "Authorization: token s3cret-token"'
+check "sends the agent token as a curl config header" "$(cat "$bin/config")" 'header = "Authorization: token s3cret-token"'
 check "never prints the token" "$(grep -c s3cret-token <<<"$out")" 0
 
-PATH="$bin:$PATH" "$here/fj-curl.sh" forge.test -d @- https://forge.test/api <<<'{"body":"x"}'
+PATH="$bin:$PATH" "$here/fj-curl.sh" "$host" -d @- https://forge.test/api <<<'{"body":"x"}'
 check "leaves stdin to the caller's request body" "$(cat "$bin/stdin")" '{"body":"x"}'
 
 exit "$failures"

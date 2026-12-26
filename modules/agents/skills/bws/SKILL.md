@@ -9,12 +9,12 @@ Secrets reach a command as environment variables of a child process started by `
 Their values must never enter the conversation: transcripts persist on disk and are sent to the model provider.
 
 Always go through `scripts/bws-agent` in this skill's directory (for Claude Code, `~/.claude/skills/bws/scripts/bws-agent`).
-It fetches the machine-account token from rbw on every call, refuses subcommands that print values, and redacts secret values from command output.
+It reads the machine-account token from its sops-nix file on every call, refuses subcommands that print values, and redacts secret values from command output.
 Never call `bws` or `rbw get` directly.
 
 ## Trust model
 
-- The agent authenticates as a **machine account** whose token is stored in rbw as `bws-agent-token`.
+- The agent authenticates as a **machine account** whose token sops-nix installs as the `agent-bws-token` secret.
   The machine account can read only the projects the user granted it, and the agent may use anything in those projects freely.
   The boundary is what the user puts in those projects.
 - The token has an expiry set by the user; when it expires, access ends.
@@ -37,13 +37,12 @@ bws-agent run <project-id> -- '<command>'   # secrets injected as $KEY
   This catches literal values only: a value split across lines or transformed (base64, hex, substrings) still leaks, so never print or transform a secret on purpose.
 - The token is not passed to the child process.
 
-If `bws-agent` fails with "is rbw unlocked?", stop and use the `ask-me-to-do` skill: ask the user to run `rbw unlock`.
-Do not try to unlock rbw yourself.
+If `bws-agent` cannot read its token file, stop and tell the user: the secret is installed by darwin activation, not by unlocking anything.
 
 ## Changing bws-agent
 
 After editing `scripts/bws-agent`, run `scripts/bws-agent.test.sh <project-name>`.
-It talks to the real rbw and Secrets Manager; its header lists the dummy fixtures the project must hold.
+It talks to the real Secrets Manager; its header lists the dummy fixtures the project must hold.
 
 ## Never
 

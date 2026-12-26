@@ -6,17 +6,14 @@ Provide a consistent Git configuration across all machines, with credential mana
 
 ## Credential Management Strategy
 
-All HTTPS authentication uses `git-credential-oauth` (`credential.helper = [ "osxkeychain" "oauth -device" ]`), an OAuth credential helper that stores tokens (including refresh tokens, on Git ≥ 2.45) in the macOS keychain and falls back to device flow only when no valid token is cached.
+HTTPS authentication uses `git-credential-oauth` (`credential.helper = [ "osxkeychain" "oauth -device" ]`), an OAuth credential helper that stores tokens (including refresh tokens, on Git ≥ 2.45) in the macOS keychain and falls back to device flow only when no valid token is cached.
 Device flow displays a URL and a one-time code in the terminal; the user completes authentication on any device with a browser.
 The `-device` flag avoids the browser-launch requirement that breaks in headless SSH sessions.
-The interactive device-flow step also acts as an intentional human-in-the-loop gate for first-time or expired auth: full-privilege pushes always require a human to have completed authentication at some point, never a bare static token.
 
-### Exception: self-hosted Forgejo
+### Exception: Forgejo and GitHub use agent tokens
 
-The tailnet-only Forgejo instance authenticates with a static Personal Access Token read from rbw, not OAuth.
 The macOS login keychain cannot be written from SSH sessions, so the keychain-backed path re-prompted for credentials on every push.
-The human-in-the-loop gate moves to unlocking rbw; the token is scoped to `write:repository` and has an expiry, which bounds the cost of it being static.
-This also lets agents push to Forgejo without a prompt while rbw is unlocked.
+For these two hosts git reads the static, scoped [agent credentials](../agents/credentials/design.md), for every local user of git, human or agent.
 
 Dangerous irreversible operations (history rewrite, branch deletion on the default branch) are blocked by GitHub rulesets.
 

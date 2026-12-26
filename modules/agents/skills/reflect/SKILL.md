@@ -26,7 +26,7 @@ The script only polls the PR state; it does not rebase, force-push, or merge whe
   ~/.claude/skills/reflect/scripts/fast-forward-base.sh <remote> <base>
   ```
 - Exit 1, closed without merging: tell the user and stop.
-- Exit 2: relay its error and stop. If `gh` failed because `rbw` is locked, hand off `rbw unlock` (herdr-tab-handoff skill), then start the wait again.
+- Exit 2: relay its error and stop. If `gh` failed reading its token file, report it to the user.
 
 ## 2. Collect findings
 

@@ -16,7 +16,7 @@ the question.
 - Permission-denied or safety-blocked command (even if the user already approved it in conversation).
 - Command needing a sudo password — only after running the exact command with `sudo -n` failed with "a password is required" (passwordless sudo commands run directly).
 - Password, interactive TTY, or interactive auth (e.g. `rbw unlock`, `gcloud auth login`).
-- Locked `rbw` errors ("rbw is locked", "the vault is locked", "run 'rbw unlock'", "is rbw unlocked?"): hand off `rbw unlock` instead of asking in chat.
+- Locked `rbw` errors ("rbw is locked", "the vault is locked", "run 'rbw unlock'", "is rbw unlocked?"): hand off `rbw unlock` instead of asking in chat. Agent push, commit signing, `fj`, `gh` and `bws-agent` do not use rbw, so their failures are not fixed by unlocking.
 - Long-running command the user wants to watch.
 
 ## The one rule that must not bend

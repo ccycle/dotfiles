@@ -19,12 +19,12 @@ check() {
 git init -q "$tmp/repo"
 cd "$tmp/repo" || exit 1
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
-cat >"$tmp/locked-signer" <<'SIGNER'
+cat >"$tmp/broken-signer" <<'SIGNER'
 #!/usr/bin/env bash
-echo "git-ssh-sign-rbw: rbw is locked; run 'rbw unlock' and retry" >&2
+echo "cannot load signing key" >&2
 exit 1
 SIGNER
-chmod +x "$tmp/locked-signer"
+chmod +x "$tmp/broken-signer"
 git config --global user.name t
 git config --global user.email t@example.invalid
 git config --global gpg.format ssh
@@ -37,9 +37,9 @@ git config --global commit.gpgsign true
 "$here/signing-ready.sh" 2>"$tmp/err"
 check "working signer passes" "$?" 0
 
-git config --global gpg.ssh.program "$tmp/locked-signer"
+git config --global gpg.ssh.program "$tmp/broken-signer"
 "$here/signing-ready.sh" 2>"$tmp/err"
-check "locked signer is blocked" "$?" 3
-check "locked signer names rbw unlock" "$(grep -c "rbw unlock" "$tmp/err")" 2
+check "broken signer is blocked" "$?" 3
+check "broken signer points at the key file" "$(grep -c "sops-nix" "$tmp/err")" 1
 
 [ "$failures" -eq 0 ]

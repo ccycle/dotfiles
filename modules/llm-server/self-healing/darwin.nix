@@ -42,6 +42,8 @@ let
     export FIX_BASE_BRANCH="${cfg.fixBaseBranch}"
     export FIX_ALLOW_LIST="${concatStringsSep " " cfg.fixAllowList}"
     export FIX_MODEL="${cfg.fixModel}"
+    export FIX_TOKEN_FILE="${config.sops.secrets.agent-forgejo-token.path}"
+    export FIX_SIGNING_KEY_FILE="${config.sops.secrets.agent-signing-key.path}"
     export SELF_HEALING_DISABLED_FLAG=${escapeShellArg config.services.scheduledJobs.jobs.self-healing.disabledFlag}
   '';
 in

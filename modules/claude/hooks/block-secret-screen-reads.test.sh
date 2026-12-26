@@ -69,6 +69,7 @@ expect 2 "quoted substitution in test operand blocked" 'test -e "$(cat /run/secr
 expect 2 "assignment prefix reading a secret blocked" 'x="$(cat /run/secrets/foo)" test -e /run/secrets/foo'
 expect 2 "test with a redirect blocked" "test -e /run/secrets/foo </run/secrets/foo"
 expect 2 "ls of the secrets directory blocked" "ls /run/secrets/"
+expect 2 "resolved secrets directory blocked" "cat /private/var/run/secrets.d/1/agent-forgejo-token"
 reason="$(jq -n --arg c "bws secret list p" '{tool_name: "Bash", tool_input: {command: $c}}' | "$hook" 2>&1 >/dev/null)"
 case "$reason" in
 *bws-agent*) echo "ok   refusal message names bws-agent" ;;

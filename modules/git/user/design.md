@@ -2,18 +2,10 @@
 
 ## Purpose
 
-Sign commits with the SSH key held in the Bitwarden vault, served by rbw-agent's built-in SSH agent, so no passphrase-protected private key file lives on disk.
+Sign commits with a dedicated agent SSH key read from a file, so signing never waits for a vault unlock.
+The key and its threat model belong to [the agent credentials](../../agents/credentials/design.md).
 
-## Scope of the Redirect
+## Trusted Signers
 
-[git-ssh-sign-rbw.sh](git-ssh-sign-rbw.sh) points `SSH_AUTH_SOCK` at rbw-agent only for `ssh-keygen -Y sign`.
-`git push` and `ssh` to other hosts keep the default agent, so a locked vault never breaks unrelated SSH.
-
-## Locating the Socket
-
-The socket directory comes from `getconf DARWIN_USER_TEMP_DIR`, not `$TMPDIR`, because SSH sessions and launchd jobs may run without `TMPDIR`.
-If rbw-agent itself started without `TMPDIR`, its socket lands under `/tmp`; the wrapper fails instead of guessing that path.
-
-## System ssh-keygen
-
-The wrapper execs `/usr/bin/ssh-keygen` because macOS hosts use the system OpenSSH (see [modules/ssh/home.nix](../../ssh/home.nix)).
+The allowed signers file keeps the personal key beside the agent key, so earlier history still verifies and the user can sign by hand with `-c user.signingKey=`.
+comin trusts the same pair (see [the comin module](../../comin/darwin.nix)).

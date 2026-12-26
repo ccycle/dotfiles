@@ -220,7 +220,8 @@
       "Bash(gh repo delete *)",
       "Bash(gh auth token*)",
       "Read(//etc/nix/nix-access-tokens.conf)",
-      "Read(//run/secrets/**)"
+      "Read(//run/secrets/**)",
+      "Read(//private/var/run/secrets.d/**)"
     ],
     "ask": [
       "Bash(gh auth login *)",
