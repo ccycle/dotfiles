@@ -54,12 +54,11 @@
 - **Three attempts, then a hard failure naming the agent and pane.**
   The worktree is kept, because removing it is irreversible and the caller can resend with `--into`.
 
-## Closing the dispatching top tab
+## Following a dispatch to its end
 
-- **A dispatch from the `top` workspace leaves a watcher that closes the dispatching tab once the worktree is gone.**
-  Each top tab holds one request, and its work ends when the worktree is removed after the PR merges, so that is when the tab stops being useful.
-- **One detached poller per dispatch, not a herdr plugin or a hook in the cleanup script.**
-  The user picked watching the worktree's state over a `workspace.closed` plugin, which needed a plugin manifest, an installer entry, a CI copy and a tab record on disk.
-  Polling `herdr worktree list` catches every removal path, including herdr's own UI; the cost is one sleeping process per open dispatch, lost on reboot, which then leaves the tab open.
-- **A tab with several dispatches closes with its last worktree.**
-  A watcher whose branch is gone exits without closing while another watcher for the same tab runs; two branches removed within one poll can leave the tab open.
+- **[await-dispatch.sh](scripts/await-dispatch.sh) polls `herdr agent get` and `herdr worktree list` instead of blocking in `herdr agent wait`.**
+  On herdr 0.9.5 a pending `herdr agent wait` never returns once the agent's workspace closes, and a finished worktree agent removes its own worktree, so the common end of a task would leave the caller waiting forever.
+- **It reports only a change after it started: a new finished turn (`completion_seq`) or a new question (`state_change_seq` while `blocked`).**
+  A dispatched agent goes idle while it waits on CI or a reviewer, so a caller that re-arms on an idle or blocked agent must not be woken again at once by the state it has already seen; an `idle`/`done` flip with no new turn does not wake it.
+- **The dispatching top tab stays open.**
+  A watcher used to close it once the worktree was removed, but removal is when the top agent writes its completion report, so the close would discard the report; the user picked reading the report over automatic cleanup, and closes the tab by hand.

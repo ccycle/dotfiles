@@ -181,12 +181,6 @@ created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
   --branch "$name" --no-focus --json)
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
 ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
-if herdr workspace list | jq -e --arg id "${HERDR_WORKSPACE_ID:-}" 'any(.result.workspaces[]; .workspace_id == $id and .label == "top")' >/dev/null 2>&1; then
-  (
-    trap '' HUP
-    exec "$(dirname "${BASH_SOURCE[0]}")/close-tab-when-removed.sh" "${HERDR_TAB_ID:?herdr sets HERDR_TAB_ID in its panes}" "$name" 60
-  ) </dev/null >/dev/null 2>&1 &
-fi
 
 if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then
   if [ -z "$summary" ]; then

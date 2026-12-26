@@ -135,8 +135,7 @@ Step 2 - After ALL files are written, spawn all agents (in parallel).
 
 After creating the worktrees, inform the user which branches were created.
 
-**Remember:** Your task is COMPLETE once worktrees are created. Do NOT implement
-anything yourself.
+**Remember:** Do NOT implement anything yourself. Dispatching ends once the worktrees are created, unless your own instructions say to follow the work to its end (see "Following a dispatch").
 
 ---
 
@@ -169,3 +168,15 @@ For a task that belongs to an existing worktree, run instead:
 It fails when the branch has no worktree, no agent, or an agent that is working or blocked; report that to the user instead of creating a new worktree.
 When it fails because the branch is already merged, dispatch a new worktree as its error says.
 `dispatch.sh --help` describes the rest.
+
+## Following a dispatch
+
+To learn when a dispatched agent stops, run this with the Bash tool in the background (`run_in_background`), so you are re-invoked when it exits and stay free meanwhile:
+
+```bash
+~/.claude/skills/herdr-worktree/scripts/await-dispatch.sh <branch> 60
+```
+
+It prints one word: `idle` or `done` (the agent finished a turn), `blocked` (it asks a question), `removed` (its worktree is gone), or `exited` (no agent runs in the kept worktree).
+A finished turn is not a finished task: read the agent with `herdr agent read <branch> --source recent-unwrapped --lines 80` before judging, and run the script again to keep following it.
+After `removed`, judge the task by whether the branch merged: `git fetch -q origin && ~/.claude/skills/cleanup-worktrees/scripts/branch-merged.sh "$(git rev-parse --show-toplevel)" <branch> origin/<default-branch>` (exit 0 merged, 1 not merged).

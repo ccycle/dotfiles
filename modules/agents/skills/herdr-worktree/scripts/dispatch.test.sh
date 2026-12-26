@@ -29,8 +29,6 @@ case "$1 $2" in
 "agent get") echo "{\"result\":{\"agent\":${AGENT_GET:-$IDLE}}}" ;;
 "worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
 "agent start") echo "$*" >>"$START_LOG" ;;
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"wTop","label":"top"},{"workspace_id":"wOther","label":"other"}]}}' ;;
-"tab close") echo "$3" >>"$TAB_CLOSE_LOG" ;;
 *) exit 1 ;;
 esac
 SH
@@ -82,20 +80,6 @@ check "--base containing HEAD names HEAD and adds no re-check note" \
   bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/prompt >/dev/null &&
     grep -q \"read at commit \$(git rev-parse --short HEAD)\" $tmp/log &&
     ! grep -q 're-checked against HEAD' $tmp/log"
-export TAB_CLOSE_LOG="$tmp/tab-close"
-for ws in wOther wTop; do
-  (cd "$repo" && HERDR_WORKSPACE_ID=$ws HERDR_TAB_ID=$ws:t$$ "$here/dispatch.sh" --name x --base main --kind claude --prompt-file "$tmp/prompt" >/dev/null)
-done
-tab_closed() {
-  local i
-  for i in $(seq 50); do
-    grep -qx "$1" "$TAB_CLOSE_LOG" 2>/dev/null && return
-    /bin/sleep 0.2
-  done
-  return 1
-}
-check "a dispatch from top closes its tab once the worktree is gone" tab_closed "wTop:t$$"
-check "a dispatch from another workspace leaves its tab alone" bash -c '! grep -q wOther "$0"' "$TAB_CLOSE_LOG"
 : >"$tmp/log"
 (cd "$repo" && "$here/dispatch.sh" --name x --base main --kind claude --prompt-file "$tmp/prompt" >/dev/null)
 check "sent prompt tells the agent to check HEAD contains the evidence" \

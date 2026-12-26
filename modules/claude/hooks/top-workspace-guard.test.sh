@@ -69,7 +69,9 @@ for cmd in \
   'tee /tmp/out' 'sed s/a/b/ f' 'perl -e "print 1"' 'git commit-tree --help' \
   $'cat > /tmp/p.md <<\'EOF\'\nuse > and git commit -m here\nEOF\nherdr workspace list' \
   $'cat <<\'EOF\' | herdr agent prompt w1 x\nrm -rf everything > file\nEOF' \
-  'herdr agent prompt w1 "write it > to file; git commit"'; do
+  'herdr agent prompt w1 "write it > to file; git commit"' \
+  '~/.claude/skills/herdr-worktree/scripts/await-dispatch.sh feat-x 60' 'herdr agent read feat-x --source recent-unwrapped --lines 80' \
+  'git fetch -q origin && ~/.claude/skills/cleanup-worktrees/scripts/branch-merged.sh "$(git rev-parse --show-toplevel)" feat-x origin/main' 'git reflog show feat-x'; do
   bash_in none wTOP "$cmd"
 done
 

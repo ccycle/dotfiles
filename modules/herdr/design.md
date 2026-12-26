@@ -122,6 +122,12 @@ Its question is scoped to readings that change the solution, because a question 
 
 Rejected: asking about every request (spends that switch even when the answer changes nothing); leaving the question to the worktree agent (it surfaces in a tab that is easy to miss, after the worktree already exists).
 
+The top agent follows each dispatch to its end and reports in the tab that took the request, so the user learns a request is finished, or waiting on them, without visiting its worktree.
+The wait runs as a background task of the top agent's own session, which re-invokes it when the dispatched agent stops and leaves the tab free for new requests meanwhile; it ends with the dispatch and needs no service, launchd job, or monitor agent.
+The tab is therefore not closed when the worktree goes away: removal is the moment the report is written.
+
+Rejected: a launchd poller or monitor agent reporting every dispatch (a second process to keep alive for what the requesting session can do itself); closing the tab after a toast (`herdr notification show`) instead (transient, and can race the close).
+
 Non-goals: landing in `top` on every attach (herdr restores the last focus, and forcing it needs a plugin startup hook), and any poller that refreshes a summary.
 
 ## Workspace Pins and Order
