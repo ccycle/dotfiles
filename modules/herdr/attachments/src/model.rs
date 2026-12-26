@@ -10,7 +10,15 @@ use crate::store::resolve_note_path;
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const ALLOWED_SCHEMES: &[&str] = &["http", "https", "herdr", "obsidian", "file"];
-pub const BADGE_TOKENS: &[&str] = &["links_ref", "pr_draft", "pr_open", "pr_merged", "pr_closed"];
+pub const BADGE_TOKENS: &[&str] = &[
+    "links_ref",
+    "pr_attention",
+    "pr_comments",
+    "pr_waiting",
+    "pr_ready",
+    "pr_merged",
+    "pr_inactive",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -96,15 +104,6 @@ impl PrState {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Merged | Self::Closed)
     }
-
-    pub fn token_name(self) -> &'static str {
-        match self {
-            Self::Draft => "pr_draft",
-            Self::Open => "pr_open",
-            Self::Merged => "pr_merged",
-            Self::Closed => "pr_closed",
-        }
-    }
 }
 
 impl FromStr for PrState {
@@ -181,35 +180,68 @@ impl PrStatus {
     }
 }
 
-pub fn pr_headline(state: Option<PrState>, status: Option<&PrStatus>) -> Option<&'static str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Attention,
+    Comments,
+    Waiting,
+    Ready,
+    Merged,
+    Inactive,
+}
+
+impl Tone {
+    pub fn token_and_hex(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Attention => ("pr_attention", "#f85149"),
+            Self::Comments => ("pr_comments", "#39c5cf"),
+            Self::Waiting => ("pr_waiting", "#d29922"),
+            Self::Ready => ("pr_ready", "#3fb950"),
+            Self::Merged => ("pr_merged", "#a371f7"),
+            Self::Inactive => ("pr_inactive", "#8b949e"),
+        }
+    }
+
+    pub fn ansi(self) -> String {
+        let hex = &self.token_and_hex().1[1..];
+        let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).expect("valid hex color");
+        format!("\x1b[38;2;{};{};{}m", c(0), c(2), c(4))
+    }
+}
+
+pub fn pr_headline(
+    state: Option<PrState>,
+    status: Option<&PrStatus>,
+) -> Option<(&'static str, Tone)> {
+    use Tone::*;
     let state = state?;
     let fallback = match state {
-        PrState::Merged => return Some("merged"),
-        PrState::Closed => return Some("closed"),
-        PrState::Draft => "draft",
-        PrState::Open => "open",
+        PrState::Merged => return Some(("merged", Merged)),
+        PrState::Closed => return Some(("closed", Inactive)),
+        PrState::Draft => ("draft", Waiting),
+        PrState::Open => ("open", Inactive),
     };
     let Some(s) = status else {
         return Some(fallback);
     };
     Some(if s.review == Review::ChangesRequested {
-        "changes requested"
+        ("changes requested", Attention)
     } else if s.awaiting_reply {
-        "new comments"
+        ("new comments", Comments)
     } else if s.mergeability == Mergeability::Conflicts {
-        "conflicts"
+        ("conflicts", Attention)
     } else if s.ci == Ci::Failing {
-        "CI failing"
+        ("CI failing", Attention)
     } else if s.ci == Ci::Running {
-        "CI running"
+        ("CI running", Waiting)
     } else if state == PrState::Draft {
-        "draft"
+        ("draft", Waiting)
     } else if s.review == Review::Pending {
-        "review pending"
+        ("review pending", Waiting)
     } else if s.mergeability == Mergeability::Mergeable {
-        "mergeable"
+        ("mergeable", Ready)
     } else {
-        "open"
+        fallback
     })
 }
 
@@ -430,10 +462,9 @@ pub fn badge_tokens(entry: &Entry) -> BTreeMap<String, String> {
     let Some(badge) = compute_badge(entry) else {
         return map;
     };
-    let key = match primary_pr_link(entry).and_then(|l| l.pr_state) {
-        Some(state) => state.token_name(),
-        None => "links_ref",
-    };
+    let key = primary_pr_link(entry)
+        .and_then(|l| pr_headline(l.pr_state, l.pr_status.as_ref()))
+        .map_or("links_ref", |(_, tone)| tone.token_and_hex().0);
     map.insert(key.to_string(), badge);
     map
 }
@@ -502,7 +533,7 @@ mod tests {
         ));
         assert_eq!(compute_badge(&entry).as_deref(), Some("PR#9 +2"));
         assert_eq!(
-            badge_tokens(&entry).get("pr_open").map(String::as_str),
+            badge_tokens(&entry).get("pr_inactive").map(String::as_str),
             Some("PR#9 +2")
         );
     }
@@ -522,16 +553,26 @@ mod tests {
     }
 
     #[test]
+    fn badge_tokens_follow_tones() {
+        use Tone::*;
+        let all = [Attention, Comments, Waiting, Ready, Merged, Inactive];
+        let tokens: Vec<&str> = all.iter().map(|t| t.token_and_hex().0).collect();
+        assert_eq!(&BADGE_TOKENS[1..], tokens.as_slice());
+        assert_eq!(Tone::Attention.ansi(), "\x1b[38;2;248;81;73m");
+    }
+
+    #[test]
     fn pr_headline_priorities() {
         use Ci::*;
         use Mergeability::*;
         use Review::*;
         let open = Some(PrState::Open);
-        assert_eq!(pr_headline(None, None), None);
-        assert_eq!(pr_headline(open, None), Some("open"));
-        assert_eq!(pr_headline(Some(PrState::Draft), None), Some("draft"));
-        assert_eq!(pr_headline(Some(PrState::Merged), None), Some("merged"));
-        assert_eq!(pr_headline(Some(PrState::Closed), None), Some("closed"));
+        let label = |state, status: Option<&PrStatus>| pr_headline(state, status).map(|h| h.0);
+        assert_eq!(label(None, None), None);
+        assert_eq!(label(open, None), Some("open"));
+        assert_eq!(label(Some(PrState::Draft), None), Some("draft"));
+        assert_eq!(label(Some(PrState::Merged), None), Some("merged"));
+        assert_eq!(label(Some(PrState::Closed), None), Some("closed"));
         let cases = [
             (open, status(ChangesRequested, Conflicts, Failing, true), "changes requested"),
             (open, status(Approved, Conflicts, Failing, true), "new comments"),
@@ -544,7 +585,7 @@ mod tests {
             (open, status(NotRequired, Unknown, NoChecks, false), "open"),
         ];
         for (state, st, want) in cases {
-            assert_eq!(pr_headline(state, Some(&st)), Some(want), "{st:?}");
+            assert_eq!(label(state, Some(&st)), Some(want), "{st:?}");
         }
     }
 }

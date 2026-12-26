@@ -69,20 +69,23 @@ fn kind_color(kind: LinkKind) -> &'static str {
     }
 }
 
-fn pr_status_display(link: &Link) -> String {
+fn pr_tone_ansi(link: &Link) -> Option<String> {
     if link.kind != LinkKind::Pr {
-        return String::new();
+        return None;
     }
-    let Some(headline) = pr_headline(link.pr_state, link.pr_status.as_ref()) else {
+    pr_headline(link.pr_state, link.pr_status.as_ref()).map(|(_, tone)| tone.ansi())
+}
+
+fn link_tag_color(link: &Link) -> String {
+    pr_tone_ansi(link).unwrap_or_else(|| kind_color(link.kind).to_string())
+}
+
+fn pr_status_display(link: &Link) -> String {
+    let Some(color) = pr_tone_ansi(link) else {
         return String::new();
     };
-    let color = match headline {
-        "changes requested" | "conflicts" | "CI failing" => ANSI_RED,
-        "new comments" => ANSI_CYAN,
-        "CI running" | "review pending" | "draft" => ANSI_YELLOW,
-        "mergeable" => ANSI_GREEN,
-        "merged" => ANSI_MAGENTA,
-        _ => ANSI_DIM,
+    let Some((headline, _)) = pr_headline(link.pr_state, link.pr_status.as_ref()) else {
+        return String::new();
     };
     let facts: Vec<&str> = link
         .pr_status
@@ -197,7 +200,7 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                         .as_deref()
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| link.kind.as_str());
-                    let col = kind_color(link.kind);
+                    let col = link_tag_color(link);
                     let title = flatten_text(&link.title, 4000);
                     let url = link.url.as_str();
                     let md_snippet = linked_md_body(url, 4096);
@@ -248,7 +251,7 @@ pub fn render_picker_lines(state: &PickerState) -> Vec<String> {
                         .as_deref()
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| link.kind.as_str());
-                    let kc = kind_color(link.kind);
+                    let kc = link_tag_color(link);
                     let raw_title = if !link.title.is_empty() {
                         link.title.as_str()
                     } else {
@@ -482,7 +485,7 @@ pub fn cmd_preview(entry_key: &str, selected_url: &str) {
             .as_deref()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| link.kind.as_str());
-        let kc = kind_color(link.kind);
+        let kc = link_tag_color(link);
         let flat_title = flatten_text(&link.title, 4000);
         let title = if flat_title.is_empty() {
             String::new()

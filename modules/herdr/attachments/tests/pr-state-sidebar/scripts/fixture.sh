@@ -29,12 +29,22 @@ export PATH="$root/bin:$PATH" HERDR_ATTACHMENTS_STATE_DIR="$root/state" HERDR_PL
 herdr worktree create --cwd "$repo" --branch demo-feature --path "$wt" --label demo-feature --no-focus --trust-repository >/dev/null
 "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null 2>&1
 "$contents" add --cwd "$wt" https://github.com/demo/repo/pull/398 >/dev/null
-for step in "draft OPEN true" "open OPEN false" "merged MERGED false"; do
-  read -r name state draft <<<"$step"
-  printf '[{"number":398,"title":"Demo","url":"https://github.com/demo/repo/pull/398","state":"%s","isDraft":%s}]' "$state" "$draft" >"$PR_FIXTURE"
+step() {
+  local name="$1" state="$2" draft="$3" decision="$4" mergeable="$5" commenter="$6"
+  jq -n --arg s "$state" --argjson d "$draft" --arg r "$decision" --arg m "$mergeable" --arg who "$commenter" '[{
+    number: 398, title: "Demo", url: "https://github.com/demo/repo/pull/398",
+    state: $s, isDraft: $d, reviewDecision: $r, mergeable: $m, author: {login: "me"},
+    statusCheckRollup: [{__typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS"}],
+    comments: [{author: {login: $who}, createdAt: "2026-12-26T00:00:00Z"}], latestReviews: []
+  }]' >"$PR_FIXTURE"
   "$contents" sync --force --cwd "$wt" >/dev/null
   tokens="$(herdr workspace list | jq -r '.result.workspaces[] | select(.label == "demo-feature") | .tokens | to_entries | map("\(.key)=\(.value)") | join(",")')"
   echo "pr_state $name tokens=$tokens"
   sleep 2
-done
+}
+step draft OPEN true "" UNKNOWN me
+step changes_requested OPEN false CHANGES_REQUESTED MERGEABLE me
+step new_comments OPEN false APPROVED MERGEABLE reviewer
+step mergeable OPEN false APPROVED MERGEABLE me
+step merged MERGED false APPROVED UNKNOWN me
 echo PR-STATE-DEMO-DONE

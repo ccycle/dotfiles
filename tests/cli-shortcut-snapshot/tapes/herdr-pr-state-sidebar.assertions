@@ -1,5 +1,5 @@
-pr_state draft tokens=pr_draft=PR#398$
-pr_state open tokens=pr_open=PR#398$
+pr_state draft tokens=pr_waiting=PR#398$
+pr_state changes_requested tokens=pr_attention=PR#398$
+pr_state new_comments tokens=pr_comments=PR#398$
+pr_state mergeable tokens=pr_ready=PR#398$
 pr_state merged tokens=pr_merged=PR#398$
-└─ · demo-feature
-^ +PR#398 

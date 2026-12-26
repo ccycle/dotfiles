@@ -5,5 +5,5 @@ Set Height 900
 
 Type "modules/herdr/attachments/tests/pr-status-picker/scripts/fixture.sh"
 Enter
-Wait+Screen@300s /│ +https:..github.com.demo.repo.pull.107/
+Wait+Screen@300s /│ +https:..github.com.demo.repo.pull.108/
 Sleep 2s

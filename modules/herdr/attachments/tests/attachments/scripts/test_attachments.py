@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+import re
 import shlex
 import shutil
 import ssl
@@ -19,7 +20,6 @@ ANSI_GREEN = "\033[32m"
 ANSI_YELLOW = "\033[33m"
 ANSI_RED = "\033[31m"
 PR_SYNC_TTL_SECONDS = 300
-PR_STATES = ("draft", "open", "merged", "closed")
 
 CONTENTS_DIR = Path(__file__).resolve().parents[3]
 REAL_GIT = shutil.which("git") or "git"
@@ -478,7 +478,7 @@ exec "{REAL_GIT}" "$@"
         self.run_cli(["remove", "--cwd", str(wt_open), "https://reports.mac-mini-m4-pro.internal/agent-reports/dotfiles/r.html"])
         shown2 = json.loads(self.run_cli(["show", "--cwd", str(wt_open), "--json"]).stdout)
         self.assertEqual(len(shown2["links"]), 1)
-        self.assertIn("workspace report-metadata w1 --source herdr-attachments --token links_ref=PR#200 --clear-token pr_draft", self.herdr_log.read_text(encoding="utf-8"))
+        self.assertIn("workspace report-metadata w1 --source herdr-attachments --token links_ref=PR#200 --clear-token pr_attention", self.herdr_log.read_text(encoding="utf-8"))
 
     def test_fast_git_branch_reads_head_without_git_subprocess(self):
         repo, wt = self.make_repo_with_worktree()
@@ -635,7 +635,7 @@ exec "{REAL_GIT}" "$@"
 
         self.assertTrue(
             last_badge_report().endswith(
-                "--clear-token links_ref --token pr_draft=PR#9 --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"
+                "--clear-token links_ref --clear-token pr_attention --clear-token pr_comments --token pr_waiting=PR#9 --clear-token pr_ready --clear-token pr_merged --clear-token pr_inactive"
             )
         )
 
@@ -646,7 +646,7 @@ exec "{REAL_GIT}" "$@"
         self.assertEqual(synced["entry"]["links"][0]["pr_state"], "merged")
         self.assertTrue(
             last_badge_report().endswith(
-                "--clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#9 --clear-token pr_closed"
+                "--clear-token links_ref --clear-token pr_attention --clear-token pr_comments --clear-token pr_waiting --clear-token pr_ready --token pr_merged=PR#9 --clear-token pr_inactive"
             )
         )
 
@@ -661,7 +661,7 @@ exec "{REAL_GIT}" "$@"
         self.run_cli(["sync", "--force", "--cwd", str(repo)])
         self.assertTrue(
             last_badge_report().endswith(
-                "--token links_ref=PR#9 --clear-token pr_draft --clear-token pr_open --clear-token pr_merged --clear-token pr_closed"
+                "--token links_ref=PR#9 --clear-token pr_attention --clear-token pr_comments --clear-token pr_waiting --clear-token pr_ready --clear-token pr_merged --clear-token pr_inactive"
             )
         )
 
@@ -740,7 +740,7 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
         shown = json.loads(self.run_cli(["show", "--cwd", str(wt), "--json"]).stdout)
         self.assertEqual(shown["links"][0]["pr_state"], "merged")
         self.assertIn(
-            "workspace report-metadata w2 --source herdr-attachments --clear-token links_ref --clear-token pr_draft --clear-token pr_open --token pr_merged=PR#42 --clear-token pr_closed",
+            "workspace report-metadata w2 --source herdr-attachments --clear-token links_ref --clear-token pr_attention --clear-token pr_comments --clear-token pr_waiting --clear-token pr_ready --token pr_merged=PR#42 --clear-token pr_inactive",
             self.herdr_log.read_text(encoding="utf-8"),
         )
 
@@ -856,17 +856,10 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
         rows = tomllib.loads(config.read_text(encoding="utf-8"))["ui"]["sidebar"]["spaces"]["rows"]
         styled = {cell["token"]: cell["fg"] for row in rows for cell in row if isinstance(cell, dict)}
         owned = {t: fg for t, fg in styled.items() if t == "$attachments_sync" or t.startswith("$pr_")}
-        self.assertEqual(
-            owned,
-            {
-                "$attachments_sync": "#e3b341",
-                "$pr_draft": "#8b949e",
-                "$pr_open": "#3fb950",
-                "$pr_merged": "#a371f7",
-                "$pr_closed": "#f85149",
-            },
-        )
-        self.assertTrue({f"$pr_{s}" for s in PR_STATES}.issubset(set(styled)))
+        model_rs = (CONTENTS_DIR / "src" / "model.rs").read_text(encoding="utf-8")
+        tones = {f"${t}": fg for t, fg in re.findall(r'\("(pr_\w+)", "(#[0-9a-f]{6})"\)', model_rs)}
+        self.assertEqual(len(tones), 6)
+        self.assertEqual(owned, {"$attachments_sync": "#e3b341", **tones})
 
     def test_edit_cli_keeps_unspecified_fields(self):
         repo = self.root / "repo"
@@ -943,7 +936,7 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
         entry = self.load_entry("ws__scratch")
         self.assertEqual(entry["links"][-1]["pr_state"], "open")
         self.assertIsNotNone(entry["last_pr_sync_at"])
-        self.assertIn("--clear-token links_ref --clear-token pr_draft --token pr_open=PR#6", self.herdr_log.read_text(encoding="utf-8").splitlines()[-1])
+        self.assertIn("--clear-token links_ref --clear-token pr_attention --clear-token pr_comments --clear-token pr_waiting --clear-token pr_ready --clear-token pr_merged --token pr_inactive=PR#6", self.herdr_log.read_text(encoding="utf-8").splitlines()[-1])
 
         repo = self.root / "repo"
         init_git_repo(repo, "feat")
@@ -1169,7 +1162,7 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
     def test_focus_event_syncs_with_ttl_and_progress_token(self):
         repo, wt = self.make_repo_with_worktree()
         self.write_workspaces([
-            {"workspace_id": "w2", "label": "feat", "tokens": {"pr_draft": "PR#15"}, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
+            {"workspace_id": "w2", "label": "feat", "tokens": {"pr_waiting": "PR#15"}, "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git")}},
         ])
         self.set_gh_response({"state": "OPEN", "isDraft": True})
         added = json.loads(self.run_cli(["add", "--cwd", str(wt), "https://github.com/o/r/pull/15", "--json"]).stdout)
@@ -1190,7 +1183,7 @@ if [ -f .envrc ]; then echo '{"GH_TOKEN":"dir-account","DIRENV_DIR":"-'"$PWD"'"}
         self.assertEqual(len(self.gh_calls()), 1)
         log_lines = self.herdr_log.read_text(encoding="utf-8").splitlines()
         set_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments-sync --token attachments_sync=↻ --ttl-ms 30000" in l)
-        badge_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments " in l and "--token pr_open=PR#15" in l)
+        badge_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments " in l and "--token pr_inactive=PR#15" in l)
         clear_idx = next(i for i, l in enumerate(log_lines) if "--source herdr-attachments-sync --clear-token attachments_sync" in l)
         self.assertLess(set_idx, badge_idx)
         self.assertLess(badge_idx, clear_idx)

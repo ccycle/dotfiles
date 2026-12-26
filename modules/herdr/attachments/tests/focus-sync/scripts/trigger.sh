@@ -9,7 +9,7 @@ wt="$root/focus-feature"
 orig_ws="${HERDR_WORKSPACE_ID:?HERDR_WORKSPACE_ID not set}"
 herdr plugin link "$root/plugin" >/dev/null
 
-printf '{"state":"OPEN","isDraft":false}' >"$PR_FIXTURE"
+printf '{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE"}' >"$PR_FIXTURE"
 ws_id="$(herdr worktree create --cwd "$repo" --branch focus-feature --path "$wt" --label focus-feature --no-focus --trust-repository | jq -r '.result.workspace_id // .result.workspace.workspace_id')"
 
 GH_DELAY_SECS=0 "$bin" add --cwd "$wt" https://github.com/demo/repo/pull/412 >/dev/null

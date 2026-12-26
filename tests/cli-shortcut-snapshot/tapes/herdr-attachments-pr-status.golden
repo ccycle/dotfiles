@@ -1,7 +1,7 @@
- > 7/7 (0) │ · repo [closed]
+ > 8/8 (0) │ · repo [closed]
  ─────────────────────────────────────────────────────────────────────── │ repo :: main
  CURRENT: repo | (no summary) │
- Enter: open | Tab: all | ctrl-y: copy | ctrl-r: sync PR │ Links (7):
+ Enter: open | Tab: all | ctrl-y: copy | ctrl-r: sync PR │ Links (8):
  ctrl-a/l/d: add/edit/delete link | shift-tab: select | shift-arrows·· │ ▶ [PR#101]
  ▌ [PR#101] changes requested (CI passing · mergeable) https://github.·· │ changes requested (CI passing · mergeable)
  ▌ [PR#102] new comments (approved · CI passing · mergeable) https://g·· │ https://github.com/demo/repo/pull/101
@@ -10,7 +10,7 @@
  ▌ [PR#105] review pending (CI passing · mergeable) https://github.com·· │ https://github.com/demo/repo/pull/102
  ▌ [PR#106] mergeable (approved · CI passing) https://github.com/demo/·· │ [PR#103]
  ▌ [PR#107] merged https://github.com/demo/repo/pull/107 │ conflicts (approved · CI passing)
- │ https://github.com/demo/repo/pull/103
+ ▌ [PR#108] draft (no review required · CI passing) https://github.com·· │ https://github.com/demo/repo/pull/103
  │ [PR#104]
  │ CI failing (approved · mergeable)
  │ https://github.com/demo/repo/pull/104
@@ -23,9 +23,9 @@
  │ [PR#107]
  │ merged
  │ https://github.com/demo/repo/pull/107
- │
- │
- │
+ │ [PR#108]
+ │ draft (no review required · CI passing)
+ │ https://github.com/demo/repo/pull/108
  │
  │
  │

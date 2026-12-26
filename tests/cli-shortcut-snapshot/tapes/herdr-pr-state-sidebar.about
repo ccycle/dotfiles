@@ -1,3 +1,3 @@
 title: herdr サイドバーの PR 状態表示
-description: PR を持つワークスペースのサイドバーで、2 行目の PR 番号 (PR#398) の色が PR の状態で変わる。draft は灰、open は緑、merged は紫になる。ワークスペース名と PR 番号は省略されずに表示される。
+description: PR を持つワークスペースのサイドバーで、2 行目の PR 番号 (PR#398) の色が PR の状態で変わる。draft は黄、changes requested は赤、new comments はシアン、mergeable は緑、merged は紫になり、prefix+u のピッカーと同じ色である。ワークスペース名と PR 番号は省略されずに表示される。
 transcript: no

@@ -20,9 +20,9 @@ GH
 chmod +x "$root/bin/gh"
 
 pr() {
-  local n="$1" state="$2" decision="$3" mergeable="$4" check="$5" commenter="$6"
-  jq -n --arg s "$state" --arg d "$decision" --arg m "$mergeable" --arg c "$check" --arg who "$commenter" '{
-    state: $s, isDraft: false, reviewDecision: $d, mergeable: $m, author: {login: "me"},
+  local n="$1" state="$2" decision="$3" mergeable="$4" check="$5" commenter="$6" draft="${7:-false}"
+  jq -n --argjson draft "$draft" --arg s "$state" --arg d "$decision" --arg m "$mergeable" --arg c "$check" --arg who "$commenter" '{
+    state: $s, isDraft: $draft, reviewDecision: $d, mergeable: $m, author: {login: "me"},
     statusCheckRollup: [{__typename: "CheckRun", status: "COMPLETED", conclusion: $c}],
     comments: [{author: {login: $who}, createdAt: "2026-12-26T00:00:00Z"}],
     latestReviews: []
@@ -35,9 +35,10 @@ pr 104 OPEN APPROVED MERGEABLE FAILURE me
 pr 105 OPEN REVIEW_REQUIRED MERGEABLE SUCCESS me
 pr 106 OPEN APPROVED MERGEABLE SUCCESS me
 pr 107 MERGED APPROVED UNKNOWN SUCCESS me
+pr 108 OPEN "" UNKNOWN SUCCESS me true
 
 export PATH="$root/bin:$PATH" PR_FIXTURES="$root/prs" HERDR_ATTACHMENTS_STATE_DIR="$root/state" HERDR_PLUGIN_CONFIG_DIR="$attachments_dir"
-for n in 101 102 103 104 105 106 107; do
+for n in 101 102 103 104 105 106 107 108; do
   "$bin" add --cwd "$repo" --kind pr "https://github.com/demo/repo/pull/$n" >/dev/null
 done
 exec "$bin" picker --cwd "$repo"
