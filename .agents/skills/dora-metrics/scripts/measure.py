@@ -9,11 +9,14 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-FORGEJO_PULLS = "https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles/pulls"
+FORGEJO_API = "https://forgejo.mac-mini-m4-pro.internal/api/v1/repos/ccycle/dotfiles"
+FORGEJO_PULLS = f"{FORGEJO_API}/pulls"
+LEAD_TIME_STAGES = ("pr_creation_wait", "rework", "final_ci", "merge_wait")
+STAGE_SUM_TOLERANCE_HOURS = 0.005 * (len(LEAD_TIME_STAGES) + 1)
 REWORK_SUBJECT = re.compile(r"^(fix|revert)(\(|!|:)|^Revert ")
 SCOPE = re.compile(r"^[a-z]+\(([^)]+)\)")
 COMIN_GENERATION = re.compile(r'time="([^"]+)".*a generation is available for deployment with commit ([0-9a-f]{40})')
@@ -126,8 +129,50 @@ def firing_alert_runs(prometheus):
     }
 
 
+def ci_tasks():
+    tasks, page = [], 1
+    while batch := get_json(f"{FORGEJO_API}/actions/tasks?limit=50&page={page}")["workflow_runs"]:
+        tasks += batch
+        page += 1
+    by_branch, branch_of_sha = defaultdict(list), {}
+    for task in tasks:
+        by_branch[task["head_branch"]].append(task)
+        branch_of_sha[task["head_sha"]] = task["head_branch"]
+    return by_branch, branch_of_sha
+
+
+def commit_statuses(sha):
+    statuses, page = [], 1
+    while batch := get_json(f"{FORGEJO_API}/commits/{sha}/statuses?limit=50&page={page}"):
+        statuses += batch
+        page += 1
+    return statuses
+
+
+def lead_time_stages(first_commit, created, merged, sha, statuses, branch_tasks):
+    job_done = {}
+    for status in statuses:
+        if status["status"] != "pending":
+            done = parse_time(status["created_at"])
+            job_done[status["context"]] = max(done, job_done.get(status["context"], done))
+    if not job_done:
+        return None
+    ci_start = min(parse_time(s["created_at"]) for s in statuses)
+    slowest = max(job_done, key=job_done.get)
+    bounds = [first_commit]
+    for moment in (created, ci_start, job_done[slowest], merged):
+        bounds.append(min(max(moment, bounds[-1]), merged))
+    return {
+        "stages": {name: hours(end - start) for name, start, end in zip(LEAD_TIME_STAGES, bounds, bounds[1:])},
+        "ci_runs": len({sha} | {t["head_sha"] for t in branch_tasks if first_commit <= parse_time(t["created_at"]) <= merged}),
+        "slowest_ci_job": slowest,
+        "slowest_ci_job_hours": hours(job_done[slowest] - ci_start),
+    }
+
+
 def pull_rows():
     pulls = merged_pulls()
+    tasks_by_branch, branch_of_sha = ci_tasks()
     rows, missing = [], []
     for previous, pull in zip(pulls, pulls[1:]):
         if not (commit_exists(previous["merge_commit_sha"]) and commit_exists(pull["merge_commit_sha"])):
@@ -138,13 +183,30 @@ def pull_rows():
             missing.append(pull["number"])
             continue
         merged = parse_time(pull["merged_at"])
+        first_commit = min(parse_time(c["authored"]) for c in commits)
+        lead_hours = hours(merged - first_commit)
+        sha = pull["merge_commit_sha"]
+        stages = lead_time_stages(
+            first_commit,
+            parse_time(pull["created_at"]),
+            merged,
+            sha,
+            commit_statuses(sha),
+            tasks_by_branch[branch_of_sha.get(sha)],
+        )
+        assert stages is None or abs(sum(stages["stages"].values()) - lead_hours) <= STAGE_SUM_TOLERANCE_HOURS, (
+            pull["number"],
+            lead_hours,
+            stages,
+        )
         rows.append(
             {
                 "number": pull["number"],
                 "merged": merged,
                 "sha": pull["merge_commit_sha"],
                 "previous_sha": previous["merge_commit_sha"],
-                "lead_hours": hours(merged - min(parse_time(c["authored"]) for c in commits)),
+                "lead_hours": lead_hours,
+                "ci": stages,
                 "rework": all(REWORK_SUBJECT.match(c["subject"]) for c in commits),
                 "scopes": scopes(commits),
                 "files": set(git("diff", "--name-only", "--no-renames", previous["merge_commit_sha"], pull["merge_commit_sha"]).splitlines()),
@@ -169,6 +231,46 @@ def classify(rows):
     return changes, reworks, failed
 
 
+def stage_breakdown(rows):
+    staged = [r for r in rows if r["ci"]]
+    if not staged:
+        return {"pulls": 0}
+    tail_floor = summarize([r["lead_hours"] for r in staged])["p90"]
+    tail = [r for r in staged if r["lead_hours"] >= tail_floor]
+    tail_hours = sum(r["lead_hours"] for r in tail)
+    jobs = defaultdict(list)
+    for r in staged:
+        jobs[r["ci"]["slowest_ci_job"]].append(r["ci"]["slowest_ci_job_hours"])
+    return {
+        "pulls": len(staged),
+        "stages": {
+            name: summarize([r["ci"]["stages"][name] for r in staged])
+            | {"share_of_p90_tail": round(sum(r["ci"]["stages"][name] for r in tail) / tail_hours, 3) if tail_hours else None}
+            for name in LEAD_TIME_STAGES
+        },
+        "ci_runs_per_pull": summarize([r["ci"]["ci_runs"] for r in staged]),
+        "slowest_ci_jobs": {
+            name: {"pulls": len(durations), "median_hours": round(statistics.median(durations), 2)}
+            for name, durations in sorted(jobs.items(), key=lambda item: -len(item[1]))
+        },
+    }
+
+
+def stage_rows(rows):
+    return [
+        {
+            "number": r["number"],
+            "merged": r["merged"].isoformat(),
+            "lead_hours": r["lead_hours"],
+            "ci_runs": r["ci"]["ci_runs"],
+            "slowest_ci_job": r["ci"]["slowest_ci_job"],
+            **r["ci"]["stages"],
+        }
+        for r in rows
+        if r["ci"]
+    ]
+
+
 def dora(args):
     rows, missing = pull_rows()
     changes, reworks, failed = classify(rows)
@@ -182,6 +284,8 @@ def dora(args):
             "last_4_weeks": [weeks[w] for w in sorted(weeks)[-4:]],
         },
         "lead_time_first_commit_to_merge_hours": summarize([r["lead_hours"] for r in rows]),
+        "lead_time_stages_hours": stage_breakdown(rows) | {"pulls_without_final_ci_run": [r["number"] for r in rows if not r["ci"]]},
+        "lead_time_stages_by_pull": stage_rows(rows),
         "rework_rate": round(len(reworks) / len(rows), 3),
         "change_failure_rate": round(len(failed) / len(changes), 3),
         "failed_change_pulls": [c["number"] for c in failed],
@@ -205,6 +309,8 @@ def prometheus_text(rows, failed_numbers, now):
         "# TYPE dora_pr_deployments gauge",
         "# HELP dora_pr_lead_time_window_seconds First commit to merge, per merged PR in the trailing window.",
         "# TYPE dora_pr_lead_time_window_seconds gauge",
+        "# HELP dora_pr_lead_time_stage_seconds One stage of first commit to merge, per merged PR in the trailing window.",
+        "# TYPE dora_pr_lead_time_stage_seconds gauge",
         "# HELP dora_pr_rework_rate Share of merged PRs in the trailing window made only of fix/revert commits.",
         "# TYPE dora_pr_rework_rate gauge",
         "# HELP dora_pr_change_failure_rate Share of non-rework PRs in the trailing window followed within 7 days by a same-scope rework PR.",
@@ -218,6 +324,13 @@ def prometheus_text(rows, failed_numbers, now):
         for percentile, key in (("50", "median"), ("90", "p90")):
             if key in lead:
                 lines.append(f'dora_pr_lead_time_window_seconds{{window="{window}",percentile="{percentile}"}} {round(lead[key] * 3600)}')
+        for stage in LEAD_TIME_STAGES:
+            durations = summarize([r["ci"]["stages"][stage] for r in in_window if r["ci"]])
+            for percentile, key in (("50", "median"), ("90", "p90")):
+                if key in durations:
+                    lines.append(
+                        f'dora_pr_lead_time_stage_seconds{{window="{window}",stage="{stage}",percentile="{percentile}"}} {round(durations[key] * 3600)}'
+                    )
         if in_window:
             lines.append(f'dora_pr_rework_rate{{window="{window}"}} {round(sum(r["rework"] for r in in_window) / len(in_window), 3)}')
         if changes:
@@ -269,6 +382,7 @@ WEEKLY_METRICS = {
     "feature_dirs_per_pull_median": -1,
     "changed_profiles_per_pull_median": -1,
 }
+WEEKLY_STAGE_PULLS = 60
 WEEKLY_TEMPLATE = Path(__file__).with_name("weekly.html")
 WEEKLY_PLACEHOLDER = "__WEEKLY_JSON__"
 
@@ -395,6 +509,8 @@ def weekly(args):
                 for m in WEEKLY_METRICS
             },
         },
+        "lead_time_stages": stage_breakdown(rows),
+        "pulls": stage_rows(rows)[-WEEKLY_STAGE_PULLS:],
         "directions": {m: "higher_is_better" if d > 0 else "lower_is_better" for m, d in WEEKLY_METRICS.items()},
     }
     if args.html:

@@ -15,13 +15,14 @@ Lower coupling reduces the first; no amount of cohesion helps the second, which 
 
 ## Metric Tree
 
-| DORA metric                     | Sub-metric                                                           | Lever                                                                  |
-| ------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Change failure rate             | Blast radius: profiles whose system derivation changed per merged PR | Decouple shared modules so a change reaches only the hosts it targets  |
-| Change failure rate             | Feature directories touched per PR (in the `blast-radius` output)    | Same, measured from the diff instead of evaluation                     |
-| Time to restore                 | Endpoints probed / portal endpoints per host                         | Probe every `services.caddy.portalEntries` URL                         |
-| Time to restore                 | Alerts firing for more than 24 hours                                 | Route alerts to a human; stop alerting on services a host does not run |
-| Deployment frequency, lead time | None yet                                                             | Measured only, since neither is a current pain point                   |
+| DORA metric          | Sub-metric                                                           | Lever                                                                  |
+| -------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Change failure rate  | Blast radius: profiles whose system derivation changed per merged PR | Decouple shared modules so a change reaches only the hosts it targets  |
+| Change failure rate  | Feature directories touched per PR (in the `blast-radius` output)    | Same, measured from the diff instead of evaluation                     |
+| Time to restore      | Endpoints probed / portal endpoints per host                         | Probe every `services.caddy.portalEntries` URL                         |
+| Time to restore      | Alerts firing for more than 24 hours                                 | Route alerts to a human; stop alerting on services a host does not run |
+| Lead time            | Lead time split into stages (see below)                              | Shorten whichever stage dominates the p90 tail                         |
+| Deployment frequency | None yet                                                             | Measured only, since it is not a current pain point                    |
 
 Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, because it separates fix-only deploys from feature deploys when reading the change failure rate.
 
@@ -37,6 +38,18 @@ Rework rate (PRs made only of `fix`/`revert` commits) is reported alongside, bec
 - Blast radius compares `drvPath`, not file paths, because Nix module merging and `enable` gates decide which hosts a change actually reaches, and only evaluation shows that.
   It cannot see files deployed with `mkOutOfStoreSymlink` (agent rules and skills, herdr, claude, and others): they point into the checkout, so a change to them leaves every `drvPath` unchanged and reaches every machine as soon as its checkout moves, without a build or a comin deploy.
   In the 2026-11-29 baseline, 17 of 30 PRs changed no profile, and most of them touched only such files.
+
+## Lead Time Stages
+
+One lead-time number cannot say which stage to shorten, so lead time is cut at three moments that already exist in Forgejo: PR creation, the start of the final CI run, and the moment its last job finished.
+Recording when an agent was dispatched would split the first stage further, but it needs new instrumentation, so it was left out.
+
+- Every workflow triggers on push, so CI can start before the PR opens.
+  Each cut is clamped between the previous cut and the merge, which keeps the four stages summing to the lead time instead of producing negative stages.
+- Merges are fast-forward, so the merge commit is the head that CI last ran on; its commit statuses give the final run's start and end.
+  The Actions task list is used only to count earlier runs, because Forgejo rewrites a task's `updated_at` long after the job ends, and because a merged PR's head ref becomes `refs/pull/N/head` once its branch is deleted, so the branch is found from the task whose SHA matches the merge.
+- Per-stage percentiles do not add up to the lead-time percentile, so the share of each stage is measured on the PRs at or above the p90 lead time, where shortening a stage moves the metric.
+- Merge to deploy happens after the merge and needs comin's log, so it stays `merge_to_comin_pickup_hours` and is not a fifth stage of the lead time.
 
 ## Relation to the Grafana DORA Dashboard
 

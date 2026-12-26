@@ -14,6 +14,10 @@
         --series: #257de0;
         --good: #006c10;
         --bad: #dc3c3d;
+        --stage-0: #9c9c9c;
+        --stage-1: #e0832b;
+        --stage-2: #257de0;
+        --stage-3: #8a4fd0;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -115,6 +119,19 @@
       .hit {
         fill: transparent;
       }
+      .legend span {
+        margin-right: 14px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        margin-right: 4px;
+        border-radius: 2px;
+      }
+      svg.stages {
+        height: auto;
+      }
       details {
         margin-top: 28px;
       }
@@ -142,6 +159,17 @@
     <div class="grid" id="dora"></div>
     <h2>Sub-metrics</h2>
     <div class="grid" id="sub"></div>
+    <h2>Lead time by stage</h2>
+    <div class="card">
+      <div class="hint" id="stage-caption"></div>
+      <div class="legend" id="stage-legend"></div>
+      <div id="stages"></div>
+    </div>
+    <h2>Slowest CI jobs</h2>
+    <div class="hint">
+      The job that finished last in each PR's final CI run, and its median time from run start.
+    </div>
+    <div id="jobs"></div>
     <details>
       <summary>Table view</summary>
       <div id="table"></div>
@@ -274,6 +302,56 @@
         (partial.length
           ? ` Hollow points (${partial.join(", ")}) are still in progress and are not judged.`
           : "");
+      const STAGES = {
+        pr_creation_wait: "PR creation wait",
+        rework: "Rework",
+        final_ci: "Final CI",
+        merge_wait: "Merge wait",
+      };
+      const stageColor = (i) => `var(--stage-${i})`;
+      document.getElementById("stage-legend").innerHTML = Object.entries(STAGES)
+        .map(([k, label], i) => {
+          const share = data.lead_time_stages.stages[k].share_of_p90_tail;
+          return `<span><i style="background:${stageColor(i)}"></i>${label} (${(share * 100).toFixed(0)}% of p90 tail)</span>`;
+        })
+        .join("");
+      document.getElementById("stage-caption").textContent =
+        `Last ${data.pulls.length} merged PRs, first commit to merge. Bars use a square-root scale so short PRs stay visible.`;
+      {
+        const ROW = 12,
+          LABEL = 44,
+          SW = 700;
+        const longest = Math.sqrt(Math.max(...data.pulls.map((p) => p.lead_hours)) || 1);
+        const bars = data.pulls
+          .map((p, row) => {
+            const scale =
+              ((SW - LABEL - 120) * (Math.sqrt(p.lead_hours) / longest)) / (p.lead_hours || 1);
+            let x = LABEL;
+            const segs = Object.keys(STAGES)
+              .map((k, i) => {
+                const w = p[k] * scale;
+                const r = `<rect x="${x}" y="${row * ROW}" width="${w}" height="${ROW - 2}" fill="${stageColor(i)}"><title>#${p.number} ${STAGES[k]}: ${p[k]} h</title></rect>`;
+                x += w;
+                return r;
+              })
+              .join("");
+            return (
+              `<text x="${LABEL - 4}" y="${row * ROW + 9}" text-anchor="end">#${p.number}</text>${segs}` +
+              `<text x="${x + 4}" y="${row * ROW + 9}">${p.lead_hours} h · ${p.ci_runs} CI run${p.ci_runs === 1 ? "" : "s"}</text>`
+            );
+          })
+          .join("");
+        document.getElementById("stages").innerHTML =
+          `<svg class="stages" viewBox="0 0 ${SW} ${data.pulls.length * ROW}" role="img" aria-label="lead time by stage per PR">${bars}</svg>`;
+      }
+      document.getElementById("jobs").innerHTML =
+        "<table><tr><th>job</th><th>PRs where slowest</th><th>median h</th></tr>" +
+        Object.entries(data.lead_time_stages.slowest_ci_jobs)
+          .map(
+            ([name, j]) => `<tr><td>${name}</td><td>${j.pulls}</td><td>${j.median_hours}</td></tr>`,
+          )
+          .join("") +
+        "</table>";
       document.getElementById("table").innerHTML =
         "<table><tr><th>week</th>" +
         Object.keys(METRICS)
