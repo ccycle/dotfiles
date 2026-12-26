@@ -167,4 +167,5 @@ For a task that belongs to an existing worktree, run instead:
 ```
 
 It fails when the branch has no worktree, no agent, or an agent that is working or blocked; report that to the user instead of creating a new worktree.
+When it fails because the branch is already merged, dispatch a new worktree as its error says.
 `dispatch.sh --help` describes the rest.

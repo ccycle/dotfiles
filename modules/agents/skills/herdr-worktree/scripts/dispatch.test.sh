@@ -18,8 +18,8 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/herdr" <<'SH'
 #!/bin/sh
 case "$1 $2" in
-"worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"}]}}' ;;
-"agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"}]}}' ;;
+"worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"},{"branch":"feat-ff","path":"/w/feat-ff"},{"branch":"feat-rb","path":"/w/feat-rb"},{"branch":"feat-new","path":"/w/feat-new"}]}}' ;;
+"agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"},{"cwd":"/w/feat-ff","pane_id":"p3","agent_status":"idle"},{"cwd":"/w/feat-rb","pane_id":"p4","agent_status":"idle"},{"cwd":"/w/feat-new","pane_id":"p5","agent_status":"idle"}]}}' ;;
 "agent prompt")
   echo "$4" >>"$HERDR_LOG"
   echo "$1 $2 $3 $5 $6 $7" >>"$HERDR_LOG.args"
@@ -49,6 +49,17 @@ SH
 chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" IDLE='{"agent_status":"idle"}'
 echo "do the thing" >"$tmp/prompt"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+repo="$tmp/repo"
+git init -q --bare -b main "$tmp/origin.git"
+git init -q -b main "$repo"
+git -C "$repo" commit -q --allow-empty -m old
+git -C "$repo" branch old
+git -C "$repo" commit -q --allow-empty -m evidence
+git -C "$repo" remote add origin "$tmp/origin.git"
+git -C "$repo" push -q origin main
+git -C "$repo" remote set-head origin main
+cd "$repo"
 
 check "idle agent in existing worktree receives the prompt" \
   bash -c "$here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null && grep -q . $tmp/log"
@@ -57,17 +68,12 @@ check "worktree without agent is refused" bash -c "! $here/dispatch.sh --into fe
 check "branch without worktree is refused" bash -c "! $here/dispatch.sh --into nope --prompt-file $tmp/prompt"
 check "--into with --name is refused" bash -c "! $here/dispatch.sh --into feat-a --name x --prompt-file $tmp/prompt"
 check "sent prompt names the commit its evidence was read at" \
-  bash -c ": >$tmp/log && cd $here && $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null &&
+  bash -c ": >$tmp/log && $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null &&
     grep -q 'do the thing' $tmp/log && grep -q \"read at commit \$(git rev-parse --short HEAD)\" $tmp/log"
 mkdir -p "$tmp/not-a-repo"
 check "dispatch outside a git checkout is refused" \
   bash -c "cd $tmp/not-a-repo && ! GIT_CEILING_DIRECTORIES=$tmp $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt 2>/dev/null"
 
-repo="$tmp/repo"
-git init -q -b main "$repo"
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m old
-git -C "$repo" branch old
-git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m evidence
 check "--base lacking HEAD still dispatches, evidence is the merge-base" \
   bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt >/dev/null &&
     grep -q \"read at commit \$(git rev-parse --short old)\" $tmp/log &&
@@ -157,5 +163,25 @@ check "a stall on an agent that is already working is not resent" \
   sends 9 '{"agent_status":"working"}' 1 --name x --base main --kind claude
 check "a stall on an agent whose session file exists is not resent" \
   sends 9 "{\"agent_status\":\"idle\",\"agent_session\":{\"kind\":\"path\",\"value\":\"$tmp/session.jsonl\"}}" 1 --name x --base main --kind pi
+
+commit_file() { echo "$2" >"$repo/$2" && git -C "$repo" add "$2" && git -C "$repo" commit -q -m "$2" && git -C "$repo" checkout -q main; }
+git branch -q feat-new main
+git checkout -q -b feat-ff main && commit_file feat-ff ff.nix
+git checkout -q -b feat-rb main && commit_file feat-rb rb.nix
+git push -q origin feat-ff:main
+git fetch -q origin
+git checkout -q --detach origin/main
+git cherry-pick feat-rb >/dev/null
+git push -q origin HEAD:main
+git checkout -q main
+REFUSAL='feat-ff is already merged into origin/main; dispatch a new worktree with --name <new-branch> --base main' \
+  check "--into a fast-forward-merged branch is refused" refused 0 '' 0 --into feat-ff
+REFUSAL='feat-rb is already merged into origin/main' \
+  check "--into a branch rebased at merge is refused" refused 0 '' 0 --into feat-rb
+check "--into an unmerged branch still sends the prompt" sends 0 '' 1 --into feat-a
+check "--into a new branch with no commits yet still sends the prompt" sends 0 '' 1 --into feat-new
+echo "edit ff.nix and rb.nix" >"$tmp/merged-overlap"
+check "overlap check ignores merged branches" \
+  bash -c "! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/merged-overlap 2>&1 >/dev/null | grep -q 'open worktrees already change'"
 
 exit "$failures"

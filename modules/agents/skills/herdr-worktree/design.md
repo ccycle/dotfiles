@@ -28,6 +28,13 @@
 - **Overlap is a literal match of changed paths in the prompt text, not a parse of the prompt.**
   It catches prompts that cite files, which is how dispatch prompts carry evidence; a prompt that only names a directory or describes the work in prose passes unchecked.
 
+## Merged branches
+
+- **`--into` refuses a merged branch, and the overlap check skips one,** so follow-up work starts in a fresh worktree and a merged session can end.
+  A PR rebased at merge leaves the branch outside the default branch's history, so `git cherry` patch equivalence decides that case.
+- **A branch whose reflog has only its creation entry counts as unmerged even though its tip is an ancestor of the default branch.**
+  Git alone cannot tell a fast-forward-merged branch from one created a moment ago with no commits, and the resend after "did not receive the prompt" targets exactly such a fresh branch.
+
 ## Default end-of-task PR instruction
 
 - **The default lives in `dispatch.sh`'s `build_prompt()`, not in `SKILL.md` prose or per-caller prompts.**

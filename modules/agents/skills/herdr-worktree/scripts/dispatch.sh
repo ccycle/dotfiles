@@ -23,7 +23,8 @@ from them.
 
   --into <branch>  Send the prompt to the agent already running in the existing
                    worktree of <branch> instead of creating a worktree. Fails if
-                   the branch has no worktree, no agent, or an agent that is
+                   the branch has no worktree, is already merged into
+                   origin's default branch, or has no agent or an agent that is
                    working or blocked.
   --model <id>     Forwarded to the agent CLI as `--model <id>`.
                    Omit it to use the agent CLI's own default.
@@ -32,7 +33,7 @@ from them.
                    each candidate's quota to stderr.
   --summary <text> Optional one-line summary recorded in herdr-attachments.
   --allow-overlap  Create the worktree even when the prompt names a file another
-                   open worktree's branch changes since --base. Without it,
+                   open, unmerged worktree's branch changes since --base. Without it,
                    that overlap refuses the dispatch and names the branches.
 EOF
 }
@@ -105,12 +106,31 @@ deliver() {
   return 1
 }
 
+default_branch=''
+fetch_default_branch() {
+  default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||') ||
+    die "cannot resolve origin's default branch; run: git remote set-head origin --auto"
+  git fetch -q origin || die "git fetch origin failed; merged branches cannot be detected"
+}
+
+branch_merged() {
+  local b=$1 cherry
+  if git merge-base --is-ancestor "$b" "origin/$default_branch" 2>/dev/null; then
+    [ "$(git reflog show --format=%H "refs/heads/$b" -- 2>/dev/null | wc -l)" -gt 1 ]
+    return
+  fi
+  cherry=$(git cherry "origin/$default_branch" "$b" 2>/dev/null) && [ -n "$cherry" ] && ! grep -qv '^-' <<<"$cherry"
+}
+
 if [ -n "$into" ]; then
   for v in name base kind model summary weight allow_overlap; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
   path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
     die "no worktree for branch: $into"
+  fetch_default_branch
+  ! branch_merged "$into" ||
+    die "$into is already merged into origin/$default_branch; dispatch a new worktree with --name <new-branch> --base $default_branch instead"
   agent=$(herdr agent list | jq -c --arg p "$path" '[.result.agents[] | select(.cwd == $p)] | first // empty')
   [ -n "$agent" ] || die "worktree $path has no agent; start one with herdr agent start"
   status=$(jq -r '.agent_status' <<<"$agent")
@@ -140,8 +160,10 @@ done
 [[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] ||
   die "--name must start with a lowercase letter and contain only lowercase letters, digits, '-' or '_' (1-32 characters; got ${#name}): $name"
 
+fetch_default_branch
 overlaps=''
 while IFS= read -r b; do
+  ! branch_merged "$b" || continue
   paths=$(git diff --name-only "$base...$b" 2>/dev/null | grep -oFf - "$prompt_file" | sort -u | paste -sd ' ' -) || continue
   overlaps+="  $b: $paths"$'\n'
 done < <(herdr worktree list | jq -r '.result.worktrees[].branch // empty')
