@@ -185,16 +185,11 @@ Tests stay in their `*.test.sh` files.
   on herdr 0.9.5 only worktree-backed workspaces report `worktree.checkout_path`, which herdr-attachments needs to find the workspace to report tokens to.
   Its fake `gh` makes the PR state deterministic without network access.
 
-## CI
+## Not in CI
 
-[tui-snapshots.yaml](../../.forgejo/workflows/tui-snapshots.yaml) runs every tape in `--check` mode on the host runner when a change touches herdr, this suite, or the credentials scripts the secret tapes demo.
-VHS and herdr come from the `cli-shortcut-snapshot` devShell.
-The runner is a root LaunchDaemon, which shapes the job:
-
-- Chrome needs `VHS_NO_SANDBOX`.
-- `LANG` is unset; without it the frame extractor cannot match the `─` separators.
-- herdr panes start bash, whose nix-darwin `/etc/bashrc` rebuilds `PATH` from the system profiles unless `__NIX_DARWIN_SET_ENVIRONMENT_DONE` is set, as it is in a login session. Without it every popup lost the job's tools (`herdr`, `fzf`) and showed "command not found".
-- The plugins and the herdr-attachments build live in the runner's own `HOME`, installed by the repository's [install-plugins.sh](../../modules/herdr/install-plugins.sh). That `HOME` persists across jobs, so a reused session name restores an old session; `run.sh` deletes its session on exit for this reason.
+The tapes ran in a `tui-snapshots.yaml` workflow until 2026-12-26, when it was removed to make CI faster.
+It was the slowest workflow (run p90 594s) and the flakiest (10 of 50 runs failed, 8 of them passed on a rerun of the same commit), so it set the time from push to a green PR.
+The runner-specific setup it needed (`VHS_NO_SANDBOX`, `LANG`, `__NIX_DARWIN_SET_ENVIRONMENT_DONE`, plugins in the runner's `HOME`) is in that workflow's git history.
 
 Locally, [verify-change](../../.agents/skills/verify-change/scripts/check.sh)
 runs every herdr tape in `--check` mode whenever the change touches

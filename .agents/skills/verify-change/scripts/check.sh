@@ -107,7 +107,7 @@ function check_herdr_config() {
 
 function check_herdr_tapes() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (tui-snapshots.yaml runs them) ==="
+    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (local only: run check.sh or cli-shortcut-snapshot before pushing) ==="
     echo ""
     return 0
   fi
@@ -439,7 +439,7 @@ echo ""
 
 # 2.5. Markdown file references (links, not inline code; no broken targets)
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
-  echo "=== 🔗 Skipping markdown file references (enforced by md-links.yaml in CI) ==="
+  echo "=== 🔗 Skipping markdown file references (enforced by lint.yaml in CI) ==="
   echo ""
 else
   check_md_links
@@ -485,17 +485,31 @@ fi
 echo "=== 📋 Discovering profiles in root flake ==="
 ROOT_CONFIGS=$(list_configs ".")
 echo "Found: $ROOT_CONFIGS"
-matched=0
+build_logs="$(mktemp -d)"
+trap 'rm -rf "$build_logs"' EXIT
+build_configs=()
+build_pids=()
 for config in $ROOT_CONFIGS; do
   if [ -n "$PROFILE" ] && [ "${config%%.*}" != "$PROFILE" ]; then
     continue
   fi
-  matched=1
-  build_dry_run "." "$config"
+  build_dry_run "." "$config" >"${build_logs}/${config}.log" 2>&1 &
+  build_configs+=("$config")
+  build_pids+=("$!")
+done
+if [ "${#build_configs[@]}" -eq 0 ]; then
+  echo "❌ Unknown profile '${PROFILE}'. Available: ${ROOT_CONFIGS}"
+  exit 1
+fi
+echo "Building in parallel: ${build_configs[*]}"
+failed_builds=()
+for i in "${!build_configs[@]}"; do
+  wait "${build_pids[$i]}" || failed_builds+=("${build_configs[$i]}")
+  cat "${build_logs}/${build_configs[$i]}.log"
   echo ""
 done
-if [ "$matched" -eq 0 ]; then
-  echo "❌ Unknown profile '${PROFILE}'. Available: ${ROOT_CONFIGS}"
+if [ "${#failed_builds[@]}" -ne 0 ]; then
+  printf '❌ Build failed: %s\n' "${failed_builds[@]}" >&2
   exit 1
 fi
 

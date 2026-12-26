@@ -3,9 +3,10 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+scripts="$(git ls-files '.agents/skills/*/scripts/*' 'modules/agents/skills/*/scripts/*' | grep -v '\.test\.sh$')"
 corpus="$(mktemp)"
 trap 'rm -f "$corpus"' EXIT
-git grep -n -I '' -- . ':!design.md' ':!*/design.md' >"$corpus"
+git grep -n -I -F -f <(sed 's|.*/||' <<<"$scripts") -- . ':!design.md' ':!*/design.md' >"$corpus" || true
 
 unreferenced=()
 while IFS= read -r script; do
@@ -20,7 +21,7 @@ while IFS= read -r script; do
   callers="$(grep -F -- "$name" "$corpus" | grep -vE "^(${script//./\\.}|${own_test//./\\.}):" || true)"
   if grep -qE "${by_path}|${by_sibling}" <<<"$callers"; then continue; fi
   unreferenced+=("$script")
-done < <(git ls-files '.agents/skills/*/scripts/*' 'modules/agents/skills/*/scripts/*' | grep -v '\.test\.sh$')
+done <<<"$scripts"
 
 if [ "${#unreferenced[@]}" -gt 0 ]; then
   for script in "${unreferenced[@]}"; do

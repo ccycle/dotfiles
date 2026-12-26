@@ -117,8 +117,7 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
 
 ## Known Constraints
 
-- CI runs every tape in `--check` mode
-  ([tui-snapshots.yaml](../../../.forgejo/workflows/tui-snapshots.yaml)). Locally,
+- CI does not run the tapes. Locally,
   [verify-change](../verify-change/SKILL.md) runs every herdr tape in
   `--check` mode when the change touches the herdr config, herdr-attachments, or this suite.
 - `--check` needs the checkout directory named after its branch (herdr worktree layout).

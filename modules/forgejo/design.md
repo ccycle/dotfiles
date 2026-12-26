@@ -71,22 +71,25 @@ until a kickstart re-declared. A `runnerLabels` change therefore takes
 effect when the runner restarts and declares, not when the bootstrap
 re-runs.
 
-**`runnerCapacity` is sized to one push's workflows plus burst headroom, not to the host.**
+**`runnerCapacity` is sized to two concurrent pushes' workflows, not to the host.**
 Measured on 2026-11-29, no run ever overlapped another under the
 generated default of one job at a time, so the seconds-long lint and
-md-links jobs queued behind the minute-long verify job. It was initially
-raised to 3 for the 3 workflows present then, and raised to 5 once a
-4th workflow (`script-tests.yaml`) left `lint` and `md-links` waiting
-p50=182–192s in queue: 4 slots let all workflows of one push start
-together, and the 5th lets a fast check from a second concurrent push
-start without queuing behind `verify` or `script-tests`. The cost is
-that `verify` jobs of concurrent pushes can run at once, and each one's
-`nix build` asks the shared nix-daemon for every core (`max-jobs`
-auto, `cores` 0). That is accepted because the evaluated systems are
-mostly substituted from Attic, the `cancel-in-progress` groups drop
-superseded runs of the same ref, and an overloaded CPU only slows jobs
-down, which is no worse than the queue wait it replaces. Raise the
-value further only after measurement shows queue wait with all slots busy.
+md-links jobs queued behind the minute-long verify job. Capacity went
+to 3, then to 5 for a 4th workflow (`script-tests.yaml`). On 2026-12-26
+a push started 6 workflows on 5 slots, 138 of the last 190 runs
+overlapped another, and every workflow waited in queue (p90 148–188s,
+max 361s for verify) even for 8–16s jobs, so push to all-green took p50
+268s and p90 611s. The tape workflow was then dropped and lint and
+md-links folded into one job, leaving at most 4 jobs per push; 8 slots
+let two pushes run every job at once. The cost is that `verify` jobs of
+concurrent pushes can run at once, and each one's `nix build` asks the
+shared nix-daemon for every core (`max-jobs` auto, `cores` 0). That is
+accepted because the host has 14 cores and 64 GiB, the evaluated
+systems are mostly substituted from Attic, the `cancel-in-progress`
+groups drop superseded runs of the same ref, and an overloaded CPU only
+slows jobs down, which is no worse than the queue wait it replaces.
+Raise the value further only after measurement shows queue wait with
+all slots busy.
 
 **Workflows skip pushes to `main` (`branches-ignore: [main]`).**
 `main` refuses direct pushes and allows only fast-forward merges, so
