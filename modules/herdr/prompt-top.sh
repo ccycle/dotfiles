@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 trap 'exit 0' INT
+herdr=${HERDR_BIN_PATH:?run from a herdr keybinding, which sets HERDR_BIN_PATH; PATH is not used because the keybinding shell inherits whatever environment the herdr server started in}
 unsent="${XDG_STATE_HOME:-$HOME/.local/state}/herdr/prompt-top-unsent"
 
 if [[ ${1-} == --deliver ]]; then
@@ -8,11 +9,11 @@ if [[ ${1-} == --deliver ]]; then
   fail() {
     echo "$1" >>"$file.log"
     mv "$file" "$file.failed"
-    herdr notification show "Prompt not sent to top" --body "$1 (text kept in $file.failed)" --sound request
+    "$herdr" notification show "Prompt not sent to top" --body "$1 (text kept in $file.failed)" --sound request
     exit 1
   }
   pane=$("$(dirname "$0")/open-top.sh" --background 2>"$file.log") || fail "could not start a new top agent"
-  out=$(herdr agent prompt "$pane" "$(<"$file")" 2>&1) || fail "$out"
+  out=$("$herdr" agent prompt "$pane" "$(<"$file")" 2>&1) || fail "$out"
   rm "$file" "$file.log"
   exit 0
 fi

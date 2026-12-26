@@ -73,7 +73,7 @@ sys.stdout.buffer.write(screen)
 sys.exit(os.waitstatus_to_exitcode(status) & 0xFF)
 PY
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" HOLD="$tmp/hold" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
+export PATH="$tmp/bin:$PATH" HERDR_BIN_PATH="$tmp/bin/herdr" CALLS="$tmp/calls" HOLD="$tmp/hold" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color
 
 enter=$'\r' esc=$'\x1b' intr=$'\x03'
 
@@ -148,6 +148,10 @@ pkill -9 -f -- "--deliver $unsent"
 rm "$HOLD"
 run "$esc"
 check "a killed delivery is reported" grep -qF "$unsent" <<<"$out"
+
+rm -f "$unsent"/*
+HERDR_BIN_PATH= run 'idea' "$enter"
+check "refuses to run without HERDR_BIN_PATH" eval '[ "$status" -ne 0 ] && delivered && [ ! -s "$CALLS" ]'
 
 [ "$failures" -eq 0 ] && echo "all passed" || {
   echo "$failures failed"

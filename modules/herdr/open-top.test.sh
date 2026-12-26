@@ -30,7 +30,7 @@ case "$1 $2" in
 esac
 EOF
 chmod +x "$tmp/bin/herdr"
-export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls" WS_JSON="$tmp/ws.json" AG_JSON="$tmp/ag.json"
+export PATH="$tmp/bin:$PATH" HERDR_BIN_PATH="$tmp/bin/herdr" HOME="$tmp/home" CALLS="$tmp/calls" WS_JSON="$tmp/ws.json" AG_JSON="$tmp/ag.json"
 
 top_env() { printf "top_dir='%s'\ntop_kind='%s'\ntop_args=(%s)\n" "$1" "$2" "${3-}" >"$HOME/.config/herdr/top.env"; }
 workspaces() { printf '{"result":{"workspaces":[%s]}}' "$1" >"$WS_JSON"; }
@@ -105,6 +105,10 @@ agents ''
 top_env /work/repo claude
 run
 check "does not start an agent without top_args" not_called "agent start"
+
+top_env /work/repo claude --x
+: >"$CALLS"
+check "refuses to run without HERDR_BIN_PATH" bash -c '! HERDR_BIN_PATH= "$0" >/dev/null 2>&1 && [ ! -s "$CALLS" ]' "$here/open-top.sh"
 
 [ "$failures" -eq 0 ] && echo "all passed" || {
   echo "$failures failed"
