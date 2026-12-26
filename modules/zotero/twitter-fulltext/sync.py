@@ -8,7 +8,7 @@ import urllib.request
 
 ZOTERO = "https://api.zotero.org"
 FXTWITTER = "https://api.fxtwitter.com"
-TAG = "x-fulltext"
+TAG = "twitter-fulltext"
 STATUS_URL = re.compile(r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([^/?#]+)/status/(\d+)")
 FX_DELAY_SECONDS = 1.0
 ZOTERO_WRITE_BATCH = 50
@@ -45,7 +45,7 @@ def zotero_all(key, path):
 
 
 def fetch_post(user, status_id):
-    _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", {"User-Agent": "zotero-x-fulltext"})
+    _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", {"User-Agent": "zotero-twitter-fulltext"})
     data = json.loads(raw)
     if data.get("code") != 200 or "tweet" not in data:
         raise RuntimeError(f"fxtwitter answered {data.get('code')} {data.get('message')}")

@@ -32,7 +32,7 @@ def fake_api(fx_down):
         if url.startswith(f"{LIB}/items/top?since="):
             items = json.loads(fixture("zotero-items-top.json"))
             return {"Last-Modified-Version": "4500", "Total-Results": str(len(items))}, json.dumps(items).encode()
-        if url.startswith(f"{LIB}/items?itemType=note&tag=x-fulltext"):
+        if url.startswith(f"{LIB}/items?itemType=note&tag=twitter-fulltext"):
             return {"Last-Modified-Version": "4500", "Total-Results": "1"}, fixture("zotero-notes-tagged.json")
         if url.startswith("https://api.fxtwitter.com/"):
             fetched.append(url)
@@ -64,15 +64,15 @@ by_parent = {n["parentItem"]: n for n in posts}
 check("fxtwitter failure exits non-zero", rc == 1)
 check("fxtwitter failure leaves the item untouched", "CVRG5NFJ" not in by_parent)
 check("failed run does not advance the library version", not os.path.exists(state))
-check("new X item gets a tagged note", "TR333HK2" in by_parent and by_parent["TR333HK2"]["tags"] == [{"tag": "x-fulltext"}])
+check("new Twitter item gets a tagged note", "TR333HK2" in by_parent and by_parent["TR333HK2"]["tags"] == [{"tag": "twitter-fulltext"}])
 note = by_parent.get("TR333HK2", {}).get("note", "")
 check("note carries the full post text beyond the stored title", "最大でも以下の5つしか与えない" in note and len(note) > 600)
 check("note carries author, date and post URL", "(@cu30rry_)" in note and "Dec 22" in note and 'href="https://x.com/cu30rry_/status/2135322203365220688"' in note)
 check("note carries the quoted post", "<blockquote>" in note and "ClaudeDevs" in note)
 article = by_parent.get("9N97JXK4", {}).get("note", "")
-check("X article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
+check("Twitter article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
 check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_parent and not any("bcherny" in u for u in fetched))
-check("non-X item is ignored", "5HA9VBMH" not in by_parent)
+check("non-Twitter item is ignored", "5HA9VBMH" not in by_parent)
 
 posts, fetched = fake_api(fx_down=False)
 rc = sync.run("test-key", state)

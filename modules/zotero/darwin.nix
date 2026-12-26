@@ -1,5 +1,5 @@
 { ... }:
 
 {
-  imports = [ ./x-fulltext/darwin.nix ];
+  imports = [ ./twitter-fulltext/darwin.nix ];
 }

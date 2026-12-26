@@ -164,7 +164,7 @@
   };
   services.monitoring.agentBlockers.enable = true;
   services.monitoring.doraMetrics.enable = true;
-  services.zoteroXFulltext.enable = true;
+  services.zoteroTwitterFulltext.enable = true;
 
   # log-only (the default) - decisions get logged and reviewable on the
   # Self-Healing Grafana dashboard, nothing executes yet. propose-fix-pr

@@ -1,8 +1,8 @@
-# Zotero X Full-Text Design
+# Zotero Twitter Full-Text Design
 
 ## Purpose
 
-X posts saved to Zotero from the iOS app or the web library arrive as items with a title cut near 280 characters and no children, so long posts and X articles cannot be found by their full text. This job adds the full text as a child note, server-side, so nothing changes in how the user saves posts.
+Twitter posts saved to Zotero from the iOS app or the web library arrive as items with a title cut near 280 characters and no children, so long posts and Twitter articles cannot be found by their full text. This job adds the full text as a child note, server-side, so nothing changes in how the user saves posts.
 
 ## Non-Goals
 
@@ -27,6 +27,6 @@ X posts saved to Zotero from the iOS app or the web library arrive as items with
 
 ## Constraints
 
-- The text comes from fxtwitter (`api.fxtwitter.com`), an unauthenticated third-party service that scrapes X. It can disappear, be rate-limited, or change its JSON shape without notice. Any of these makes every new X item fail: the job exits non-zero, the alert fires, the items stay without notes, and they are filled in once fxtwitter works again. A deleted or private post keeps failing until it is silenced as described above.
+- The text comes from fxtwitter (`api.fxtwitter.com`), an unauthenticated third-party service that scrapes Twitter. It can disappear, be rate-limited, or change its JSON shape without notice. Any of these makes every new Twitter item fail: the job exits non-zero, the alert fires, the items stay without notes, and they are filled in once fxtwitter works again. A deleted or private post keeps failing until it is silenced as described above.
 - Whether fxtwitter returns the complete text of every long post was only spot-checked against posts whose stored title was shorter.
 - The Web API key needs write access to the user's library and lives in sops: a launchd job cannot use the bws-agent path because that needs an unlocked rbw.
