@@ -20,4 +20,5 @@ Ctrl+B
 Wait+Screen /PREFIX/
 Type "/"
 Wait+Screen /Search session content/
+Wait+Screen@30s /\(36\)[^\n]*\n *│ +│ *\n[^\n]*Workspace overview/
 Sleep 3s
