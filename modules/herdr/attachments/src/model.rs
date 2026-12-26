@@ -180,7 +180,7 @@ impl PrStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tone {
     Attention,
     Comments,
@@ -415,9 +415,15 @@ pub struct PickerState {
 }
 
 pub fn primary_pr_link(entry: &Entry) -> Option<&Link> {
-    entry.links.iter().find(|item| {
-        item.kind == LinkKind::Pr && item.link_ref.as_deref().is_some_and(|r| !r.is_empty())
-    })
+    let prs = || {
+        entry.links.iter().filter(|item| {
+            item.kind == LinkKind::Pr && item.link_ref.as_deref().is_some_and(|r| !r.is_empty())
+        })
+    };
+    prs()
+        .filter(|l| l.pr_state.is_some_and(|s| !s.is_terminal()))
+        .min_by_key(|l| pr_headline(l.pr_state, l.pr_status.as_ref()).map(|(_, tone)| tone))
+        .or_else(|| prs().next())
 }
 
 pub fn compute_badge(entry: &Entry) -> Option<String> {
@@ -536,6 +542,54 @@ mod tests {
             badge_tokens(&entry).get("pr_inactive").map(String::as_str),
             Some("PR#9 +2")
         );
+    }
+
+    fn pr(n: u32, state: PrState) -> Link {
+        link(
+            &format!("https://github.com/o/r/pull/{n}"),
+            LinkKind::Pr,
+            Some(&format!("PR#{n}")),
+            Some(state),
+        )
+    }
+
+    #[test]
+    fn badge_prefers_open_pr_over_terminal() {
+        let mut entry = empty_entry();
+        entry.links = vec![pr(1, PrState::Merged), pr(2, PrState::Open)];
+        assert_eq!(compute_badge(&entry).as_deref(), Some("PR#2 +1"));
+        assert_eq!(
+            badge_tokens(&entry),
+            BTreeMap::from([("pr_inactive".to_string(), "PR#2 +1".to_string())])
+        );
+
+        entry.links = vec![pr(1, PrState::Closed), pr(2, PrState::Merged)];
+        assert_eq!(compute_badge(&entry).as_deref(), Some("PR#1 +1"));
+    }
+
+    #[test]
+    fn badge_prefers_open_pr_needing_action() {
+        let mut entry = empty_entry();
+        let mut ready = pr(1, PrState::Open);
+        ready.pr_status = Some(status(
+            Review::Approved,
+            Mergeability::Mergeable,
+            Ci::Passing,
+            false,
+        ));
+        let mut failing = pr(2, PrState::Open);
+        failing.pr_status = Some(status(
+            Review::Approved,
+            Mergeability::Mergeable,
+            Ci::Failing,
+            false,
+        ));
+        entry.links = vec![ready, failing];
+        assert_eq!(compute_badge(&entry).as_deref(), Some("PR#2 +1"));
+        assert!(badge_tokens(&entry).contains_key("pr_attention"));
+
+        entry.links = vec![pr(3, PrState::Open), pr(4, PrState::Open)];
+        assert_eq!(compute_badge(&entry).as_deref(), Some("PR#3 +1"));
     }
 
     fn status(
