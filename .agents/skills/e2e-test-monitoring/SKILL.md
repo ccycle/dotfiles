@@ -73,3 +73,4 @@ Run from anywhere inside the repository (any worktree):
   test time - every job except `job="prometheus"` may legitimately
   report down, and that's not treated as a failure (see design.md).
 - For ad-hoc Grafana render checks, `chrome --headless --screenshot` returns a page with no panels (virtual time ends before panels load); use the Playwright install in `modules/monitoring/tests/e2e/node_modules` (populated by the first run of this suite).
+  A check that needs real data does not belong in this stack, which starts empty: screenshot a [branch preview](../branch-preview/SKILL.md) instead.
