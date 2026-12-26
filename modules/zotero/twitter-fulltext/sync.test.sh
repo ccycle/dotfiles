@@ -21,7 +21,7 @@ DELETED_POST = "https://api.fxtwitter.com/tom_jerry1088/status/21232357036771740
 
 
 def fake_api(fx_down):
-    posts, fetched, calls = [], [], []
+    posts, fetched, calls, sinces = [], [], [], []
 
     def request(method, url, headers, body=None):
         assert headers.get("Zotero-API-Key", "test-key") == "test-key", headers
@@ -33,6 +33,7 @@ def fake_api(fx_down):
         if url == "https://api.zotero.org/keys/current":
             return {}, b'{"userID": 12345}'
         if url.startswith(f"{LIB}/items/top?since="):
+            sinces.append(url.split("since=")[1].split("&")[0])
             items = json.loads(fixture("zotero-items-top.json"))
             return {"Last-Modified-Version": "4500", "Total-Results": str(len(items))}, json.dumps(items).encode()
         if url.startswith(f"{LIB}/items?itemType=note&tag=twitter-fulltext"):
@@ -54,7 +55,7 @@ def fake_api(fx_down):
         raise AssertionError(f"unexpected request {method} {url}")
 
     sync.request = request
-    return posts, fetched, calls
+    return posts, fetched, calls, sinces
 
 
 failures = 0
@@ -68,7 +69,7 @@ def check(name, cond):
 
 state = os.path.join(work, "state", "version")
 
-posts, fetched, calls = fake_api(fx_down=True)
+posts, fetched, calls, sinces = fake_api(fx_down=True)
 rc = sync.run("test-key", state)
 by_parent = {n["parentItem"]: n for n in posts}
 check("fxtwitter failure exits non-zero", rc == 1)
@@ -85,12 +86,21 @@ check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_paren
 check("non-Twitter item is ignored", "5HA9VBMH" not in by_parent)
 check("deleted post gets no note", "EQNAP9GD" not in by_parent)
 
-posts, fetched, calls = fake_api(fx_down=False)
+posts, fetched, calls, sinces = fake_api(fx_down=False)
 rc = sync.run("test-key", state)
 check("rerun after recovery exits 0 although a post stays deleted", rc == 0 and "EQNAP9GD" not in {n["parentItem"] for n in posts})
 article = next((n["note"] for n in posts if n["parentItem"] == "9N97JXK4"), "")
 check("Twitter article body is rendered", "<h1>機能追加と機能削除の非対称性</h1>" in article and "<ul><li>" in article)
-check("rerun writes the state file", os.path.exists(state) and open(state).read().strip() == "4500")
+check("rerun writes the state file", os.path.exists(state) and open(state).read().split()[0] == "4500")
+
+posts, fetched, calls, sinces = fake_api(fx_down=False)
+sync.run("test-key", state)
+check("a later run the same day is incremental", sinces == ["4500"])
+
+open(state, "w").write("4500\n2000-01-01\n")
+posts, fetched, calls, sinces = fake_api(fx_down=False)
+sync.run("test-key", state)
+check("the first run of a day retries every item without a note", sinces == ["0"] and any("tom_jerry1088" in u for u in fetched))
 
 sys.exit(failures)
 EOF

@@ -1,3 +1,4 @@
+import datetime
 import html
 import json
 import os
@@ -110,7 +111,10 @@ def note_html(url, post):
 def run(key, state_file):
     _, me = zotero(key, "GET", "/keys/current")
     lib = f"/users/{me['userID']}"
-    since = open(state_file).read().strip() if os.path.exists(state_file) else "0"
+    saved = open(state_file).read().split() if os.path.exists(state_file) else []
+    today = datetime.date.today().isoformat()
+    full_pass_done = saved[1:2] == [today]
+    since = saved[0] if saved and full_pass_done else "0"
     version, items = zotero_all(key, f"{lib}/items/top?since={since}")
     _, tagged = zotero_all(key, f"{lib}/items?itemType=note&tag={TAG}")
     done = {n["data"].get("parentItem") for n in tagged}
@@ -151,7 +155,7 @@ def run(key, state_file):
         return 1
     os.makedirs(os.path.dirname(state_file), exist_ok=True)
     with open(state_file + ".tmp", "w") as f:
-        f.write(f"{version}\n")
+        f.write(f"{version}\n{today}\n")
     os.replace(state_file + ".tmp", state_file)
     return 0
 
