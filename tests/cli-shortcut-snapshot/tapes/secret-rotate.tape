@@ -16,7 +16,7 @@ Enter
 Wait+Screen@60s /FIXTURE-READY\n/
 Type "clear"
 Enter
-Sleep 500ms
+Wait+Screen /\A\$\s*\z/
 Show
 
 Type ".agents/skills/credentials-manager/scripts/secret-rotate.sh --key other --from-prompt --no-rebuild modules/demo/secrets.yaml"

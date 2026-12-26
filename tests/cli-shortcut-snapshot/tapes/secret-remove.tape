@@ -16,7 +16,7 @@ Enter
 Wait+Screen@60s /FIXTURE-READY\n/
 Type "clear"
 Enter
-Sleep 500ms
+Wait+Screen /\A\$\s*\z/
 Show
 
 Type "yq 'keys' modules/demo/secrets.yaml"

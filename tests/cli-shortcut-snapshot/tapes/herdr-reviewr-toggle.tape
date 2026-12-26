@@ -14,7 +14,7 @@ Set Height 700
 Hide
 Type `cd "$(mktemp -d)" && git init -q -b demo && printf 'hello\nreviewr\n' >greeting.txt && clear`
 Enter
-Sleep 500ms
+Wait+Screen /\A\s*[^\n]{1,20}\s*\z/
 Show
 
 Type "herdr --session $SESSION_NAME"
@@ -25,5 +25,5 @@ Sleep 2s
 Ctrl+B
 Wait+Screen /PREFIX/
 Ctrl+R
-Wait+Screen /\[uncommitted\]/
+Wait+Screen /1 changed +\+2/
 Sleep 1s
