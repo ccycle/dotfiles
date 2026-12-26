@@ -1,0 +1,13 @@
+{
+  "status": {
+    "type": "tombstone",
+    "provider": "twitter",
+    "reason": "private",
+    "message": "This post is from a private account",
+    "id": "2100419470397153346",
+    "url": "https://x.com/i/status/2100419470397153346"
+  },
+  "thread": null,
+  "author": null,
+  "code": 404
+}

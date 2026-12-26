@@ -17,10 +17,18 @@ sync.WAYBACK_DELAY_SECONDS = 0
 sync.ZOTERO_WRITE_BATCH = 1
 fixture = lambda name: open(os.path.join(here, "fixtures", name), "rb").read()
 LIB = "https://api.zotero.org/users/12345"
-FAILING_POST = "https://api.fxtwitter.com/rS_alonewolf/status/2135389902690787621"
-DELETED_POST = "https://api.fxtwitter.com/tom_jerry1088/status/2123235703677174007"
+FX = "https://api.fxtwitter.com/2/thread/"
+FAILING_POST = FX + "2135389902690787621"
+DELETED_POST = FX + "2123235703677174007"
+DELETED_AFTER_NOTE = FX + "1111111111111111111"
 ARCHIVED_POSTS = {"wint7": "1443881410834558982", "ken5scal": "1794896303153094693", "voluntas": "1633672429490020352"}
-PRIVATE_POST = "https://api.fxtwitter.com/sadnessOjisan/status/1798272112165302745"
+PRIVATE_POSTS = {FX + "1798272112165302745", FX + "2100419470397153346"}
+THREADS = {
+    FX + "2051081853738828257": "fxtwitter-thread-article.json",
+    FX + "2077677183783551034": "fxtwitter-thread-multi.json",
+    FX + "2081141378051125586": "fxtwitter-thread-mid.json",
+    FX + "20": "fxtwitter-thread-single.json",
+}
 CDX = "https://web.archive.org/cdx/search/cdx?url=twitter.com/"
 
 
@@ -41,23 +49,22 @@ def fake_api(fx_down, archive_down=False):
             items = json.loads(fixture("zotero-items-top.json"))
             return {"Last-Modified-Version": "4500", "Total-Results": str(len(items))}, json.dumps(items).encode()
         if url.startswith(f"{LIB}/items?itemType=note&tag=twitter-fulltext"):
-            return {"Last-Modified-Version": "4500", "Total-Results": "1"}, fixture("zotero-notes-tagged.json")
+            notes = fixture("zotero-notes-tagged.json")
+            return {"Last-Modified-Version": "4500", "Total-Results": str(len(json.loads(notes)))}, notes
         if url.startswith("https://api.fxtwitter.com/"):
             fetched.append(url)
             calls.append("fx")
             if url == FAILING_POST and fx_down:
                 raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"<html>route gone</html>"))
-            if url == PRIVATE_POST:
-                raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(b'{"code":401,"message":"PRIVATE_TWEET","tweet":null}'))
-            if url == DELETED_POST or any(f"/{u}/status/{i}" in url for u, i in ARCHIVED_POSTS.items()):
-                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(fixture("fxtwitter-not-found.json")))
-            if url.endswith("/ryuzee/status/2051081853738828257"):
-                if fx_down:
-                    malformed = json.loads(fixture("fxtwitter-article.json"))
-                    del malformed["tweet"]["author"]
-                    return {}, json.dumps(malformed).encode()
-                return {}, fixture("fxtwitter-article.json")
-            return {}, fixture("fxtwitter-note-tweet.json")
+            if url in PRIVATE_POSTS:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(fixture("fxtwitter-thread-private.json")))
+            if url in (DELETED_POST, DELETED_AFTER_NOTE) or url[len(FX):] in ARCHIVED_POSTS.values():
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(fixture("fxtwitter-thread-not-found.json")))
+            if url == FX + "2051081853738828257" and fx_down:
+                malformed = json.loads(fixture("fxtwitter-thread-article.json"))
+                del malformed["status"]["author"]
+                return {}, json.dumps(malformed).encode()
+            return {}, fixture(THREADS.get(url, "fxtwitter-thread-note-tweet.json"))
         if url.startswith("https://web.archive.org/"):
             archive.append(url)
             if archive_down:
@@ -98,18 +105,30 @@ by_parent = {n["parentItem"]: n for n in posts}
 check("fxtwitter failure exits non-zero", rc == 1)
 check("fxtwitter failure leaves the item untouched", "CVRG5NFJ" not in by_parent)
 check("failed run does not advance the library version", not os.path.exists(state))
-check("new Twitter item gets a tagged note", "TR333HK2" in by_parent and by_parent["TR333HK2"]["tags"] == [{"tag": "twitter-fulltext"}])
+check("new Twitter item gets a note tagged as done with its thread", "TR333HK2" in by_parent and by_parent["TR333HK2"]["tags"] == [{"tag": "twitter-fulltext"}, {"tag": "twitter-fulltext-thread"}] and "key" not in by_parent["TR333HK2"])
 note = by_parent.get("TR333HK2", {}).get("note", "")
 check("note carries the full post text beyond the stored title", "最大でも以下の5つしか与えない" in note and len(note) > 600)
 check("note carries author, date and post URL", "(@cu30rry_)" in note and "Dec 22" in note and 'href="https://x.com/cu30rry_/status/2135322203365220688"' in note)
 check("note carries the quoted post", "<blockquote>" in note and "ClaudeDevs" in note)
 check("malformed post fails only its own item", "9N97JXK4" not in by_parent)
 check("notes are written while fetching, not only at the end", "POST" in calls and calls.index("POST") < len(calls) - 1 - calls[::-1].index("fx"))
-check("item with an existing tagged note is skipped", "QR8Z3ZZC" not in by_parent and not any("bcherny" in u for u in fetched))
+check("item whose note already has the thread is skipped", "QR8Z3ZZC" not in by_parent and not any(u.endswith("/2135821781680509089") for u in fetched))
+check("only the thread endpoint is called, once per item", all(u.startswith(FX) for u in fetched) and len(fetched) == len(set(fetched)))
+mz = by_parent.get("MZTHRD01", {})
+check("backfill updates the existing note in place", mz.get("key") == "NOTEMZTH" and mz.get("version") == 4400 and mz.get("tags") == [{"tag": "twitter-fulltext"}, {"tag": "twitter-fulltext-thread"}])
+thread_ids = [p["id"] for p in json.loads(fixture("fxtwitter-thread-multi.json"))["thread"]]
+links = [mz.get("note", "").find(f'<hr/><p><a href="https://x.com/mizchi/status/{i}"') for i in thread_ids]
+check("backfilled note carries every thread post in order, each with its link", min(links) > 0 and links == sorted(links))
+mid = by_parent.get("HKMID001", {}).get("note", "")
+check("mid-thread save includes the earlier and later posts", 0 < mid.find('<hr/><p><a href="https://x.com/himkt/status/2080638814746517828') < mid.find('<hr/><p><a href="https://x.com/himkt/status/2081141378051125586') < mid.find('<hr/><p><a href="https://x.com/himkt/status/2081149343994904743'))
+jack = by_parent.get("JACK0020", {})
+check("single-post backfill only adds the marker tag", jack.get("key") == "NOTEJACK" and jack.get("note") == "<p>jack note from before threads</p>" and {"tag": "twitter-fulltext-thread"} in jack.get("tags", []))
+check("backfill of a post deleted since its note keeps the note and skips the archive", DELETED_AFTER_NOTE in fetched and "OLDGONE1" not in by_parent and not any("gone_user" in u for u in archive))
+check("v2 private tombstone gets no note and no archive lookup", "PRIV0001" not in by_parent and not any("2100419470397153346" in u for u in archive))
 check("non-Twitter item is ignored", "5HA9VBMH" not in by_parent)
 check("deleted post whose capture shows another post gets no note", "EQNAP9GD" not in by_parent and any("tom_jerry1088" in u for u in archive))
 wint7 = by_parent.get("RXHPFNQ7", {}).get("note", "")
-check("deleted post is recovered from an archived page", "確かにIOを値として扱えると関数型プログラミングっぽい #func_party</p>" in wint7 and "(@wint7)" in wint7 and "captured 2021-10-01" in wint7 and by_parent["RXHPFNQ7"]["tags"] == [{"tag": "twitter-fulltext"}])
+check("deleted post is recovered from an archived page", "確かにIOを値として扱えると関数型プログラミングっぽい #func_party</p>" in wint7 and "(@wint7)" in wint7 and "captured 2021-10-01" in wint7 and by_parent["RXHPFNQ7"]["tags"] == [{"tag": "twitter-fulltext"}, {"tag": "twitter-fulltext-thread"}])
 ken = by_parent.get("NIFKA9JA", {}).get("note", "")
 check("deleted post is recovered from an archived API answer", "Postmanが５月にクラウドオンリーに移行した" in ken and "(@ken5scal)" in ken and "2024-05-27T01:00:00.000Z" in ken)
 check("gzip-encoded archived page is decoded", "ラーメン代稼ぎ" in by_parent.get("AW5IXMTF", {}).get("note", ""))
@@ -130,7 +149,7 @@ check("a later run the same day is incremental", sinces == ["4500"])
 open(state, "w").write("4500\n2000-01-01\n")
 posts, fetched, calls, sinces, archive = fake_api(fx_down=False)
 sync.run("test-key", state)
-check("the first run of a day retries every item without a note", sinces == ["0"] and any("tom_jerry1088" in u for u in fetched))
+check("the first run of a day retries every item without a note", sinces == ["0"] and DELETED_POST in fetched)
 
 sys.exit(failures)
 EOF

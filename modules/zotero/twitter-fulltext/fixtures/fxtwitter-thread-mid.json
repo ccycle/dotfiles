@@ -1,0 +1,49 @@
+{
+  "code": 200,
+  "status": {
+    "id": "2081141378051125586",
+    "url": "https://x.com/himkt/status/2081141378051125586",
+    "created_at": "Sat Jul 25 22:15:44 +0000 2026",
+    "text": "少しわかった...はずなのでここに。\n\ngigatoken が爆速なのは\n\n(1) tokenizer ごとの pretokenize 規則を SIMD [1] + bit 演算の組み合わせで表現して高速化 [2] し、\n\n(2) pretoken に対する BPE を大規模にキャッシュしている[3]\n\nからで、単に BPE を爆速にした～みたいな話ではない（そういうのもあるのかな？）。\n\n[1]: 64バイトずつ文字種の判定してるやつ:\nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/pretokenize/fast/cl100k_family.rs#L199-L253\n\n[2]: [1] で判定した情報をもとに bit 演算で pretoken （の境界）を確定してるやつ\nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/pretokenize/fast/cl100k_family.rs#L373-L585\n\n[3]: 短いpretoken専用の pretoken -> [token] のキャッシュ: \nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/bpe/pretoken_cache.rs\n\nトークナイザ（family）ごとに pretoken 境界を決めるやつを実装しているのパワー過ぎてすごい。エンジニアリングを感じる",
+    "author": {
+      "name": "himako",
+      "screen_name": "himkt"
+    }
+  },
+  "thread": [
+    {
+      "id": "2080638814746517828",
+      "url": "https://x.com/himkt/status/2080638814746517828",
+      "created_at": "Fri Jul 24 12:58:44 +0000 2026",
+      "text": "爆速トークナイザ gigatoken、マジで爆速っぽくてすごいけど何するとこんな速度変わるの\nhttps://github.com/marcelroed/gigatoken",
+      "author": {
+        "name": "himako",
+        "screen_name": "himkt"
+      }
+    },
+    {
+      "id": "2081141378051125586",
+      "url": "https://x.com/himkt/status/2081141378051125586",
+      "created_at": "Sat Jul 25 22:15:44 +0000 2026",
+      "text": "少しわかった...はずなのでここに。\n\ngigatoken が爆速なのは\n\n(1) tokenizer ごとの pretokenize 規則を SIMD [1] + bit 演算の組み合わせで表現して高速化 [2] し、\n\n(2) pretoken に対する BPE を大規模にキャッシュしている[3]\n\nからで、単に BPE を爆速にした～みたいな話ではない（そういうのもあるのかな？）。\n\n[1]: 64バイトずつ文字種の判定してるやつ:\nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/pretokenize/fast/cl100k_family.rs#L199-L253\n\n[2]: [1] で判定した情報をもとに bit 演算で pretoken （の境界）を確定してるやつ\nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/pretokenize/fast/cl100k_family.rs#L373-L585\n\n[3]: 短いpretoken専用の pretoken -> [token] のキャッシュ: \nhttps://github.com/marcelroed/gigatoken/blob/34a1599f0c0ae7d7cd0d1c530e6522320158b360/src/bpe/pretoken_cache.rs\n\nトークナイザ（family）ごとに pretoken 境界を決めるやつを実装しているのパワー過ぎてすごい。エンジニアリングを感じる",
+      "author": {
+        "name": "himako",
+        "screen_name": "himkt"
+      }
+    },
+    {
+      "id": "2081149343994904743",
+      "url": "https://x.com/himkt/status/2081149343994904743",
+      "created_at": "Sat Jul 25 22:47:24 +0000 2026",
+      "text": "pretokenize にそこそこ大きく依存しているというか、 sentencepiece ベースのトークナイザに最適化されていないというのの意味が理解できたように思う。多分...。",
+      "author": {
+        "name": "himako",
+        "screen_name": "himkt"
+      }
+    }
+  ],
+  "author": {
+    "name": "himako",
+    "screen_name": "himkt"
+  }
+}

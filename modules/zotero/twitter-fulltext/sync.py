@@ -15,12 +15,12 @@ FXTWITTER = "https://api.fxtwitter.com"
 WAYBACK = "https://web.archive.org"
 USER_AGENT = {"User-Agent": "zotero-twitter-fulltext"}
 TAG = "twitter-fulltext"
+THREAD_TAG = "twitter-fulltext-thread"
 STATUS_URL = re.compile(r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([^/?#]+)/status/(\d+)")
 FX_DELAY_SECONDS = 1.0
 WAYBACK_DELAY_SECONDS = 5.0
 WAYBACK_MAX_CAPTURES = 3
 WAYBACK_MIMETYPES = {"text/html", "application/json"}
-FX_UNAVAILABLE = {(404, "NOT_FOUND"), (401, "PRIVATE_TWEET")}
 ZOTERO_WRITE_BATCH = 50
 LIST_TAGS = {"unordered-list-item": "ul", "ordered-list-item": "ol"}
 BLOCK_TAGS = {"header-one": "h2", "header-two": "h3", "header-three": "h4", "blockquote": "blockquote", "code-block": "pre"}
@@ -60,21 +60,24 @@ class Unavailable(Exception):
         self.code = code
 
 
-def fetch_post(user, status_id):
+def fetch_thread(status_id):
     try:
-        _, raw = request("GET", f"{FXTWITTER}/{user}/status/{status_id}", USER_AGENT)
+        _, raw = request("GET", f"{FXTWITTER}/2/thread/{status_id}", USER_AGENT)
     except urllib.error.HTTPError as e:
         try:
-            message = json.loads(e.read()).get("message")
+            body = json.loads(e.read())
         except ValueError:
             raise e from None
-        if (e.code, message) in FX_UNAVAILABLE:
-            raise Unavailable(e.code) from None
+        if e.code == 404 and isinstance(body, dict) and "thread" in body and body["thread"] is None:
+            tombstone = body.get("status") or {}
+            raise Unavailable(401 if tombstone.get("reason") == "private" else 404) from None
         raise
     data = json.loads(raw)
-    if data.get("code") != 200 or "tweet" not in data:
+    if data.get("code") != 200 or not data.get("status") or not isinstance(data.get("thread"), list):
         raise RuntimeError(f"fxtwitter answered {data.get('code')} {data.get('message')}")
-    return data["tweet"]
+    status = data["status"]
+    own = [p for p in data["thread"] if p["author"]["screen_name"] == status["author"]["screen_name"]]
+    return status, own or [status]
 
 
 class OpenGraph(HTMLParser):
@@ -120,7 +123,7 @@ def archived_note(url, user, status_id):
         if post:
             captured = f"{timestamp[:4]}-{timestamp[4:6]}-{timestamp[6:8]}"
             source = f"{WAYBACK}/web/{timestamp}/{original}"
-            return note_html(url, post) + f'<p>Recovered from the Internet Archive, captured {captured}: <a href="{esc(source)}">{esc(source)}</a></p>'
+            return note_html(url, post, [post]) + f'<p>Recovered from the Internet Archive, captured {captured}: <a href="{esc(source)}">{esc(source)}</a></p>'
     return None
 
 
@@ -158,14 +161,22 @@ def post_body(post):
     return paragraphs(post["text"]) + (article_html(post["article"]) if post.get("article") else "")
 
 
-def note_html(url, post):
-    a = post["author"]
-    date = f" · {esc(post['created_at'])}" if post["created_at"] else ""
-    out = f'<p><a href="{esc(url)}">{esc(a["name"])} (@{esc(a["screen_name"])})</a>{date}</p>'
-    out += post_body(post)
+def post_with_quote(post):
+    out = post_body(post)
     q = post.get("quote")
     if q:
         out += f'<blockquote><p><a href="{esc(q["url"])}">{esc(q["author"]["name"])} (@{esc(q["author"]["screen_name"])})</a></p>{post_body(q)}</blockquote>'
+    return out
+
+
+def note_html(url, status, thread):
+    a = status["author"]
+    date = f" · {esc(status['created_at'])}" if status["created_at"] else ""
+    out = f'<p><a href="{esc(url)}">{esc(a["name"])} (@{esc(a["screen_name"])})</a>{date}</p>'
+    if len(thread) == 1:
+        return out + post_with_quote(status)
+    for p in thread:
+        out += f'<hr/><p><a href="{esc(p["url"])}">{esc(p["created_at"])}</a></p>{post_with_quote(p)}'
     return out
 
 
@@ -178,7 +189,7 @@ def run(key, state_file):
     since = saved[0] if saved and full_pass_done else "0"
     version, items = zotero_all(key, f"{lib}/items/top?since={since}")
     _, tagged = zotero_all(key, f"{lib}/items?itemType=note&tag={TAG}")
-    done = {n["data"].get("parentItem") for n in tagged}
+    notes = {n["data"].get("parentItem"): n for n in tagged}
     failures, written, archived, archive_errors, pending = 0, 0, 0, 0, []
 
     def flush():
@@ -193,30 +204,38 @@ def run(key, state_file):
     for item in items:
         url = item["data"].get("url", "")
         m = STATUS_URL.match(url)
-        if not m or item["key"] in done:
+        old = notes.get(item["key"])
+        if not m or (old and THREAD_TAG in {t["tag"] for t in old["data"]["tags"]}):
             continue
+        time.sleep(FX_DELAY_SECONDS)
+        thread = None
         try:
-            note = note_html(url, fetch_post(*m.groups()))
+            status, thread = fetch_thread(m.group(2))
+            note = note_html(url, status, thread)
         except Unavailable as gone:
             note = None
-            if gone.code == 404:
+            if gone.code == 404 and not old:
                 try:
                     note = archived_note(url, *m.groups())
                 except Exception as e:
                     print(f"{item['key']} {url}: Internet Archive: {type(e).__name__}: {e}", file=sys.stderr)
                     archive_errors += 1
             if note is None:
-                print(f"{item['key']} {url}: {gone}; skipped without a note", file=sys.stderr)
+                print(f"{item['key']} {url}: {gone}; skipped", file=sys.stderr)
                 continue
             archived += 1
         except Exception as e:
             print(f"{item['key']} {url}: {type(e).__name__}: {e}", file=sys.stderr)
             failures += 1
             continue
-        pending.append({"itemType": "note", "parentItem": item["key"], "note": note, "tags": [{"tag": TAG}]})
+        new = {"itemType": "note", "parentItem": item["key"], "note": note, "tags": [{"tag": TAG}, {"tag": THREAD_TAG}]}
+        if old:
+            new |= {"key": old["key"], "version": old["version"]}
+            if len(thread) == 1:
+                new["note"] = old["data"]["note"]
+        pending.append(new)
         if len(pending) >= ZOTERO_WRITE_BATCH:
             flush()
-        time.sleep(FX_DELAY_SECONDS)
     if pending:
         flush()
     print(f"since={since} items={len(items)} notes_written={written} from_archive={archived} archive_errors={archive_errors} failures={failures} library_version={version}")

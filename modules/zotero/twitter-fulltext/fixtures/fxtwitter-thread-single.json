@@ -1,0 +1,29 @@
+{
+  "code": 200,
+  "status": {
+    "id": "20",
+    "url": "https://x.com/jack/status/20",
+    "created_at": "Tue Mar 21 20:50:14 +0000 2006",
+    "text": "just setting up my twttr",
+    "author": {
+      "name": "jack",
+      "screen_name": "jack"
+    }
+  },
+  "thread": [
+    {
+      "id": "20",
+      "url": "https://x.com/jack/status/20",
+      "created_at": "Tue Mar 21 20:50:14 +0000 2006",
+      "text": "just setting up my twttr",
+      "author": {
+        "name": "jack",
+        "screen_name": "jack"
+      }
+    }
+  ],
+  "author": {
+    "name": "jack",
+    "screen_name": "jack"
+  }
+}

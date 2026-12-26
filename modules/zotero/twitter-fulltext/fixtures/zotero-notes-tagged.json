@@ -4,9 +4,61 @@
     "version": 4400,
     "data": {
       "key": "NOTEQR8Z",
+      "version": 4400,
       "itemType": "note",
       "parentItem": "QR8Z3ZZC",
       "note": "<p>earlier run</p>",
+      "tags": [
+        {
+          "tag": "twitter-fulltext"
+        },
+        {
+          "tag": "twitter-fulltext-thread"
+        }
+      ]
+    }
+  },
+  {
+    "key": "NOTEMZTH",
+    "version": 4400,
+    "data": {
+      "key": "NOTEMZTH",
+      "version": 4400,
+      "itemType": "note",
+      "parentItem": "MZTHRD01",
+      "note": "<p>single-post note from before threads</p>",
+      "tags": [
+        {
+          "tag": "twitter-fulltext"
+        }
+      ]
+    }
+  },
+  {
+    "key": "NOTEJACK",
+    "version": 4400,
+    "data": {
+      "key": "NOTEJACK",
+      "version": 4400,
+      "itemType": "note",
+      "parentItem": "JACK0020",
+      "note": "<p>jack note from before threads</p>",
+      "tags": [
+        {
+          "tag": "twitter-fulltext"
+        }
+      ]
+    }
+  },
+  {
+    "key": "NOTEGONE",
+    "version": 4400,
+    "data": {
+      "key": "NOTEGONE",
+      "version": 4400,
+      "itemType": "note",
+      "parentItem": "OLDGONE1",
+      "note": "<p>note written before the post was deleted</p>",
       "tags": [
         {
           "tag": "twitter-fulltext"
