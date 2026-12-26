@@ -21,6 +21,14 @@ lib.mkIf pkgs.stdenv.isDarwin (
 
     rbwLockTimeoutSeconds = 8 * 60 * 60;
 
+    # rbw always passes `--timeout 0` (https://github.com/doy/rbw/blob/1.15.0/src/pinentry.rs#L18)
+    # and pinentry-curses retries wgetch errors forever
+    # (https://github.com/gpg/pinentry/blob/pinentry-1.3.2/pinentry/pinentry-curses.c#L1566),
+    # so once its terminal is revoked it spins at 100% CPU. A later
+    # --timeout overrides rbw's and lets it exit.
+    pinentryCurses = ''"${pkgs.pinentry-curses}/bin/pinentry-curses" "$@" --timeout ${toString pinentryCursesTimeoutSeconds}'';
+    pinentryCursesTimeoutSeconds = 5 * 60;
+
     # rbw forwards PINENTRY_USER_DATA from the calling client on every
     # unlock/login/2FA request (see rbw::protocol::ENVIRONMENT_VARIABLES),
     # unlike SSH_TTY/SSH_CONNECTION, which the long-lived rbw-agent process
@@ -32,12 +40,12 @@ lib.mkIf pkgs.stdenv.isDarwin (
     pinentrySelector =
       if headless then
         pkgs.writeShellScript "pinentry-selector" ''
-          exec "${pkgs.pinentry-curses}/bin/pinentry-curses" "$@"
+          exec ${pinentryCurses}
         ''
       else
         pkgs.writeShellScript "pinentry-selector" ''
           case "''${PINENTRY_USER_DATA:-}" in
-            ssh) exec "${pkgs.pinentry-curses}/bin/pinentry-curses" "$@" ;;
+            ssh) exec ${pinentryCurses} ;;
             *) exec "${pkgs.pinentry_mac}/bin/pinentry-mac" "$@" ;;
           esac
         '';
