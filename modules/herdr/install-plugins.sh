@@ -17,6 +17,7 @@ plugins=(
   "herdr-omni mmjang/herdr-omni"
   "herdr.auto-title kryptamine/herdr-auto-title stable"
   "worktreeinclude untalfranfernandez/herdr-worktreeinclude"
+  "herdr-dagr aemrebarut/herdr-dagr v0.3.1"
 )
 
 local_plugins=(
@@ -76,4 +77,8 @@ for entry in "${plugins[@]}" "${local_plugins[@]}"; do
     exit 1
   fi
 done
+dagr_root=$(herdr plugin list --json | jq -er '.result.plugins[] | select(.plugin_id == "herdr-dagr") | .plugin_root')
+mkdir -p "$HOME/.local/share"
+ln -sfn "$dagr_root" "$HOME/.local/share/herdr-dagr"
+
 echo "herdr-install-plugins: all plugins installed"

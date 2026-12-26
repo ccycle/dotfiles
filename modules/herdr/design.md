@@ -17,6 +17,13 @@ They are also harmless when the plugin is not installed yet.
 The pi and antigravity-cli agent-state integrations stay in activation.
 `herdr integration install` only writes local files from the herdr binary already in the closure, so it has no network or upstream-build failure mode.
 
+## herdr-dagr Skill and Binary
+
+The `dagr-producer` skill and the `dagr` command it validates with resolve through `~/.local/share/herdr-dagr`, which the install script points at the plugin checkout herdr installed.
+The skill, the validator and the pane are then one revision, with no second pin to bump.
+Until the plugin is installed the links dangle.
+The release tag on the plugin entry avoids a Cargo build; changing it takes effect only after `herdr plugin uninstall herdr-dagr`, because installed plugins are never reinstalled.
+
 ## antigravity-cli Integration Guard
 
 `agy` panes resume after a herdr restart only if `hooks.json` in the antigravity-cli config directory runs herdr's hook script on `PreInvocation`, because that hook is what reports the conversation ID.
@@ -88,6 +95,7 @@ Registering the handler also needs an AppleScript applet and an explicit `lsregi
 
 Plugin versions are no longer declared or pinned in the repository.
 A fresh machine has no plugins until the install script runs, and each host can drift to whatever upstream version it last updated to.
+Entries with an explicit ref are the exception.
 This is accepted because plugins were never pinned before either: activation installed the latest upstream version.
 
 The config and scripts are out-of-store symlinks into the main checkout (`custom.dotfiles.dir`), not into the worktree being edited.

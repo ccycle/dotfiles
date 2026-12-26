@@ -49,6 +49,9 @@
 
   home.file.".local/bin/herdr-install-plugins".source = ./install-plugins.sh;
 
+  home.file.".local/bin/dagr".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.local/share/herdr-dagr/bin/dagr";
+
   home.activation.herdr-plugins-install = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     PATH="${herdrPackage}/bin:${pkgs.jq}/bin:/usr/bin:/bin:$PATH" \
       ${pkgs.bash}/bin/bash ${./install-plugins.sh} --activation

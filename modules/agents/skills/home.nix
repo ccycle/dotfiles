@@ -15,6 +15,10 @@ in
 {
   imports = [ ./html-report/home.nix ];
 
+  home.file = lib.genAttrs (map (dir: "${dir}/dagr-producer") targetDirs) (_: {
+    source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.local/share/herdr-dagr/skills/dagr-producer";
+  });
+
   home.activation.linkSkills = lib.mkIf (config.custom.dotfiles.dir != "") (
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       ${pkgs.bash}/bin/bash ${./link-skills.sh} ${lib.escapeShellArg config.custom.dotfiles.dir} ${lib.escapeShellArgs homeRelative}
