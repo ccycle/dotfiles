@@ -8,8 +8,8 @@ description: Pre-type a command into a new Herdr tab for the user to review and 
 Prepare a command in a separate Herdr tab, typed but not executed, so the user
 can review it and press Enter themselves.
 This is the Herdr-native form of the "human-only action" case in
-[ask-me-to-do](../ask-me-to-do/SKILL.md); follow that skill for how to phrase
-the question.
+[ask-me-to-do](../ask-me-to-do/SKILL.md).
+A handoff involves no question to the user.
 
 ## When to use
 
@@ -106,9 +106,9 @@ Fall back to the `!`-prefix suggestion from
    - `3` (still running at the timeout): tell the user in one line that it is
      still running, and start the same wait again. Never ask whether it has
      finished.
-   - `2` (never started): read the pane, then ask with AskUserQuestion,
-     stating what the pane shows, whether to wait longer, retype the command,
-     or abandon it.
+   - `2` (never started): read the pane. If the typed line is gone, type it
+     again (step 3). Tell the user in one line that the command is still
+     waiting in the tab, and start the same wait again.
    - `4` (the user closed the tab): treat it as declined and report that.
 
 6. **Read the result** once the wait exits 0:

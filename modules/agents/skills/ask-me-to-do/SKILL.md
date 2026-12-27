@@ -52,20 +52,19 @@ reach. Structure it to minimize the user's effort and the room for error:
 - Give the **exact** action: a copy-pasteable command, or a precise,
   minimal instruction ("click X", "run: `...`") — never a vague
   description like "check whether service Y is up."
-- State exactly what you need back:
-  - If the possible results are enumerable, present them as
-    AskUserQuestion options (e.g. "did it say active or failed?").
-  - If the result is inherently free text (command output, an ID, an
-    error message), ask for exactly that one piece of information —
-    nothing more.
-- Before asking whether a delegated action finished, measure the state yourself
-  (the file, rbw item, commit, or tab output the action would change) and put
-  what you measured in the question; ask only when the measurement cannot settle it.
+- Then watch, and continue by yourself. Name what you will watch (a pane with
+  [herdr-tab-handoff](../herdr-tab-handoff/SKILL.md)'s `wait-handoff.sh`, a
+  file, an rbw item, a service, a commit), wait on it in the background, and
+  carry on as soon as the state shows the step happened and its completion
+  criteria hold.
+  Never ask the user whether they have done it, in any form.
+- Ask only when no tool can observe the result at all (such as something shown
+  only on a physical screen), and then ask for that observation alone.
 - If it is a shell command the user should run in this session, suggest
   they prefix it with `!` so the output lands directly back in the
   conversation instead of being manually copy/pasted. Inside Herdr, use
   [herdr-tab-handoff](../herdr-tab-handoff/SKILL.md) instead.
-- Do the interpretation yourself once the raw result comes back — never
+- Do the interpretation yourself once the raw result is in — never
   ask the user to summarize or judge it on your behalf.
 
 ## 3. Nothing else to do (close workspace or worktree)
