@@ -81,15 +81,41 @@ overlapped another, and every workflow waited in queue (p90 148–188s,
 max 361s for verify) even for 8–16s jobs, so push to all-green took p50
 268s and p90 611s. The tape workflow was then dropped and lint and
 md-links folded into one job, leaving at most 4 jobs per push; 8 slots
-let two pushes run every job at once. The cost is that `verify` jobs of
-concurrent pushes can run at once, and each one's `nix build` asks the
-shared nix-daemon for every core (`max-jobs` auto, `cores` 0). That is
-accepted because the host has 14 cores and 64 GiB, the evaluated
-systems are mostly substituted from Attic, the `cancel-in-progress`
-groups drop superseded runs of the same ref, and an overloaded CPU only
-slows jobs down, which is no worse than the queue wait it replaces.
+let two pushes run every job at once. `verify` does not add to this load
+in parallel, because only one of its runs executes at a time (below), and
+an overloaded CPU only slows the light jobs down, which is no worse than
+the queue wait it replaces.
 Raise the value further only after measurement shows queue wait with
 all slots busy.
+
+**Verify runs one at a time across all branches, through a concurrency
+group without the ref.** Each run evaluates every profile in parallel.
+On 2026-12-27 four branches' runs overlapped while ollama held a
+26-37GB model in wired memory: swap filled, `nix build` processes sat
+at 0% CPU, and a run that normally takes 38s (p50) spent over 10
+minutes in the build. The ollama settings are kept, so the runs are
+serialized instead. With `cancel-in-progress: false` and an explicit
+group, Forgejo 16.0.2 holds a run until no run of the group is running
+and no older one is pending, and cancels none
+([`getConcurrencyCondition`](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.2/models/actions/task.go)).
+This differs from GitHub, where a newer pending run replaces an older
+one and would leave that PR's required check unreported. A queued run
+takes no runner slot, so the other workflows are unaffected. Two costs
+are accepted: a superseded run of the same branch now runs to the end
+(1 of the last 66 Verify runs had been cancelled), and a run whose path
+gate skips the build waits in line too.
+
+Rejected:
+
+- **A host-wide lock around the build in `check.sh` or the workflow.**
+  Every waiting job would hold a runner slot and spend its job timeout
+  waiting, and the lock would need its own release handling for failed
+  and cancelled jobs.
+- **A second runner with capacity 1 and a label for Verify.** It would
+  keep the per-branch cancellation, at the price of another daemon and
+  registration.
+- **Lowering `runnerCapacity`.** It would queue the light workflows as
+  well.
 
 **Workflows skip pushes to `main` (`branches-ignore: [main]`).**
 `main` refuses direct pushes and allows only fast-forward merges, so
