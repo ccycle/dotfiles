@@ -42,6 +42,16 @@ groups:
         annotations:
           summary: "Container {{ $labels.name }} restarted more than twice in 30m"
 
+      - alert: ContainerUnhealthy
+        expr: >-
+          max by (name, container_label_com_docker_compose_project)
+          (container_health_state{container_label_com_docker_compose_project!=""}) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} has been unhealthy (or still starting) for 15m; a restart policy does not act on health, so see docker inspect for the failing healthcheck"
+
       - alert: CadvisorSeesNoContainers
         expr: >-
           up{job="cadvisor"} == 1

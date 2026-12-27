@@ -204,6 +204,9 @@ for agent-driven investigation.
   Lead time, rework rate and the fix-follows-change failure rate exist only in git and Forgejo; the [dora-metrics skill](../../.agents/skills/dora-metrics/design.md) already measures them, so the collector runs its script hourly instead of keeping a second implementation.
   It keeps its own blob-less bare clone, because comin's checkout under `/var/lib/comin/repository` had refs pointing at missing objects on 2026-12-20.
   Per-PR gauges (`pr` label) carry merge timestamp, lead time, its stages (`stage` label), rework flag, and change-failure flag (non-rework PRs only) for merges within the 365-day retention window, so Grafana aggregates any `$__range` directly from the first run instead of precomputing fixed windows or waiting for counter history; keeping `rework` and `failed_change` as gauge values rather than labels avoids series churn when a later fix flips a PR to failed.
+- **Container health alerts on a long hold, not on the first failed check.**
+  cAdvisor reports `starting` and `unhealthy` as the same value, so the hold has to outlast a normal start.
+  In the 30 days before 2026-12-27, engine and stack restarts cleared within 9 minutes, while real stalls lasted 30 minutes or more.
 
 ## Performance SLI Rules
 

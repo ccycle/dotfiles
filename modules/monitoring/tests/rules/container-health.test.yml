@@ -1,0 +1,32 @@
+rule_files:
+  - ../../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: only a compose container that stays at 0 alerts
+    interval: 1m
+    input_series:
+      - series: 'container_health_state{name="immich-immich-machine-learning-1",id="/docker/a",container_label_com_docker_compose_project="immich"}'
+        values: "0x30"
+      - series: 'container_health_state{name="slow-start-1",container_label_com_docker_compose_project="immich"}'
+        values: "0x9 1x20"
+      - series: 'container_health_state{name="healthy-1",container_label_com_docker_compose_project="immich"}'
+        values: "1x30"
+      - series: 'container_health_state{name="no-healthcheck-1",container_label_com_docker_compose_project="immich"}'
+        values: "-1x30"
+      - series: 'container_health_state{id="/"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerUnhealthy
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ContainerUnhealthy
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: immich-immich-machine-learning-1
+              container_label_com_docker_compose_project: immich
+            exp_annotations:
+              summary: "Container immich-immich-machine-learning-1 has been unhealthy (or still starting) for 15m; a restart policy does not act on health, so see docker inspect for the failing healthcheck"
