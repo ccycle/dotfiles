@@ -23,8 +23,8 @@ case "$1 $2" in
   [ ! -e "$DOWN" ] || exit 1
   printf '{"result":{"worktrees":[%s]}}' "$(sed 's/.*/{"branch":"&"}/' "$BRANCHES" | paste -sd, -)" ;;
 "agent get")
-  [ -e "$AGENT" ] || { echo '{"error":{"code":"agent_not_found"}}'; exit 1; }
-  printf '{"result":{"agent":%s}}' "$(cat "$AGENT")" ;;
+  agent=$(cat "$AGENT" 2>/dev/null) || { echo '{"error":{"code":"agent_not_found"}}'; exit 1; }
+  printf '{"result":{"agent":%s}}' "$agent" ;;
 *) exit 1 ;;
 esac
 SH
@@ -32,7 +32,10 @@ chmod +x "$tmp/bin/herdr"
 export PATH="$tmp/bin:$PATH" BRANCHES="$tmp/branches" AGENT="$tmp/agent" DOWN="$tmp/down" POLLS="$tmp/polls"
 b="feat-$$"
 
-state() { printf '{"agent_status":"%s","completion_seq":%s,"state_change_seq":%s}' "$1" "$2" "$3" >"$AGENT"; }
+state() {
+  printf '{"agent_status":"%s","completion_seq":%s,"state_change_seq":%s}' "$1" "$2" "$3" >"$AGENT.next"
+  mv "$AGENT.next" "$AGENT"
+}
 await() {
   rm -f "$tmp/out" "$POLLS"
   "$here/await-dispatch.sh" "$b" 0.1 >"$tmp/out" 2>&1 &
@@ -45,7 +48,7 @@ await() {
 pending() { [ ! -s "$tmp/out" ]; }
 eventually_prints() {
   local i
-  for i in $(seq 50); do
+  for i in $(seq 300); do
     [ "$(cat "$tmp/out" 2>/dev/null)" = "$1" ] && return
     sleep 0.1
   done
