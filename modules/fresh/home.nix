@@ -1,5 +1,0 @@
-{ freshPackage, ... }:
-
-{
-  home.packages = [ freshPackage ];
-}

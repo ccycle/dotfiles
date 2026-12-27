@@ -18,8 +18,6 @@
     devx.url = "github:input-output-hk/devx";
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    fresh.url = "github:sinelaw/fresh/v0.4.4";
-    fresh.inputs.nixpkgs.follows = "nixpkgs";
     ghc-wasm-meta.url = "gitlab:haskell-wasm/ghc-wasm-meta?host=gitlab.haskell.org";
     ghcup.flake = false;
     ghcup.url = "github:haskell/ghcup-hs";
@@ -61,19 +59,15 @@
     ghostty.url = "github:ghostty-org/ghostty";
     # opencode.url = "github:anomalyco/opencode/dev";
     pi.url = "github:lukasl-dev/pi.nix";
-    stylix.url = "github:nix-community/stylix/release-26.05";
     tailscale.url = "github:tailscale/tailscale/v1.92.5";
     treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
     treefmt-nix.url = "github:numtide/treefmt-nix";
     pip2nix.url = "github:nix-community/pip2nix";
     pyzotero-cli.flake = false;
     pyzotero-cli.url = "github:chriscarrollsmith/pyzotero-cli";
-    serena.url = "github:oraios/serena";
     sops-nix.url = "github:Mic92/sops-nix";
     uv2nix.inputs.nixpkgs.follows = "nixpkgs";
     uv2nix.url = "github:pyproject-nix/uv2nix";
-    worktrunk.url = "github:max-sixty/worktrunk";
-    worktrunk.inputs.nixpkgs.follows = "nixpkgs";
 
     yazi-plugins.flake = false;
     yazi-plugins.url = "github:yazi-rs/plugins";
@@ -130,8 +124,6 @@
           pkgs-2511 = mkPkgs inputs.nixpkgs-2511;
           pkgs-2605 = mkPkgs inputs.nixpkgs-2605;
           pkgs-unstable = mkPkgs inputs.nixpkgs-unstable;
-          freshPackage = inputs.fresh.packages.${system}.default;
-          worktrunkPackage = inputs.worktrunk.packages.${system}.default;
           pyzoteroCliPackage = inputs.self.packages.${system}.pyzotero-cli;
         };
 

@@ -40,8 +40,8 @@ used here too for reliability.
 ## Why a Per-User LaunchAgent, Not a System Daemon
 
 AltServer is a menu-bar GUI app and needs WindowServer access, which `launchd.daemons.*` (running as
-root) cannot provide — same reasoning already applied in [modules/desktoppr/darwin.nix](../desktoppr/darwin.nix). It runs as
-`launchd.user.agents.altserver` instead.
+root) cannot provide — so it runs as
+`launchd.user.agents.altserver`.
 
 ## Why There's No Apple ID Secret in This Module
 

@@ -9,7 +9,6 @@
     ./caddy/darwin.nix
     ./cli-tools/darwin.nix
     ./comin/darwin.nix
-    ./desktoppr/darwin.nix
     ./dnsmasq/darwin.nix
     ./docker/darwin.nix
     ./forgejo/darwin.nix
@@ -45,7 +44,6 @@
     ./ssh/darwin.nix
     ./static-reports/darwin.nix
     ./storage/darwin.nix
-    ./stylix/darwin.nix
     ./system/darwin.nix
     ./tailscale/darwin.nix
     ./tart/darwin.nix

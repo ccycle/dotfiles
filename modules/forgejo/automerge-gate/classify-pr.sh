@@ -14,7 +14,6 @@ human_required=(
   'modules/herdr/config.toml'
   'modules/ghostty/*'
   'modules/zsh/*'
-  'modules/stylix/*'
   'modules/tmux/*'
   'modules/fzf/*'
   'modules/tailscale/*'

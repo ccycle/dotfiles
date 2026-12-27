@@ -19,7 +19,6 @@ let
     ./docker/home.nix
     ./dsh/home.nix
     ./emacs/home.nix
-    ./fresh/home.nix
     ./forgejo/home.nix
     ./fzf/home.nix
     ./git/home.nix
@@ -50,7 +49,6 @@ let
     ./pocket-id/home.nix
     ./python/home.nix
     ./rust/home.nix
-    ./serena/home.nix
     ./sops/home.nix
     ./ssh/home.nix
     ./sync-home-files/home.nix
@@ -58,7 +56,6 @@ let
     ./terraform/home.nix
     ./tmux/home.nix
     ./vscode/home.nix
-    ./worktrunk/home.nix
     ./yazi/home.nix
     ./zsh/home.nix
   ];

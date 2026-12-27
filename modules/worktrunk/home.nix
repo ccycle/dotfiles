@@ -1,5 +1,0 @@
-{ worktrunkPackage, ... }:
-
-{
-  home.packages = [ worktrunkPackage ];
-}
