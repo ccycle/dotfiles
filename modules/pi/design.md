@@ -6,7 +6,7 @@ Install the `pi` coding-agent CLI as a hermetic, Cachix-cacheable Nix package, s
 
 ## Non-Goals
 
-- Building `pi` ourselves via `buildNpmPackage`/`importNpmLock` (the pattern used for `opencode-ai` in `modules/nodejs/node-tools`). Blocked by the npm behavior described below; delegated entirely to the upstream `pi.nix` flake instead.
+- Building `pi` ourselves via `buildNpmPackage`/`importNpmLock` (the pattern used for `@opencode/cli` in `modules/nodejs/node-tools`). Blocked by the npm behavior described below; delegated entirely to the upstream `pi.nix` flake instead.
 - Using `pi.nix`'s `programs.pi.coding-agent` home-manager module. Only its `packages.<system>.coding-agent` output is consumed (exposed here as the `piPackage` special arg, alongside `herdrPackage`/`hunkPackage`). The module wraps the binary in a generated shell script that injects `rules`/`settings`/`environment` at runtime instead of writing real files, which doesn't fit this repo's convention of symlinking config files directly into the dotfiles checkout. `jail.enable` (bubblewrap sandboxing) is also part of that module and is Linux-only besides, moot for this Darwin-only repo.
 - Nix-store (`.text`-owned) management of `~/.pi/agent/settings.json`. That file mixes interactive state pi persists at runtime (`lastChangelogVersion`, `/model`, `pi install` packages, etc.), so it is merged into a regular file at activation time instead of owned read-only in the Nix store. See "settings.json — Activation Merge" below.
 
