@@ -1,6 +1,6 @@
 ---
 name: node-package
-description: Add or update an npm-managed CLI tool in modules/nodejs/node-tools (package.json + package-lock.json), built via buildNpmPackage/importNpmLock. Use when adding a new Node.js CLI tool that isn't packaged in nixpkgs, or bumping an existing one's version (e.g. opencode-ai).
+description: Add or update an npm-managed CLI tool in modules/nodejs/node-tools (package.json + package-lock.json), built via buildNpmPackage/importNpmLock. Use when adding a new Node.js CLI tool that isn't packaged in nixpkgs, or bumping an existing one's version (e.g. @opencode/cli).
 ---
 
 # Node Package Add/Update

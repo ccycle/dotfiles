@@ -75,9 +75,11 @@ let
         "./.agents/skills/darwin-rebuild/scripts/*" = "ask";
       };
     };
-    plugin = [
-      "@dietrichgebert/ponytail"
-      "@zhafron/opencode-memory-md"
+    plugin = [ "@dietrichgebert/ponytail" ];
+    instructions = map (file: "${config.home.homeDirectory}/.config/opencode/memory/${file}") [
+      "MEMORY.md"
+      "USER.md"
+      "IDENTITY.md"
     ];
     provider = (builtins.listToAttrs (map providerFromCatalog catalogs)) // {
       kimi = {

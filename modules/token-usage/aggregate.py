@@ -43,10 +43,12 @@ def opencode_usage(db_path, cutoff_ts):
         return
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
+        migrated = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").fetchone()
+        table = "session_v2" if migrated else "session"
         rows = conn.execute(
             "SELECT id, model, tokens_input, tokens_output, "
             "tokens_cache_read, tokens_cache_write "
-            "FROM session WHERE model IS NOT NULL AND time_updated >= ?",
+            f"FROM {table} WHERE model IS NOT NULL AND time_updated >= ?",
             (int(cutoff_ts * 1000),),
         ).fetchall()
     finally:

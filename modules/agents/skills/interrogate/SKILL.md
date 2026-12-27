@@ -20,7 +20,7 @@ One per available CLI, plus one Claude subagent:
 
 | Adversary | Non-interactive form                                                               | Model listing      |
 | --------- | ---------------------------------------------------------------------------------- | ------------------ |
-| opencode  | `opencode run --dir <worktree> -m <provider/model> "<brief>"`                      | `opencode models`  |
+| opencode  | `(cd <worktree> && opencode run -m <provider/model> "<brief>")`                    | `opencode models`  |
 | pi        | `cd <worktree> && pi -p --no-session --model <pattern> "<brief>"`                  | `pi --list-models` |
 | Claude    | `Agent` with `subagent_type: "general-purpose"` and the worktree path in the brief | —                  |
 

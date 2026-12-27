@@ -16,9 +16,12 @@ function denyReason(name, args, cwd) {
   return run.stdout.trim() ? JSON.parse(run.stdout).reason : undefined;
 }
 
-export const HerdrGuards = async ({ directory }) => ({
-  "tool.execute.before": async (input, output) => {
-    const reason = denyReason(input.tool, output.args, directory);
-    if (reason) throw new Error(reason);
+export default {
+  id: "herdr.guards",
+  async setup(context) {
+    await context.tool.hook("execute.before", (event) => {
+      const reason = denyReason(event.tool, event.input, context.location.directory);
+      if (reason) throw new Error(reason);
+    });
   },
-});
+};

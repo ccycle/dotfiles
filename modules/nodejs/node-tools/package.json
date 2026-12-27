@@ -7,8 +7,8 @@
     "@agegr/pi-web": "^0.8.11",
     "@helpfeel/cosense-cli": "^1.5.1",
     "@jr2804/livesync-cli": "latest",
+    "@opencode/cli": "^2.6.7",
     "jest": "*",
-    "opencode-ai": "^1.19.6",
     "prettier": "^3.8.1",
     "stylus": "*",
     "typeorm": "*"

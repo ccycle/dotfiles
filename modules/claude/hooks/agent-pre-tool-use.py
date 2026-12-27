@@ -15,7 +15,7 @@ AGENT_TOOLS = {
         },
     },
     "pi": {"command": {"bash": ("command", None)}, "file": {"write", "edit"}},
-    "opencode": {"command": {"bash": ("command", "workdir")}, "file": {"write", "edit", "apply_patch"}},
+    "opencode": {"command": {"shell": ("command", "workdir")}, "file": {"write", "edit", "patch"}},
 }
 PATH_KEY_SUFFIXES = ("path", "file")
 UNRECOGNIZED_TARGET = "<file named by unrecognized arguments>"

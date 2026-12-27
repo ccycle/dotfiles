@@ -48,6 +48,14 @@ let
     packageLock = fixShrinkwrap (excludeOptionalPackages [ "keytar" ] rawLock);
     inherit nodejs;
   };
+
+  opencode = pkgs.writeShellApplication {
+    name = "opencode";
+    text = ''
+      real=${npmDeps}/node_modules/.bin/opencode
+    ''
+    + builtins.readFile ./opencode.sh;
+  };
 in
 pkgs.buildNpmPackage {
   pname = "node-tools";
@@ -69,10 +77,13 @@ pkgs.buildNpmPackage {
 
     ln -s ${npmDeps}/node_modules $out/node_modules
 
-    # Link binaries, skipping pi (provided by modules/pi via piPackage)
+    # Link binaries, skipping pi (provided by modules/pi via piPackage) and opencode (wrapped)
     for bin in ${npmDeps}/node_modules/.bin/*; do
-      [ "$(basename "$bin")" = "pi" ] && continue
+      case "$(basename "$bin")" in
+      pi | opencode | opencode2) continue ;;
+      esac
       ln -s "$bin" "$out/bin/"
     done
+    ln -s ${opencode}/bin/opencode $out/bin/opencode
   '';
 }

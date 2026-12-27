@@ -63,7 +63,7 @@ path prefixes: ${FIX_ALLOW_LIST}. Never touch any secrets.yaml or
 secrets-*.yaml file. If you cannot identify a safe, scoped fix, make no
 changes at all."
 
-if ! opencode run --dir "$FIX_WORKDIR" -m "$FIX_MODEL" --auto "$PROMPT"; then
+if ! (cd "$FIX_WORKDIR" && opencode run -m "$FIX_MODEL" --auto "$PROMPT"); then
   abort "opencode run failed"
 fi
 

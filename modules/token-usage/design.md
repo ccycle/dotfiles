@@ -34,7 +34,7 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
 - **pi usage is summed from its session JSONL** (`message.usage`, per session and model).
 - **agy usage is summed from each conversation's `transcript.jsonl`**, keyed by the model id with its effort suffix (`-low` ... `-xhigh`) stripped, so `gemini-4-hydrogen-high` counts as `gemini-4-hydrogen`.
   agy's `input_tokens` excludes cache reads (in 2259 of 2435 steps measured on 2026-12-16, `cache_read_tokens` exceeded `input_tokens`), so the two are counted separately.
-- **opencode usage is read from its own SQLite `session` table**, not its JSONL-equivalent, because opencode already stores `tokens_input`/`tokens_output`/etc. per session there (confirmed via `.schema session` against a real `opencode.db`).
+- **opencode usage is read from its own SQLite `session_v2` table** (the 1.x `session` table only until the database is migrated; 2.x leaves it behind, frozen), not its JSONL-equivalent, because opencode already stores `tokens_input`/`tokens_output`/etc. per session there (confirmed via `.schema session_v2` against a database written by opencode 2.6.7).
 - **The only payment shown is the fixed monthly subscription fee**, a configured value (`services.tokenUsage.subscriptionUsdPerMonth`, required for `claude-code` and `agy`) that `aggregate.py` emits as `agent_subscription_usd_per_month`.
   No per-token cost is shown, because none of the available figures is a payment:
   Claude Code's own `claude_code_cost_usage_USD_total` is an estimate (its docs say so; one measured session was about 75% of the API list price computed from the same tokens);
@@ -45,7 +45,7 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
 - **Per-chat label cardinality is bounded by a 30-day active window**, not
   by any Prometheus-side relabeling. Both aggregators skip
   sessions/transcripts untouched in the last 30 days before they're even
-  parsed (pi and agy: file mtime; opencode: `session.time_updated`; Claude Code: the rules' 30-day range), so the
+  parsed (pi and agy: file mtime; opencode: `session_v2.time_updated`; Claude Code: the rules' 30-day range), so the
   number of distinct `session` label values in flight at any time roughly
   tracks Prometheus's own 30-day retention (`prometheus.yml`) instead of
   growing without bound as chat history accumulates.
@@ -57,13 +57,13 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
 
 - **Keeping the Claude Code JSONL aggregation next to OTel** - rejected; two sources for one agent would double-count unless every query picked one.
   Accepted cost: 30-day Claude Code panels under-report until OTel has 30 days of history.
-- **opencode's `experimental.openTelemetry`** - rejected as a usage source; its config schema describes it as "OpenTelemetry spans for AI SDK calls", i.e. traces, not metrics, so the SQLite `session` table stays the source.
+- **opencode's `experimental.openTelemetry`** - rejected as a usage source; its config schema describes it as "OpenTelemetry spans for AI SDK calls", i.e. traces, not metrics, so the SQLite session table stays the source.
 
 - **Pushing the `.prom` file over SSH (scp to `remoteHost`)** - the original design, removed on 2026-11-28.
   It never delivered a sample: the Nix `openssh` rejected the Apple-only `UseKeychain` line in `~/.ssh/config`, and this host has no `authorized_keys` for a same-host login anyway, while the script exited 0 so launchd showed success.
   Revisit only when a second machine with its own sessions needs to report; at that point make the remote target explicit and its auth tested.
 - **A third-party opencode monitoring dashboard/exporter** - rejected;
-  reading opencode's own SQLite `session` table directly is simpler than
+  reading opencode's own SQLite session table directly is simpler than
   standing up another tool, and this repo already has direct-SQLite-read
   precedent ([modules/attic/attic-exporter.py](../attic/attic-exporter.py)).
 - **Estimating cost from tokens (list prices, a price table, Zen free-tier approximations)** - rejected; every such figure is an estimate or conversion, not an amount paid.

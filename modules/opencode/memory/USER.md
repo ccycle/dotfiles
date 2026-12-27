@@ -1,4 +1,4 @@
-# USER.md — user profile (opencode-memory-md)
+# USER.md — user profile
 
 <!-- 運用ルール: 手動管理。個人情報・secretsは書かない。 -->
 

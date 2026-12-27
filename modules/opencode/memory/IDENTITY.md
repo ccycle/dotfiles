@@ -1,4 +1,4 @@
-# IDENTITY.md — AI identity (opencode-memory-md)
+# IDENTITY.md — AI identity
 
 <!-- 運用ルール: 手動管理。AGENTS.md・ponytailと重複する振る舞い規定は書かない。 -->
 

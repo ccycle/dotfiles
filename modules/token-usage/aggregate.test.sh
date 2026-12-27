@@ -29,6 +29,19 @@ c.execute("CREATE TABLE session (id TEXT, model TEXT, tokens_input INT, tokens_o
 c.execute("INSERT INTO session VALUES ('oc-1', '{\"providerID\":\"opencode\",\"id\":\"m2\"}', 7, 1, 2, 3, ?)", (int((time.time() + 86400) * 1000),))
 c.commit()
 PY
+python3 -I - "$tmp/oc2.db" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1])
+columns = "(id TEXT, model TEXT, tokens_input INT, tokens_output INT, tokens_cache_read INT, tokens_cache_write INT, time_updated INT)"
+for table, row in (("session", "frozen-1"), ("session_v2", "oc-2")):
+    c.execute(f"CREATE TABLE {table} {columns}")
+    c.execute(f"INSERT INTO {table} VALUES (?, '{{\"id\":\"m2\"}}', 9, 1, 2, 3, ?)", (row, int((time.time() + 86400) * 1000)))
+c.commit()
+PY
+python3 -I "$here/aggregate.py" --opencode-db "$tmp/oc2.db" \
+  --pi-sessions-dir "$tmp/pi" --agy-brain-dir "$tmp/brain" --out "$tmp/out2.prom" \
+  --agy "$tmp/agy" --quota-header "$here/quota-header.prom" --agy-quota-out "$tmp/quota2.prom" \
+  --subscription claude-code=20 --subscription agy=19.99
 
 python3 -I "$here/aggregate.py" --opencode-db "$tmp/oc.db" \
   --pi-sessions-dir "$tmp/pi" --agy-brain-dir "$tmp/brain" --out "$tmp/out.prom" \
@@ -52,6 +65,11 @@ expect '# TYPE agent_subscription_usd_per_month gauge' "$tmp/out.prom"
 expect 'agent_quota_remaining_ratio{agent="agy",group="gemini",window="weekly"} 0.25' "$tmp/quota.prom"
 expect 'agent_quota_resets_at_seconds{agent="agy",group="gemini",window="weekly"} 1797436270' "$tmp/quota.prom"
 expect 'agent_quota_remaining_ratio{agent="agy",group="3p",window="5h"} 1' "$tmp/quota.prom"
+expect 'token_usage_tokens_total{agent="opencode",session="oc-2",model="m2",type="input"} 9' "$tmp/out2.prom"
+if grep -q 'frozen-1' "$tmp/out2.prom"; then
+  echo "FAIL: the frozen 1.x session table must be ignored once session_v2 exists" >&2
+  exit 1
+fi
 if grep -q 'agent_quota_resets_at_seconds{agent="agy",group="3p"' "$tmp/quota.prom"; then
   echo "FAIL: bucket without reset_time must not emit resets_at" >&2
   exit 1
