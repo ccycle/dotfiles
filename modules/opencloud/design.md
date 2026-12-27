@@ -191,9 +191,24 @@ The fork adds server-side ZIP extraction (`services/unzip`) and related fixes th
 Self-hosting the fork was chosen over waiting for the upstream PR to merge, and it is meant to be permanent.
 
 The cost is that this host no longer follows upstream releases.
-To move to a new OpenCloud version, rebase `feat/unzip-service` onto the new upstream tag, re-run the build script, and run `darwin-rebuild` for mac-mini-m4-pro.
-Other profiles keep the upstream default from [options.nix](options.nix).
-Rollback is deleting the `services.opencloud.image` line in [mac-mini-m4-pro/darwin.nix](../mac-mini-m4-pro/darwin.nix) and rebuilding.
+To move to a new OpenCloud version, rebase `feat/unzip-service` onto the new upstream tag, re-run the build script, and run `darwin-rebuild` for mac-mini-m4-pro; the config check in "Image pinning and version bumps" applies here too.
+Rollback is pinning an upstream image in [mac-mini-m4-pro/darwin.nix](../mac-mini-m4-pro/darwin.nix) instead and rebuilding.
+
+## Image pinning and version bumps
+
+Every host running OpenCloud pins its image explicitly and bumps it by hand; there is no default and no floating upstream tag.
+The container's startup runs `opencloud init` only to create the config on first boot: once a config exists on the data volume, `init` leaves it untouched.
+A new release that requires a config key older configs lack therefore crash-loops on its first start, and a floating tag would ship that release on any pull.
+Pinning turns each upgrade into a reviewed one-line change preceded by the check below.
+
+Before bumping the pin:
+
+1. Copy the host's existing config and run the new image's `opencloud init --diff --insecure true` against the copy, never against the live data volume.
+2. Add only the keys the new release introduces, by hand (e.g. with `yq`), to the live config. New service accounts reuse the id and secret of the existing ones.
+3. Never apply the generated patch wholesale: it is computed against a freshly generated config, so besides the additions it also deletes sections the running config still needs (the 9.2.0 patch removed the thumbnails section and its transfer secret).
+4. Bump the pin, rebuild, and confirm the container stays up.
+
+Rejected: letting `init` overwrite the config on each start (`--force-overwrite`), because it regenerates every secret on each start and drops sections the running config still needs.
 
 ## Constraints
 
