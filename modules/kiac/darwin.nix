@@ -16,6 +16,7 @@ let
   node = "kiac-homelab-control-plane";
   pinnedVersionFile = import ./apple-container/drv.nix { inherit pkgs inputs; };
   installCommand = "modules/kiac/apple-container/scripts/install.sh ${inputs.apple-container-pkg} ${pinnedVersionFile}";
+  snapshotSources = "${pkgs.bash}/bin/bash ${./snapshot-sources/snapshot-sources.sh}";
   cliVersion = "container --version | awk '/CLI version/{print $4}'";
   textfileDir = "/var/lib/node-exporter-textfile";
   logs = [
@@ -112,7 +113,7 @@ in
         StandardErrorPath = "/var/log/kiac-health.log";
       };
       script = ''
-        export PATH="${userBin}:/usr/local/bin:$PATH"
+        export PATH="${userBin}:/usr/local/bin:${pkgs.jq}/bin:$PATH"
         set -u
         t="${pkgs.coreutils}/bin/timeout 20"
         kc="kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml"
@@ -120,9 +121,13 @@ in
         pinned=$(cat ${pinnedVersionFile})
         client=$(${cliVersion})
         server=""
+        stale_metric=""
         if $t container system status 2>/dev/null | grep -q '^status *running'; then
           runtime=1
           server=$($t container system status 2>/dev/null | awk '$1=="server.version"{print $2}')
+          app_root=$($t container system status 2>/dev/null | sed -n 's/^paths\.appRoot  *//p')
+          stale=$(${snapshotSources} "$app_root") \
+            && stale_metric="kiac_apple_container_stale_snapshots $(printf '%s' "$stale" | grep -c .)"
           r=$($t container exec ${node} $kc get node ${node} \
             -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
           [ "$r" = True ] && ready=1
@@ -157,6 +162,9 @@ in
         # HELP kiac_apple_container_version_match Whether the installed apple/container CLI and running apiserver equal the flake-pinned version.
         # TYPE kiac_apple_container_version_match gauge
         kiac_apple_container_version_match{pinned="$pinned",client="$client",server="$server"} $version_match
+        # HELP kiac_apple_container_stale_snapshots Image snapshots whose recorded source path does not exist.
+        # TYPE kiac_apple_container_stale_snapshots gauge
+        $stale_metric
         EOF
         mv "$out.tmp" "$out"
       '';

@@ -211,6 +211,14 @@ groups:
         annotations:
           summary: "apple/container CLI '{{ $labels.client }}' / apiserver '{{ $labels.server }}' differs from the flake pin '{{ $labels.pinned }}'; run modules/kiac/apple-container/scripts/install.sh"
 
+      - alert: AppleContainerStaleSnapshots
+        expr: kiac_apple_container_stale_snapshots > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} apple/container image snapshots point at missing files, so new containers fail to start; run modules/kiac/snapshot-sources/snapshot-sources.sh --repair on the app root"
+
       - alert: KiacHealthProbeStale
         expr: time() - kiac_health_probe_timestamp_seconds > 300
         labels:

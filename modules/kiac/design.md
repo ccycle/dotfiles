@@ -20,6 +20,9 @@ Declare the "homelab" k3s cluster on apple/container and make its recovery after
   The pin is a signed `.pkg` that needs `sudo installer`, which stays a manual step, so the version it installs can silently fall behind the pin.
   The expected version is read from the pinned package's own metadata, so bumping the flake input is the only edit and no second copy of the version exists.
   Both the resume agent (fails before touching the runtime, naming the install script) and the health agent (alertable, covers a running apiserver older than the CLI) check it.
+- **Stale image snapshots are detected, and repaired only by hand.**
+  apple/container records each snapshot's absolute path when it unpacks an image and copies from that path later, so moving the app root (a home directory rename) breaks new containers while running ones stay healthy.
+  Repair rewrites the recorded path instead of deleting the snapshot for re-unpacking, which needs no download and touches no image.
 
 ## Non-Goals
 
