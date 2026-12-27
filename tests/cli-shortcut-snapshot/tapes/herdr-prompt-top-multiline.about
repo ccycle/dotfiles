@@ -1,0 +1,3 @@
+title: Multi-line prompt in prefix+t
+description: Alt-Enter or Ctrl-J adds a line; Enter sends all lines to a new top agent as one prompt.
+transcript: yes

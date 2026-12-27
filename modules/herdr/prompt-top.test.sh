@@ -91,7 +91,7 @@ run() {
   status=$?
 }
 sent() {
-  delivered && [ "$(grep '^agent prompt' "$CALLS")" = "agent prompt w2:p1 $1" ]
+  delivered && [ "$(sed -n '/^agent prompt/,$p' "$CALLS")" = "agent prompt w2:p1 $1" ]
 }
 
 run "$esc"
@@ -113,6 +113,12 @@ check "delivered text is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
 
 run ac $'\e[D' b "$enter"
 check "arrow keys edit the line" sent abc
+
+run $'\e[200~one\rtwo\r\rthree\e[201~' "$enter"
+check "a multi-line paste arrives whole, as one prompt" sent $'one\ntwo\n\nthree'
+
+run a $'\e\r' b $'\n' c "$enter"
+check "Alt-Enter and Ctrl-J type a newline" sent $'a\nb\nc'
 
 for cancel in "$esc" "$intr"; do
   run 'half written' "$cancel"

@@ -18,9 +18,14 @@ if [[ ${1-} == --deliver ]]; then
   exit 0
 fi
 
-echo "Send to top: Enter sends, Esc or Ctrl-C cancels"
+echo "Send to top: Enter sends, Alt-Enter new line, Esc/Ctrl-C cancels"
 bind 'set keyseq-timeout 100' 2>/dev/null
 bind '"\e": "\C-a\C-k\C-d"' 2>/dev/null
+bind '"\C-j": "\C-v\C-j"' 2>/dev/null
+bind '"\e\C-m": "\C-v\C-j"' 2>/dev/null
+bind -x '"\C-x\C-s": text=$READLINE_LINE' 2>/dev/null
+bind '"\C-x\C-a": accept-line' 2>/dev/null
+bind '"\C-m": "\C-x\C-s\C-x\C-a"' 2>/dev/null
 mkdir -p "$unsent"
 stranded() {
   local file
@@ -30,7 +35,8 @@ stranded() {
   return 1
 }
 if compgen -G "$unsent/*.failed" >/dev/null || stranded; then echo "Unsent prompts are kept in $unsent"; fi
-IFS= read -r -e -p "> " text || exit 0
+text=
+IFS= read -r -e -p "> " _ || exit 0
 [[ $text =~ [^[:space:]] ]] || exit 0
 
 file=$(mktemp "$unsent/prompt.XXXXXX")
