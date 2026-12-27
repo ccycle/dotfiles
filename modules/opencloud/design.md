@@ -196,17 +196,17 @@ Rollback is pinning an upstream image in [mac-mini-m4-pro/darwin.nix](../mac-min
 
 ## Image pinning and version bumps
 
-Every host running OpenCloud pins its image explicitly and bumps it by hand; there is no default and no floating upstream tag.
+Every host that sets an OpenCloud image pins it explicitly and bumps it by hand; there is no default and no floating upstream tag.
 The container's startup runs `opencloud init` only to create the config on first boot: once a config exists on the data volume, `init` leaves it untouched.
 A new release that requires a config key older configs lack therefore crash-loops on its first start, and a floating tag would ship that release on any pull.
 Pinning turns each upgrade into a reviewed one-line change preceded by the check below.
 
 Before bumping the pin:
 
-1. Copy the host's existing config and run the new image's `opencloud init --diff --insecure true` against the copy, never against the live data volume.
+1. Copy the host's existing config and run the new image's `opencloud init --diff --insecure true` against the copy, never against the live data volume: besides printing the diff it writes a patch file and a timestamped backup into the config directory.
 2. Add only the keys the new release introduces, by hand (e.g. with `yq`), to the live config. New service accounts reuse the id and secret of the existing ones.
 3. Never apply the generated patch wholesale: it is computed against a freshly generated config, so besides the additions it also deletes sections the running config still needs (the 9.2.0 patch removed the thumbnails section and its transfer secret).
-4. Bump the pin, rebuild, and confirm the container stays up.
+4. Bump the pin. mac-mini-m4's pin is also the image the OpenCloud e2e stack runs, so run the [e2e-test-opencloud skill](../../.agents/skills/e2e-test-opencloud/SKILL.md) before rebuilding a production host, then confirm the container stays up.
 
 Rejected: letting `init` overwrite the config on each start (`--force-overwrite`), because it regenerates every secret on each start and drops sections the running config still needs.
 
