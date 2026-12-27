@@ -11,6 +11,7 @@
     ./options.nix
     ./attachments/home.nix
     ./focus-history/home.nix
+    ./graphs/home.nix
     ./ntfy-trigger/home.nix
   ];
 
