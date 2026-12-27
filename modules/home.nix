@@ -34,6 +34,7 @@ let
     ./hunk/home.nix
     ./immich/home.nix
     ./just/home.nix
+    ./launchd-names/home.nix
     ./languages/home.nix
     ./lazygit/home.nix
     ./mosh/home.nix

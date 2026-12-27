@@ -53,6 +53,7 @@ in
       command = "/run/current-system/sw/bin/comin-health-gate";
       serviceConfig = {
         RunAtLoad = true;
+        AbandonProcessGroup = true;
         StartInterval = 60;
         StandardOutPath = "/var/log/comin-health-gate.log";
         StandardErrorPath = "/var/log/comin-health-gate.log";

@@ -38,6 +38,8 @@ nix-darwin reloads a daemon during activation when its plist changes, which kill
 The gate runs `darwin-rebuild` from inside its own daemon, so its plist points at the command in `/run/current-system/sw/bin` and carries no store paths or environment.
 The plist is then identical in every generation, and a rollback does not reload the gate under itself.
 Settings live in the wrapper script, which changes freely between generations.
+The launcher path that [launchd-names](../../launchd-names/design.md) puts in front of it is also the same in every generation.
+A rollback can still cross a generation whose plist differs, so the gate sets `AbandonProcessGroup`: reloading it then kills only the gate script, not the activation it started.
 
 ## Rejected Alternatives
 

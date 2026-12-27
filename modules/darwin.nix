@@ -22,6 +22,7 @@
     ./branch-preview/darwin.nix
     ./immich/darwin.nix
     ./kiac/darwin.nix
+    ./launchd-names/darwin.nix
     ./llm-server/darwin.nix
     ./loopback-ports/darwin.nix
     ./mosh/darwin.nix
