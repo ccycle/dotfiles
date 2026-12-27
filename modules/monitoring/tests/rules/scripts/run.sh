@@ -2,9 +2,8 @@
 set -euo pipefail
 
 SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODULE_DIR="$(cd "$SUITE_DIR/../.." && pwd)"
-IMAGE="$(yq -e '.services.prometheus.image' "$MODULE_DIR/compose.yaml")"
+PROMTOOL="$(nix build --inputs-from "$(git -C "$SUITE_DIR" rev-parse --show-toplevel)" \
+  'nixpkgs#prometheus.cli' --no-link --print-out-paths)/bin/promtool"
 
-docker run --rm --entrypoint sh \
-  -v "$MODULE_DIR:/module:ro" -w /module/tests/rules \
-  "$IMAGE" -c 'promtool test rules *.test.yml'
+cd "$SUITE_DIR"
+"$PROMTOOL" test rules ./*.test.yml

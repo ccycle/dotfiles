@@ -64,6 +64,12 @@ function check_unreferenced_scripts() {
   echo ""
 }
 
+function check_prometheus_rules() {
+  echo "=== 🚨 Running Prometheus rule tests ==="
+  "${REPO_ROOT}/modules/monitoring/tests/rules/scripts/run.sh"
+  echo ""
+}
+
 # comin evaluates the committed flake purely, so anything injected with
 # --override-input (e.g. gitignored .local/* flakes) silently diverges from
 # what comin deploys. All per-host values must be committed in
@@ -451,6 +457,7 @@ check_unreferenced_scripts
 check_tracing_capture
 check_skill_frontmatter
 check_grafana_dashboards
+check_prometheus_rules
 
 # 2.55. comin-incompatible override inputs
 check_no_override_input
