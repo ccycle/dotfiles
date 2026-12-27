@@ -8,6 +8,8 @@
 }:
 
 {
+  imports = [ ./launchd-removal/darwin.nix ];
+
   nixpkgs.hostPlatform = system;
 
   # Basic nix-darwin configuration
