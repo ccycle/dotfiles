@@ -11,6 +11,11 @@ The Mac server is meant to converge on apple/container.
 If OrbStack is retired, the replacement is one Docker engine inside a single apple/container VM that keeps the compose files and the Docker API.
 The migration is not started: the CPU it would save is unproven, it needs much more resident memory, and the items under Migration Blockers are open.
 
+## Kubernetes
+
+OrbStack's Kubernetes stays off: nothing runs on it, and its idle control plane cost about a tenth of a core.
+The one testbed that needs it starts it on demand.
+
 ## Migration Blockers
 
 Each was observed on the Mac mini with apple/container 1.4.1 and has to be solved or re-measured before any stack moves.
@@ -30,4 +35,4 @@ Each was observed on the Mac mini with apple/container 1.4.1 and has to be solve
 
 ## Unenforced Constraints
 
-- Stopping OrbStack's Kubernetes restarts the Docker engine and therefore every production container. No check can see a manual `orb` command, so treat any Kubernetes start, stop or setting change on a production host as a planned outage. Starting it has not been measured.
+- Starting or stopping OrbStack's Kubernetes restarts the Docker engine and therefore every production container. No check can see a manual `orb` command, so treat both, and a change of the setting while the cluster runs, as a planned outage.

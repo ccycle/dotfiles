@@ -15,10 +15,14 @@ Every scenario asserts on a real k8s mechanism actually working
 `e2e-test-immich` asserts on a real thumbnail rather than an upload
 animation.
 
-This never touches production: the testbed uses its own namespace
+Starting or stopping the cluster restarts every production container on the
+host (see [the Docker runtime design](../../../modules/docker/design.md)), so
+run this only in a planned outage window.
+
+The testbed itself uses its own namespace
 (`immich-lab`), its own hostPath data under `/var/lib/k8s-lab/immich/`,
 its own NodePort (32283), and its own cluster on OrbStack's native K3s
-(`orb start k8s`). Production services on `mac-mini-m4-pro` are untouched.
+(`orb start k8s`).
 
 ## Usage
 
@@ -28,8 +32,7 @@ Run from anywhere inside the repository (any worktree):
 .agents/skills/e2e-test-k8s-immich/scripts/run.sh
 ```
 
-Prerequisites: OrbStack running, `k8s.enable` set (declaratively via
-[modules/docker/orbstack/home.nix](../../../modules/docker/orbstack/home.nix)), `~/k8s-lab` checked out.
+Prerequisites: OrbStack running, `~/k8s-lab` checked out.
 
 ## What It Does
 
