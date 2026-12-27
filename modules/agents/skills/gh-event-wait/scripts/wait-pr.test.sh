@@ -22,6 +22,11 @@ case "$1 $2" in
     echo '{"type":"changed"}'
     exec sleep 30
     ;;
+  dies)
+    echo 'Listening.' >&2
+    (sleep 5 && touch "$STUB_DIR/changed") >/dev/null 2>&1 &
+    exec sleep 4
+    ;;
   quiet)
     echo 'Listening.' >&2
     sleep 1
@@ -70,6 +75,11 @@ LISTEN=quiet run timeout 8 'timed out' 1
 LISTEN=unavailable run fallback 0 'gh event listen unavailable' 20
 grep -q 'not enabled' "$tmp/out" || {
   echo "not ok - fallback hides gh's reason"
+  failures=1
+}
+LISTEN=dies ACTIVITY_AFTER=1 run 'listener dies mid-wait' 0 'new review' 20 --until review --interval 5
+grep -q 'gh event listen unavailable' "$tmp/out" || {
+  echo "not ok - listener dies mid-wait: no polling fallback"
   failures=1
 }
 LISTEN=unavailable CHECKS=none run 'fallback timeout without checks' 8 'timed out' 2 --interval 1

@@ -121,28 +121,23 @@ expire_if_due() {
 }
 
 listen() {
-  local line rc=0 wait_ remaining=$((deadline - SECONDS))
+  local rc=0 size seen=0 read_at=$SECONDS remaining=$((deadline - SECONDS))
   [ "$remaining" -gt 0 ] || return 0
-  mkfifo "$tmp/events"
   gh event listen --resource "$url" --event "$events" --follow --timeout "${remaining}s" >"$tmp/events" 2>&1 &
   listener=$!
-  while :; do
-    remaining=$((deadline - SECONDS))
-    [ "$remaining" -gt 0 ] || break
-    wait_=$((interval * 10))
-    if IFS= read -r -t $((remaining < wait_ ? remaining : wait_)) line; then
-      printf '%s\n' "$line" >>"$tmp/log"
-      while IFS= read -r -t 1 line; do printf '%s\n' "$line" >>"$tmp/log"; done
+  while sleep 1 && [ "$SECONDS" -lt "$deadline" ] && kill -0 "$listener" 2>/dev/null; do
+    size=$(wc -c <"$tmp/events")
+    if [ "$size" -ne "$seen" ] || [ $((SECONDS - read_at)) -ge $((interval * 10)) ]; then
+      seen=$size read_at=$SECONDS
+      check_pr
     fi
-    kill -0 "$listener" 2>/dev/null || break
-    check_pr
-  done <"$tmp/events"
+  done
   kill "$listener" 2>/dev/null || true
   wait "$listener" || rc=$?
   listener=''
   if [ "$rc" -eq 8 ] || [ "$SECONDS" -ge "$deadline" ]; then return 0; fi
   printf 'wait-pr: gh event listen unavailable (exit %s); polling every %ss. gh said:\n' "$rc" "$interval" >&2
-  cat "$tmp/log" >&2
+  cat "$tmp/events" >&2
 }
 
 check_pr
