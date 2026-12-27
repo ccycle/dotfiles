@@ -25,7 +25,6 @@
     ./llm-server/darwin.nix
     ./loopback-ports/darwin.nix
     ./mosh/darwin.nix
-    ./opencode-web/darwin.nix
     ./pi-web/darwin.nix
     ./lm-studio/darwin.nix
     ./monitoring/darwin.nix

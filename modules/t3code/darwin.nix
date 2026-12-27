@@ -36,7 +36,7 @@ in
       }
     ];
 
-    # No oauth2-proxy in front, unlike opencode-web: T3 enforces its own
+    # No oauth2-proxy in front, unlike pi-web: T3 enforces its own
     # pairing-based auth on proxied requests (unauthenticated API calls via
     # forwarded headers get 401 missing_credential, not loopback trust).
     environment.etc."caddy/sites/t3code.caddy".text = ''

@@ -29,7 +29,6 @@ pi-webはpi agentのデータを直接読み込む:
 
 ## Non-Goals
 
-- opencode webの機能複製（別サービスとして提供）
 - リモートアクセス（ローカルネットワーク限定）
 
 ## Constraints

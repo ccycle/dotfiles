@@ -144,7 +144,7 @@
     enable = true;
     reservedMB = 16384;
   };
-  services.opencode-web.enable = true;
+  services.zoteroKeepalive.enable = true;
   services.pi-web.enable = true;
   services.t3code = {
     enable = true;

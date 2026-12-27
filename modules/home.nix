@@ -36,7 +36,6 @@ let
     ./just/home.nix
     ./languages/home.nix
     ./lazygit/home.nix
-    ./opencode-web/home.nix
     ./mosh/home.nix
     ./nh/home.nix
     ./nix/home.nix

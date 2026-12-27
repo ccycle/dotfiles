@@ -31,7 +31,7 @@ sudo -n launchctl kickstart -k system/org.nixos.<name>
 # its log is /var/log/comin.log, also set by the upstream comin module
 sudo -n launchctl kickstart -k system/com.github.nlewo.comin
 
-# user agent (llm-server, mlx-server, opencode-web, ...)
+# user agent (llm-server, mlx-server, pi-web, ...)
 launchctl kickstart -k gui/$(id -u)/org.nixos.<name>
 ```
 
