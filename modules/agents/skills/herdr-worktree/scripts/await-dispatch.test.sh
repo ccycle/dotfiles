@@ -20,8 +20,9 @@ cat >"$tmp/bin/herdr" <<'SH'
 case "$1 $2" in
 "worktree list")
   echo >>"$POLLS"
+  list=$(sed 's/.*/{"branch":"&"}/' "$BRANCHES" | paste -sd, -)
   [ ! -e "$DOWN" ] || exit 1
-  printf '{"result":{"worktrees":[%s]}}' "$(sed 's/.*/{"branch":"&"}/' "$BRANCHES" | paste -sd, -)" ;;
+  printf '{"result":{"worktrees":[%s]}}' "$list" ;;
 "agent get")
   agent=$(cat "$AGENT" 2>/dev/null) || { echo '{"error":{"code":"agent_not_found"}}'; exit 1; }
   printf '{"result":{"agent":%s}}' "$agent" ;;
