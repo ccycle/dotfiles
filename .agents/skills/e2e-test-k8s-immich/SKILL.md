@@ -17,7 +17,9 @@ animation.
 
 Starting or stopping the cluster restarts every production container on the
 host (see [the Docker runtime design](../../../modules/docker/design.md)), so
-run this only in a planned outage window.
+run this only in a planned outage window. The script refuses to do anything
+without `--accept-production-outage`; an agent passes it only after the user
+has agreed to the outage.
 
 The testbed itself uses its own namespace
 (`immich-lab`), its own hostPath data under `/var/lib/k8s-lab/immich/`,
@@ -29,7 +31,7 @@ its own NodePort (32283), and its own cluster on OrbStack's native K3s
 Run from anywhere inside the repository (any worktree):
 
 ```bash
-.agents/skills/e2e-test-k8s-immich/scripts/run.sh
+.agents/skills/e2e-test-k8s-immich/scripts/run.sh --accept-production-outage
 ```
 
 Prerequisites: OrbStack running, `~/k8s-lab` checked out.

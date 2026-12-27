@@ -157,6 +157,8 @@ scenario_ports() {
 }
 
 main() {
+  [ "$*" = "--accept-production-outage" ] ||
+    die "this run restarts every production container on this host; in a planned outage window, run: run.sh --accept-production-outage"
   require_cmd kubectl
   require_cmd curl
   [ -d "$LAB_DIR" ] || die "k8s-lab not found at $LAB_DIR (clone/checkout it first)"
