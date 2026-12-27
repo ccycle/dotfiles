@@ -1,5 +1,7 @@
 {
   rustPlatform,
+  makeWrapper,
+  herdrPackage,
   libiconv,
   lib,
   stdenv,
@@ -15,10 +17,22 @@ rustPlatform.buildRustPackage {
       ./Cargo.toml
       ./Cargo.lock
       ./src
+      ./tests
+      ./config.toml
     ];
   };
+  postUnpack = ''
+    cp -r ${../pr-state} pr-state
+    install -D ${../attachments/config.toml} attachments/config.toml
+  '';
 
   cargoLock.lockFile = ./Cargo.lock;
 
+  nativeBuildInputs = [ makeWrapper ];
   buildInputs = lib.optionals stdenv.isDarwin [ libiconv ];
+
+  postInstall = ''
+    wrapProgram $out/bin/herdr-graphs \
+      --suffix PATH : ${lib.makeBinPath [ herdrPackage ]}
+  '';
 }

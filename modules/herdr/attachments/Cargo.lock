@@ -343,6 +343,7 @@ dependencies = [
  "base64",
  "chrono",
  "clap",
+ "herdr-pr-state",
  "libc",
  "regex",
  "rustyline",
@@ -351,6 +352,16 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "herdr-pr-state"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

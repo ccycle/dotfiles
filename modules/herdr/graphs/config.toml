@@ -1,0 +1,5 @@
+[forges."forgejo.mac-mini-m4-pro.internal"]
+cli = "fj"
+
+[forges."github.com"]
+cli = "gh"

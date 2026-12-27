@@ -66,7 +66,7 @@ The final report lists each skipped improvement with its reason, so the user can
 
 - Memory entries: write them now.
 - Everything else: one herdr worktree per chosen task.
-  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria, relative paths only).
+  For each, write a self-contained prompt file (the finding, its evidence, the improvement, the completion criteria as a list under a `Done when:` line, relative paths only).
   Before writing a claim about what a file or command does, read the file at the cited lines or run the command in this session, and quote what you saw (`path:line` plus the line, or the command plus its output); the conversation's memory of the code is not evidence.
   Then run:
   ```bash

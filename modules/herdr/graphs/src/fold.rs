@@ -29,9 +29,8 @@ pub struct Task {
 #[derive(Debug, Serialize)]
 pub struct Attempt {
     pub task: String,
-    pub agent: String,
+    pub agent: Option<String>,
     pub pane: String,
-    pub session: String,
     pub cause: Cause,
     pub started: String,
     pub ended: Option<String>,
@@ -153,46 +152,11 @@ impl State {
             }
             Body::TaskLinked { task, links } => {
                 let old = &mut self.task_mut(task)?.links;
+                old.repo = links.repo.clone().or(old.repo.take());
                 old.branch = links.branch.clone().or(old.branch.take());
                 old.pr = links.pr.clone().or(old.pr.take());
                 old.workspace = links.workspace.clone().or(old.workspace.take());
                 task.clone()
-            }
-            Body::AttemptStarted {
-                task,
-                agent,
-                pane,
-                session,
-                cause,
-            } => {
-                self.task(task)?;
-                let attempt = Attempt {
-                    task: task.clone(),
-                    agent: agent.clone(),
-                    pane: pane.clone(),
-                    session: session.clone(),
-                    cause: *cause,
-                    started: event.ts.clone(),
-                    ended: None,
-                    outcome: None,
-                };
-                self.attempts.insert(event.id.clone(), attempt);
-                self.close(event, "a new attempt started", |r| {
-                    r.automatic && r.kind == RequestKind::Decide && r.task == *task
-                });
-                task.clone()
-            }
-            Body::AttemptEnded { attempt, outcome } => {
-                let found = self
-                    .attempts
-                    .get_mut(attempt)
-                    .ok_or(format!("unknown attempt {attempt}"))?;
-                if found.ended.is_some() {
-                    return Err(format!("attempt {attempt} already ended"));
-                }
-                found.ended = Some(event.ts.clone());
-                found.outcome = Some(outcome.clone());
-                found.task.clone()
             }
             Body::HypothesisStated { attempt, statement } => {
                 let task = self
@@ -296,8 +260,14 @@ impl State {
                 });
                 task
             }
-            Body::AgentStatusObserved { task, pane, status } => {
+            Body::AgentStatusObserved {
+                task,
+                pane,
+                agent,
+                status,
+            } => {
                 self.observe_status(event, task, pane, *status)?;
+                self.track_attempt(event, task, pane, agent.as_deref(), *status);
                 task.clone()
             }
             Body::PrObserved { task, state } => {
@@ -356,6 +326,89 @@ impl State {
             self.requests.push(request);
         }
         Ok(())
+    }
+
+    fn track_attempt(
+        &mut self,
+        event: &Event,
+        task: &str,
+        pane: &str,
+        agent: Option<&str>,
+        status: AgentStatus,
+    ) {
+        let open = self
+            .attempts
+            .values_mut()
+            .find(|a| a.task == task && a.pane == pane && a.ended.is_none());
+        let busy = matches!(status, AgentStatus::Working | AgentStatus::Blocked);
+        match open {
+            Some(attempt) if !busy => {
+                attempt.ended = Some(event.ts.clone());
+                attempt.outcome = Some(format!("{status:?}").to_lowercase());
+            }
+            None if busy => {
+                let sent_back = self.tasks[task]
+                    .done_when
+                    .iter()
+                    .any(|c| c.verdict == Some(Verdict::NotVerified));
+                let cause = if !self.attempts.values().any(|a| a.task == task) {
+                    Cause::New
+                } else if sent_back {
+                    Cause::SentBack
+                } else {
+                    Cause::Followup
+                };
+                let attempt = Attempt {
+                    task: task.into(),
+                    agent: agent.map(Into::into),
+                    pane: pane.into(),
+                    cause,
+                    started: event.ts.clone(),
+                    ended: None,
+                    outcome: None,
+                };
+                self.attempts.insert(event.id.clone(), attempt);
+                self.close(event, "a new attempt started", |r| {
+                    r.automatic && r.kind == RequestKind::Decide && r.task == task
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub fn is_news(&self, body: &Body) -> bool {
+        let known = |task: &str| self.tasks.get(task);
+        match body {
+            Body::AgentStatusObserved {
+                task, pane, status, ..
+            } => known(task).is_none_or(|t| t.panes.get(pane) != Some(status)),
+            Body::PrObserved { task, state } => {
+                known(task).is_none_or(|t| t.pr_state != Some(*state))
+            }
+            Body::WorktreeObserved { task, present } => {
+                known(task).is_none_or(|t| t.worktree_present != Some(*present))
+            }
+            _ => true,
+        }
+    }
+
+    pub fn task_for(
+        &self,
+        repo: Option<&str>,
+        branch: Option<&str>,
+        workspace: Option<&str>,
+    ) -> Option<&str> {
+        let linked = |links: &Links| match &links.branch {
+            Some(linked) => {
+                branch == Some(linked) && links.repo.as_deref().is_none_or(|r| repo == Some(r))
+            }
+            None => links.workspace.is_some() && links.workspace.as_deref() == workspace,
+        };
+        self.tasks
+            .iter()
+            .rev()
+            .find(|(_, task)| linked(&task.links))
+            .map(|(id, _)| id.as_str())
     }
 
     fn verify_criterion(&mut self, event: &Event, task: &str, id: &str, reason: Option<&str>) {

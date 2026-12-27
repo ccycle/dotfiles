@@ -1,5 +1,7 @@
+mod config;
 mod event;
 mod fold;
+mod ingest;
 mod store;
 
 use std::process::ExitCode;
@@ -24,8 +26,6 @@ struct Cli {
 enum Command {
     #[command(subcommand)]
     Task(TaskCommand),
-    #[command(subcommand)]
-    Attempt(AttemptCommand),
     #[command(subcommand)]
     Hypothesis(HypothesisCommand),
     #[command(group(ArgGroup::new("target").required(true).args(["hypothesis", "criterion"])))]
@@ -56,6 +56,10 @@ enum Command {
     },
     #[command(about = "Print the folded state as JSON")]
     State,
+    #[command(about = "Record the herdr plugin event in HERDR_PLUGIN_EVENT_JSON")]
+    Hook,
+    #[command(about = "Record what changed in herdr and linked PRs since the last observation")]
+    Reconcile,
 }
 
 #[derive(Subcommand)]
@@ -84,27 +88,6 @@ enum TaskCommand {
         by: By,
         #[command(flatten)]
         links: Links,
-    },
-}
-
-#[derive(Subcommand)]
-enum AttemptCommand {
-    Start {
-        #[arg(long)]
-        task: String,
-        #[arg(long)]
-        agent: String,
-        #[arg(long)]
-        pane: String,
-        #[arg(long)]
-        session: String,
-        #[arg(long)]
-        cause: Cause,
-    },
-    End {
-        attempt: String,
-        #[arg(long)]
-        outcome: String,
     },
 }
 
@@ -148,6 +131,8 @@ enum ObserveCommand {
         task: String,
         #[arg(long)]
         pane: String,
+        #[arg(long)]
+        agent: Option<String>,
         status: AgentStatus,
     },
     Pr {
@@ -203,25 +188,6 @@ fn event(command: Command) -> Result<(By, Body), String> {
             },
         ),
         Command::Task(TaskCommand::Link { task, by, links }) => (by, TaskLinked { task, links }),
-        Command::Attempt(AttemptCommand::Start {
-            task,
-            agent,
-            pane,
-            session,
-            cause,
-        }) => (
-            By::Ingest,
-            AttemptStarted {
-                task,
-                agent,
-                pane,
-                session,
-                cause,
-            },
-        ),
-        Command::Attempt(AttemptCommand::End { attempt, outcome }) => {
-            (By::Ingest, AttemptEnded { attempt, outcome })
-        }
         Command::Hypothesis(HypothesisCommand::Add { statement, attempt }) => {
             (By::Agent, HypothesisStated { attempt, statement })
         }
@@ -274,16 +240,29 @@ fn event(command: Command) -> Result<(By, Body), String> {
                 resolution,
             },
         ),
-        Command::Observe(ObserveCommand::Status { task, pane, status }) => {
-            (By::Ingest, AgentStatusObserved { task, pane, status })
-        }
+        Command::Observe(ObserveCommand::Status {
+            task,
+            pane,
+            agent,
+            status,
+        }) => (
+            By::Ingest,
+            AgentStatusObserved {
+                task,
+                pane,
+                agent,
+                status,
+            },
+        ),
         Command::Observe(ObserveCommand::Pr { task, state }) => {
             (By::Ingest, PrObserved { task, state })
         }
         Command::Observe(ObserveCommand::Worktree { task, present }) => {
             (By::Ingest, WorktreeObserved { task, present })
         }
-        Command::Requests { .. } | Command::State => unreachable!("read commands write no event"),
+        Command::Requests { .. } | Command::State | Command::Hook | Command::Reconcile => {
+            unreachable!("handled before an event is built")
+        }
     })
 }
 
@@ -305,9 +284,13 @@ fn run(command: Command) -> Result<(), String> {
             let state = State::fold(&store.events()?)?;
             println!("{}", json(serde_json::to_string_pretty(&state))?);
         }
+        Command::Hook => ingest::hook(&mut store)?,
+        Command::Reconcile => ingest::reconcile(&mut store, None)?,
         write => {
             let (by, body) = event(write)?;
-            println!("{}", store.append(by, body)?);
+            if let Some(id) = store.append(by, body)? {
+                println!("{id}");
+            }
         }
     }
     Ok(())

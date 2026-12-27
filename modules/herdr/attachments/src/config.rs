@@ -3,22 +3,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use herdr_pr_state::ForgeCli;
+use herdr_pr_state::ForgeConfig;
 use serde::Deserialize;
 
 use crate::model::PickerMode;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ForgeCli {
-    Gh,
-    Fj,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForgeConfig {
-    pub cli: ForgeCli,
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,12 +60,8 @@ impl AppConfig {
     }
 
     pub fn load_from(path: &Path) -> Result<Self, String> {
-        let raw = fs::read_to_string(path).map_err(|e| {
-            format!(
-                "missing or unreadable config file {}: {e}",
-                path.display()
-            )
-        })?;
+        let raw = fs::read_to_string(path)
+            .map_err(|e| format!("missing or unreadable config file {}: {e}", path.display()))?;
         Self::parse(&raw, path)
     }
 
@@ -85,8 +71,8 @@ impl AppConfig {
     }
 
     pub fn parse(raw: &str, path: &Path) -> Result<Self, String> {
-        let mut cfg: Self = toml::from_str(raw)
-            .map_err(|e| format!("invalid config {}: {e}", path.display()))?;
+        let mut cfg: Self =
+            toml::from_str(raw).map_err(|e| format!("invalid config {}: {e}", path.display()))?;
         if cfg.sync.ttl_seconds < 0 {
             return Err(format!(
                 "invalid config {}: sync.ttl_seconds must be >= 0",

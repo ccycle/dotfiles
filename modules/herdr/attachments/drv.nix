@@ -21,6 +21,7 @@ rustPlatform.buildRustPackage {
       ./src
     ];
   };
+  postUnpack = "cp -r ${../pr-state} pr-state";
 
   cargoLock.lockFile = ./Cargo.lock;
 

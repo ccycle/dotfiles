@@ -1,0 +1,38 @@
+id = "herdr-graphs"
+name = "Session Graphs"
+description = "Record what agent sessions do, so the human knows what to do now"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["macos", "linux"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "pane.closed"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "pane.exited"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "workspace.closed"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "workspace.focused"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "worktree.created"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "worktree.opened"
+command = ["./bin/herdr-graphs", "hook"]
+
+[[events]]
+on = "worktree.removed"
+command = ["./bin/herdr-graphs", "hook"]

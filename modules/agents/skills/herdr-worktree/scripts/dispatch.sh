@@ -35,6 +35,10 @@ from them.
   --allow-overlap  Create the worktree even when the prompt names a file another
                    open, unmerged worktree's branch changes since --base. Without it,
                    that overlap refuses the dispatch and names the branches.
+
+When herdr-graphs is installed, a new worktree is also registered as a task, so
+the prompt needs a line `Done when:` followed by a list; without one the
+dispatch is refused before anything is created.
 EOF
 }
 
@@ -106,6 +110,19 @@ deliver() {
   return 1
 }
 
+done_when_items() {
+  awk '
+    function emit() { if (item != "") print item; item = "" }
+    /^Done when:[[:space:]]*$/ { inside = 1; next }
+    !inside { next }
+    /^([-*]|[0-9]+\.)[[:space:]]+/ { emit(); sub(/^([-*]|[0-9]+\.)[[:space:]]+/, ""); item = $0; next }
+    item != "" && /^[[:space:]]+[^[:space:]]/ { sub(/^[[:space:]]+/, ""); item = item " " $0; next }
+    item == "" && /^[[:space:]]*$/ { next }
+    { emit(); inside = 0 }
+    END { emit() }
+  ' "$prompt_file"
+}
+
 default_branch=''
 fetch_default_branch() {
   default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||') ||
@@ -172,6 +189,15 @@ if [ -n "$overlaps" ] && [ -z "$allow_overlap" ]; then
   die "send it to that worktree with --into <branch>, or rerun with --allow-overlap if the work is unrelated"
 fi
 
+criteria=()
+if command -v herdr-graphs >/dev/null 2>&1; then
+  while IFS= read -r item; do
+    criteria+=(--done-when "$item")
+  done < <(done_when_items)
+  [ ${#criteria[@]} -gt 0 ] ||
+    die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graphs can register the task"
+fi
+
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 evidence_commit=$(git merge-base "$base" HEAD) ||
   die "--base $base shares no history with HEAD; pass the default branch"
@@ -181,6 +207,16 @@ created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
   --branch "$name" --no-focus --json)
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
 ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
+
+if [ ${#criteria[@]} -gt 0 ]; then
+  [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the task of $name is not registered"
+  title=$(sed -n 's/^# //p' "$prompt_file" | head -n 1)
+  repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
+  task=$(herdr-graphs task add --by agent --title "${title:-$name}" "${criteria[@]}" \
+    --repo "$repo_key" --branch "$name" --workspace "$ws_id") &&
+    herdr-graphs observe worktree --task "$task" true >/dev/null ||
+    die "herdr-graphs could not register the task of $name; its worktree exists in pane $pane_id but no agent was started"
+fi
 
 if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then
   if [ -z "$summary" ]; then

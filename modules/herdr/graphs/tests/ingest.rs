@@ -1,0 +1,166 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+
+const STUB_HERDR: &str = r#"#!/bin/sh
+case "$1 $2" in
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/feat"}},{"workspace_id":"w2","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/loose"}}]}}' ;;
+"worktree list") echo '{"result":{"worktrees":[{"path":"/w/feat","branch":"feat"},{"path":"/w/loose","branch":"loose"}]}}' ;;
+"agent list") echo '{"result":{"agents":[{"pane_id":"w1:p1","workspace_id":"w1","agent":"claude","agent_status":"blocked"}]}}' ;;
+*) exit 1 ;;
+esac
+"#;
+
+const STUB_GH: &str = r#"#!/bin/sh
+echo '{"state":"MERGED","isDraft":false}'
+"#;
+
+struct Sandbox(PathBuf);
+
+impl Sandbox {
+    fn new() -> Sandbox {
+        let dir = std::env::temp_dir().join(format!("herdr-graphs-it-{}", ulid::Ulid::new()));
+        fs::create_dir_all(&dir).unwrap();
+        for (name, script) in [("herdr", STUB_HERDR), ("gh", STUB_GH)] {
+            fs::write(dir.join(name), script).unwrap();
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::write(
+            dir.join("config.toml"),
+            "[forges.\"github.com\"]\ncli = \"gh\"\n",
+        )
+        .unwrap();
+        Sandbox(dir)
+    }
+
+    fn run(&self, args: &[&str], event: Option<&str>) -> String {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-graphs"));
+        command
+            .args(args)
+            .env("XDG_STATE_HOME", &self.0)
+            .env("HERDR_PLUGIN_CONFIG_DIR", &self.0)
+            .env("HERDR_BIN_PATH", self.0.join("herdr"))
+            .env("PATH", format!("{}:/usr/bin:/bin", self.0.display()));
+        if let Some(event) = event {
+            command.env("HERDR_PLUGIN_EVENT_JSON", event);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn task(&self) -> String {
+        let args = [
+            "task",
+            "add",
+            "--by",
+            "agent",
+            "--title",
+            "t",
+            "--done-when",
+            "c",
+            "--repo",
+            "/r/.git",
+            "--branch",
+            "feat",
+            "--workspace",
+            "w1",
+            "--pr",
+            "https://github.com/o/r/pull/1",
+        ];
+        self.run(&args, None).trim().into()
+    }
+
+    fn state(&self) -> Value {
+        serde_json::from_str(&self.run(&["state"], None)).unwrap()
+    }
+
+    fn requests(&self) -> Vec<(String, String)> {
+        let listed: Value = serde_json::from_str(&self.run(&["requests", "--json"], None)).unwrap();
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let text = |key: &str| r[key].as_str().unwrap().to_string();
+                (text("kind"), text("task"))
+            })
+            .collect()
+    }
+
+    fn event_count(&self) -> usize {
+        let db = rusqlite::Connection::open(self.0.join("herdr-graphs/events.db")).unwrap();
+        db.query_row("SELECT count(*) FROM events", [], |row| row.get(0))
+            .unwrap()
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn status(workspace: &str, status: &str) -> String {
+    format!(
+        r#"{{"event":"pane_agent_status_changed","data":{{"type":"pane_agent_status_changed","pane_id":"{workspace}:p1","workspace_id":"{workspace}","agent_status":"{status}","agent":"claude"}}}}"#
+    )
+}
+
+const REMOVED: &str = r#"{"event":"worktree_removed","data":{"type":"worktree_removed","workspace_id":"w1","workspace":{"workspace_id":"w1","number":2,"label":"feat","focused":true,"pane_count":1,"tab_count":1,"active_tab_id":"w1:t1","agent_status":"unknown","worktree":{"repo_key":"/r/.git","repo_name":"r","repo_root":"/r","checkout_path":"/w/feat","is_linked_worktree":true}},"worktree":{"path":"/w/feat","branch":"feat","is_bare":false,"is_detached":false,"is_prunable":false,"is_linked_worktree":true,"label":"r"},"forced":true}}"#;
+
+#[test]
+fn hook_records_events_of_linked_workspaces_and_ignores_the_rest() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task();
+
+    sandbox.run(&["hook"], Some(&status("w2", "blocked")));
+    sandbox.run(&["hook"], Some(&status("w7", "blocked")));
+    assert_eq!(sandbox.event_count(), 1);
+
+    sandbox.run(&["hook"], Some(&status("w1", "blocked")));
+    assert_eq!(sandbox.requests(), [("answer".into(), task.clone())]);
+
+    sandbox.run(&["hook"], Some(REMOVED));
+    let state = sandbox.state();
+    assert_eq!(state["tasks"][&task]["worktree_present"], false);
+    assert_eq!(state["tasks"][&task]["panes"]["w1:p1"], "unknown");
+    assert_eq!(sandbox.requests(), []);
+}
+
+#[test]
+fn closing_a_pane_closes_its_answer_request() {
+    let sandbox = Sandbox::new();
+    sandbox.task();
+    sandbox.run(&["hook"], Some(&status("w1", "blocked")));
+    let closed = r#"{"event":"pane_closed","data":{"type":"pane_closed","pane_id":"w1:p1","workspace_id":"w1"}}"#;
+    sandbox.run(&["hook"], Some(closed));
+    assert_eq!(sandbox.requests(), []);
+}
+
+#[test]
+fn reconcile_records_only_what_changed() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task();
+
+    sandbox.run(&["reconcile"], None);
+    let first = sandbox.event_count();
+    let state = sandbox.state();
+    assert_eq!(state["tasks"][&task]["panes"]["w1:p1"], "blocked");
+    assert_eq!(state["tasks"][&task]["worktree_present"], true);
+    assert_eq!(state["tasks"][&task]["pr_state"], "merged");
+    assert_eq!(first, 4);
+
+    sandbox.run(&["reconcile"], None);
+    let focused =
+        r#"{"event":"workspace_focused","data":{"type":"workspace_focused","workspace_id":"w1"}}"#;
+    sandbox.run(&["hook"], Some(focused));
+    assert_eq!(sandbox.event_count(), first);
+}

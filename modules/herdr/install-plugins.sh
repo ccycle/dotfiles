@@ -23,6 +23,7 @@ plugins=(
 
 local_plugins=(
   "herdr-attachments $HOME/.config/herdr/attachments-plugin"
+  "herdr-graphs $HOME/.config/herdr/graphs-plugin"
 )
 
 missing=()

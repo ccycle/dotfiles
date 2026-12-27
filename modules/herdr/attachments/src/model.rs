@@ -3,6 +3,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use clap::ValueEnum;
+pub use herdr_pr_state::{Ci, Mergeability, PrState, PrStatus, Review};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -88,95 +89,6 @@ impl FromStr for LinkKind {
                 Self::all_names_joined(", ")
             )),
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PrState {
-    Draft,
-    Open,
-    Merged,
-    Closed,
-}
-
-impl PrState {
-    pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Merged | Self::Closed)
-    }
-}
-
-impl FromStr for PrState {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "draft" => Ok(Self::Draft),
-            "open" => Ok(Self::Open),
-            "merged" => Ok(Self::Merged),
-            "closed" => Ok(Self::Closed),
-            _ => Err(()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Review {
-    Approved,
-    ChangesRequested,
-    Pending,
-    NotRequired,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mergeability {
-    Mergeable,
-    Conflicts,
-    Unknown,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Ci {
-    Passing,
-    Failing,
-    Running,
-    NoChecks,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrStatus {
-    pub review: Review,
-    pub mergeability: Mergeability,
-    pub ci: Ci,
-    pub awaiting_reply: bool,
-}
-
-impl PrStatus {
-    pub fn labels(&self) -> Vec<&'static str> {
-        let mut out = vec![match self.review {
-            Review::Approved => "approved",
-            Review::ChangesRequested => "changes requested",
-            Review::Pending => "review pending",
-            Review::NotRequired => "no review required",
-        }];
-        out.push(match self.ci {
-            Ci::Passing => "CI passing",
-            Ci::Failing => "CI failing",
-            Ci::Running => "CI running",
-            Ci::NoChecks => "no CI",
-        });
-        match self.mergeability {
-            Mergeability::Mergeable => out.push("mergeable"),
-            Mergeability::Conflicts => out.push("conflicts"),
-            Mergeability::Unknown => {}
-        }
-        if self.awaiting_reply {
-            out.push("new comments");
-        }
-        out
     }
 }
 

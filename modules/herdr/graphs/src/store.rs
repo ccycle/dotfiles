@@ -1,14 +1,17 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::event::{Body, By, Event};
 use crate::fold::State;
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
@@ -36,6 +39,22 @@ pub fn database_path() -> Result<PathBuf, String> {
 }
 
 pub struct Store(Connection);
+
+// SQLite may report busy without invoking the busy handler: https://sqlite.org/c3ref/busy_handler.html
+fn enter_wal(connection: &Connection) -> Result<(), String> {
+    let deadline = Instant::now() + BUSY_TIMEOUT;
+    loop {
+        match connection.pragma_update(None, "journal_mode", "WAL") {
+            Err(e)
+                if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            result => return result.map_err(sql),
+        }
+    }
+}
 
 fn sql(error: rusqlite::Error) -> String {
     format!("event database: {error}")
@@ -71,12 +90,8 @@ impl Store {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let connection = Connection::open(path).map_err(sql)?;
-        connection
-            .busy_timeout(Duration::from_secs(10))
-            .map_err(sql)?;
-        connection
-            .pragma_update(None, "journal_mode", "WAL")
-            .map_err(sql)?;
+        connection.busy_timeout(BUSY_TIMEOUT).map_err(sql)?;
+        enter_wal(&connection)?;
         connection.execute_batch(SCHEMA).map_err(sql)?;
         Ok(Store(connection))
     }
@@ -85,7 +100,7 @@ impl Store {
         read(&self.0)
     }
 
-    pub fn append(&mut self, by: By, body: Body) -> Result<String, String> {
+    pub fn append(&mut self, by: By, body: Body) -> Result<Option<String>, String> {
         let transaction = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -96,7 +111,11 @@ impl Store {
             by,
             body,
         };
-        State::fold(&read(&transaction)?)?.apply(&event)?;
+        let mut state = State::fold(&read(&transaction)?)?;
+        if !state.is_news(&event.body) {
+            return Ok(None);
+        }
+        state.apply(&event)?;
         let tagged = serde_json::to_value(&event.body).map_err(|e| e.to_string())?;
         let by = serde_json::to_value(event.by).map_err(|e| e.to_string())?;
         transaction
@@ -112,7 +131,7 @@ impl Store {
             )
             .map_err(sql)?;
         transaction.commit().map_err(sql)?;
-        Ok(event.id)
+        Ok(Some(event.id))
     }
 }
 
@@ -139,7 +158,14 @@ mod tests {
                     links: Links::default(),
                 },
             )
+            .unwrap()
             .unwrap();
+        let present = || Body::WorktreeObserved {
+            task: task.clone(),
+            present: true,
+        };
+        assert!(store.append(By::Ingest, present()).unwrap().is_some());
+        assert!(store.append(By::Ingest, present()).unwrap().is_none());
         let unknown = Body::WorktreeObserved {
             task: "nope".into(),
             present: true,
@@ -147,12 +173,29 @@ mod tests {
         assert!(store.append(By::Ingest, unknown).is_err());
 
         let events = Store::open(&path).unwrap().events().unwrap();
-        assert_eq!(events.len(), 1);
+        assert_eq!(events.len(), 2);
         assert_eq!(events[0].id, task);
         for statement in ["UPDATE events SET by = 'agent'", "DELETE FROM events"] {
             let error = store.0.execute(statement, []).unwrap_err().to_string();
             assert!(error.contains("append-only"), "{error}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_first_opens_all_succeed() {
+        for _ in 0..50 {
+            let dir = env::temp_dir().join(format!("herdr-graphs-race-{}", ulid::Ulid::new()));
+            let path = dir.join("events.db");
+            std::thread::scope(|scope| {
+                let opens: Vec<_> = (0..8)
+                    .map(|_| scope.spawn(|| Store::open(&path).map(drop)))
+                    .collect();
+                for open in opens {
+                    open.join().unwrap().unwrap();
+                }
+            });
+            fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

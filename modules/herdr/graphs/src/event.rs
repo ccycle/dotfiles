@@ -69,6 +69,8 @@ pub struct Criterion {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, clap::Args)]
 pub struct Links {
+    #[arg(long, help = "Repository git common dir (herdr repo_key)")]
+    pub repo: Option<String>,
     #[arg(long)]
     pub branch: Option<String>,
     #[arg(long, help = "Pull request URL")]
@@ -96,17 +98,6 @@ pub enum Body {
     TaskLinked {
         task: String,
         links: Links,
-    },
-    AttemptStarted {
-        task: String,
-        agent: String,
-        pane: String,
-        session: String,
-        cause: Cause,
-    },
-    AttemptEnded {
-        attempt: String,
-        outcome: String,
     },
     HypothesisStated {
         attempt: String,
@@ -137,6 +128,7 @@ pub enum Body {
     AgentStatusObserved {
         task: String,
         pane: String,
+        agent: Option<String>,
         status: AgentStatus,
     },
     PrObserved {

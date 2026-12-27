@@ -51,7 +51,15 @@ impl Log {
 
     fn status(&mut self, task: &str, status: AgentStatus) {
         let (task, pane) = (task.into(), "p1".into());
-        self.add(By::Ingest, Body::AgentStatusObserved { task, pane, status });
+        self.add(
+            By::Ingest,
+            Body::AgentStatusObserved {
+                task,
+                pane,
+                agent: None,
+                status,
+            },
+        );
     }
 
     fn verify(&mut self, task: &str, n: usize, verdict: Verdict) {
@@ -66,19 +74,6 @@ impl Log {
                 reason: (verdict == Verdict::Inconclusive).then(|| "needs sudo".into()),
             },
         );
-    }
-
-    fn attempt(&mut self, task: &str) -> String {
-        self.add(
-            By::Ingest,
-            Body::AttemptStarted {
-                task: task.into(),
-                agent: "claude".into(),
-                pane: "p1".into(),
-                session: "s".into(),
-                cause: Cause::New,
-            },
-        )
     }
 
     fn ask(&mut self, task: &str, kind: RequestKind, ask: &str) -> String {
@@ -97,15 +92,10 @@ impl Log {
 #[test]
 fn attempts_and_verdicts_are_appended_not_overwritten() {
     let (mut log, task) = Log::task(1, Links::default());
-    let first = log.attempt(&task);
-    log.add(
-        By::Ingest,
-        Body::AttemptEnded {
-            attempt: first,
-            outcome: "failed".into(),
-        },
-    );
-    log.attempt(&task);
+    log.status(&task, AgentStatus::Working);
+    log.status(&task, AgentStatus::Blocked);
+    log.status(&task, AgentStatus::Idle);
+    log.status(&task, AgentStatus::Working);
     log.verify(&task, 1, Verdict::NotVerified);
     log.verify(&task, 1, Verdict::Verified);
     let state = log.state();
@@ -147,7 +137,7 @@ fn decide_opens_on_stop_and_closes_on_new_attempt_or_completion() {
         log.status(&task, AgentStatus::Working);
         log.status(&task, stop);
         assert_eq!(log.open(), [RequestKind::Decide]);
-        log.attempt(&task);
+        log.status(&task, AgentStatus::Working);
         assert_eq!(log.open(), []);
         log.status(&task, AgentStatus::Working);
         log.status(&task, stop);
@@ -243,4 +233,36 @@ fn open_requests_are_listed_by_priority() {
     log.status(&task, AgentStatus::Blocked);
     use RequestKind::*;
     assert_eq!(log.open(), [Answer, Decide, Manual, Review, Cleanup]);
+}
+
+#[test]
+fn attempts_are_derived_from_status_with_their_cause_and_outcome() {
+    let (mut log, task) = Log::task(1, Links::default());
+    log.status(&task, AgentStatus::Working);
+    log.status(&task, AgentStatus::Blocked);
+    log.status(&task, AgentStatus::Done);
+    log.verify(&task, 1, Verdict::NotVerified);
+    log.status(&task, AgentStatus::Working);
+    let attempts: Vec<_> = log.state().attempts.into_values().collect();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0].cause, Cause::New);
+    assert_eq!(attempts[0].outcome.as_deref(), Some("done"));
+    assert_eq!(attempts[1].cause, Cause::SentBack);
+    assert_eq!(attempts[1].ended, None);
+}
+
+#[test]
+fn a_branch_link_is_matched_before_a_reusable_workspace_id() {
+    let links = |branch: &str, workspace: &str| Links {
+        repo: Some("/r/.git".into()),
+        branch: Some(branch.into()),
+        workspace: Some(workspace.into()),
+        pr: None,
+    };
+    let (log, task) = Log::task(1, links("feat", "w1"));
+    let state = log.state();
+    let found = |repo, branch, ws| state.task_for(Some(repo), Some(branch), Some(ws));
+    assert_eq!(found("/r/.git", "feat", "w9"), Some(task.as_str()));
+    assert_eq!(found("/r/.git", "other", "w1"), None);
+    assert_eq!(found("/other/.git", "feat", "w1"), None);
 }

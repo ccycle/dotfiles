@@ -37,6 +37,8 @@ printf "#!/bin/sh\n" >"$tmp/bin/sleep"
 chmod +x "$tmp/bin/sleep"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-attachments"
 chmod +x "$tmp/bin/herdr-attachments"
+printf '#!/bin/sh\nif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRAPHS_LOG"; echo T1; else echo "$*" >>"$GRAPHS_LOG"; fi\n' >"$tmp/bin/herdr-graphs"
+chmod +x "$tmp/bin/herdr-graphs"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
 case "$*" in
@@ -45,8 +47,8 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/bin/curl"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" IDLE='{"agent_status":"idle"}'
-echo "do the thing" >"$tmp/prompt"
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" GRAPHS_LOG="$tmp/graphs" IDLE='{"agent_status":"idle"}'
+printf 'do the thing\nDone when:\n- it works\n' >"$tmp/prompt"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 repo="$tmp/repo"
 git init -q --bare -b main "$tmp/origin.git"
@@ -99,8 +101,8 @@ check "--base lacking HEAD keeps both the re-check note and the push/PR instruct
   bash -c ": >$tmp/log && cd $repo && $here/dispatch.sh --name x --base old --kind claude --prompt-file $tmp/prompt >/dev/null &&
     grep -q 're-checked against HEAD' $tmp/log &&
     grep -q 'push the branch and open a PR' $tmp/log"
-printf '# Title here\nbody line\n' >"$tmp/titled"
-printf '\nfirst body line\n' >"$tmp/untitled"
+printf '# Title here\nbody line\nDone when:\n- it works\n' >"$tmp/titled"
+printf '\nfirst body line\nDone when:\n- it works\n' >"$tmp/untitled"
 check "heading becomes the summary" \
   bash -c "cd $repo && : >$tmp/summary && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/titled >/dev/null && [ \"\$(cat $tmp/summary)\" = 'Title here' ]"
 check "no heading falls back to first body line" \
@@ -113,12 +115,24 @@ check "--weight with --kind is refused" \
 check "worktree creation appends a note naming the kind and model" \
   bash -c "cd $repo && : >$tmp/note && $here/dispatch.sh --name x --base main --kind claude --model sonnet --prompt-file $tmp/prompt >/dev/null && grep -q '^--append .*: dispatched --kind claude --model sonnet$' $tmp/note"
 
+printf '# Do it\n\nDone when:\n\n- first item\n  continued here\n- second item\n\nUnrelated:\n- not a criterion\n' >"$tmp/criteria"
+check "dispatch registers the task with the prompt's criteria, branch and workspace" \
+  bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/criteria >/dev/null &&
+    diff <(printf '%s\n' task add --by agent --title 'Do it' --done-when 'first item continued here' --done-when 'second item' \
+      --repo \$(git rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9 'observe worktree --task T1 true') $tmp/graphs"
+echo "no criteria here" >"$tmp/no-criteria"
+check "a prompt without a Done when: list is refused before anything is created" \
+  bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/no-criteria 2>$tmp/err >/dev/null &&
+    grep -q 'no \"Done when:\" list' $tmp/err && ! grep -q . $tmp/start"
+check "--into needs no Done when: list" \
+  bash -c "cd $repo && $here/dispatch.sh --into feat-a --prompt-file $tmp/no-criteria >/dev/null"
+
 git -C "$repo" checkout -q -b feat-a
 echo x >"$repo/shared.nix"
 git -C "$repo" add shared.nix
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m feat-a
 git -C "$repo" checkout -q main
-echo "edit shared.nix please" >"$tmp/overlap"
+printf 'edit shared.nix please\nDone when:\n- it works\n' >"$tmp/overlap"
 check "prompt naming a file an open worktree changes is refused with the branch" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/overlap 2>$tmp/err >/dev/null &&
     grep -q 'feat-a: shared.nix' $tmp/err && grep -q -- --into $tmp/err && ! grep -q . $tmp/start"
@@ -164,7 +178,7 @@ REFUSAL='feat-rb is already merged into origin/main' \
   check "--into a branch rebased at merge is refused" refused 0 '' 0 --into feat-rb
 check "--into an unmerged branch still sends the prompt" sends 0 '' 1 --into feat-a
 check "--into a new branch with no commits yet still sends the prompt" sends 0 '' 1 --into feat-new
-echo "edit ff.nix and rb.nix" >"$tmp/merged-overlap"
+printf 'edit ff.nix and rb.nix\nDone when:\n- it works\n' >"$tmp/merged-overlap"
 check "overlap check ignores merged branches" \
   bash -c "! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/merged-overlap 2>&1 >/dev/null | grep -q 'open worktrees already change'"
 

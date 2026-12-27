@@ -54,6 +54,8 @@
     "modules/agents/credentials/id_ed25519_agent.pub" # agent signing key trusted by comin and git
     ".agents/skills/dora-metrics/scripts/measure.py" # DORA measurement script run hourly by the monitoring dora-metrics collector
     "modules/git/user/id_ed25519_signing.pub" # SSH signing key read by comin for commit verification
+    "modules/herdr/pr-state" # crate with the PR lookups of herdr-attachments and herdr-graphs
+    "modules/herdr/attachments/config.toml" # herdr-graphs tests that its [forges] table matches
     "modules/monitoring/ca" # peers' public Caddy root certificates, trusted by the restic-backup sender
     "modules/llm-server/catalog.json" # model catalog read by opencode and pi
     "modules/nodejs/node-tools" # npm lockfile reused by pi-web
