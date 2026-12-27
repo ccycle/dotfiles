@@ -214,6 +214,13 @@ for agent-driven investigation.
   `CaddyLatencyRegression` fires when a vhost's 30-minute p95 exceeds twice its 7-day median; a 250ms floor keeps a fast vhost going from 20ms to 40ms quiet.
 - **Sustained-pressure thresholds sit above the measured baseline and below the spike alerts.**
   Over the 7 days to 2026-12-11, memory in use peaked at a 0.51 six-hour average and thermal pressure never left Nominal, so `HostMemoryPressureSustained` (0.8 over 6h) and `HostThermalPressureSustained` (Moderate over 6h) mark a shift in steady state that the 0.9/Heavy spike alerts miss.
+- **The kernel CPU threshold counts cores, between the normal load and the episodes it exists for.**
+  On `mac-mini-m4-pro`, system CPU is normally 0.3 to 0.5 cores; in two episodes ending 2026-12-26 and 2026-12-27 it stayed at 4.1 to 4.5 cores for hours, which surfaced only as scrape and CLI timeouts.
+  A busy-ratio alert cannot see this, because it is under half the host.
+- **Attribution is a periodic `ps` snapshot in a log file, not a per-process exporter.**
+  The consumer of those episodes could not be identified afterwards: node_exporter is host-wide, cAdvisor sees only containers, and no `cpu_resource.diag` was written.
+  A process exporter would add a collector and one series per process to Prometheus's 365 days of retention to answer a question that is asked only after an alert.
+  Run as a non-root user, `ps` did not list `kernel_task` (checked 2026-12-27), so a snapshot with no process near the load does not clear the kernel itself.
 - **The change-failure threshold comes from the DORA weekly rates.**
   Measured weekly rates were 10.6%, 4.8% and 61.5%; 30% separates the bad week from normal ones.
 - **Caddy SLIs read Caddy's Prometheus histograms, not the Loki access log behind the Caddy RED dashboard.**

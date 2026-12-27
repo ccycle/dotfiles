@@ -280,6 +280,14 @@ groups:
         annotations:
           summary: "Host CPU has been over 90% busy for 30m"
 
+      - alert: HostKernelCpuSustained
+        expr: sum by (job, instance) (rate(node_cpu_seconds_total{job="node-exporter",mode="system"}[5m])) > 3
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Host kernel CPU has been over 3 cores for 30m ({{ $value | printf "%.1f" }} now); see /var/log/cpu-snapshot.log for the busiest processes'
+
       - record: instance:node_memory_in_use:ratio
         expr: (node_memory_wired_bytes + node_memory_active_bytes + node_memory_compressed_bytes) / node_memory_total_bytes
 

@@ -210,6 +210,7 @@ in
     environment.etc."newsyslog.d/monitoring.conf".text = ''
       # logfilename          [owner:group]  mode  count  size  when  flags
       /var/log/monitoring.log                644   7      10240 *     GZ
+      /var/log/cpu-snapshot.log              644   7      10240 *     GZ
     '';
 
     networking.loopbackPorts = {
@@ -381,6 +382,19 @@ in
         thermal_pressure_level $VALUE
         EOF
         ${pkgs.coreutils}/bin/mv "$OUT/thermal_pressure_level.prom".tmp "$OUT/thermal_pressure_level.prom"
+      '';
+    };
+
+    launchd.daemons.cpu-snapshot = {
+      serviceConfig = {
+        RunAtLoad = true;
+        StartInterval = 300;
+        StandardOutPath = "/var/log/cpu-snapshot.log";
+        StandardErrorPath = "/var/log/cpu-snapshot.log";
+      };
+      script = ''
+        /bin/date -u +%FT%TZ
+        /bin/ps -Awwo pid,ppid,pcpu,time,user,comm -r | /usr/bin/head -n 20
       '';
     };
 

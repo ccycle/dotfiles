@@ -90,3 +90,54 @@ tests:
               instance: host-gateway:9100
             exp_annotations:
               summary: "macOS thermal pressure has been Heavy or worse for 10m"
+
+  - name: sustained kernel CPU summed across cores fires
+    interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="4",mode="system"}'
+        values: "0+126x60"
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="5",mode="system"}'
+        values: "0+126x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HostKernelCpuSustained
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: HostKernelCpuSustained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              instance: host-gateway:9100
+            exp_annotations:
+              summary: "Host kernel CPU has been over 3 cores for 30m (4.2 now); see /var/log/cpu-snapshot.log for the busiest processes"
+
+  - name: baseline kernel CPU stays quiet
+    interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="4",mode="system"}'
+        values: "0+15x60"
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="5",mode="system"}'
+        values: "0+15x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: HostKernelCpuSustained
+        exp_alerts: []
+
+  - name: short kernel CPU spike stays quiet
+    interval: 1m
+    input_series:
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="4",mode="system"}'
+        values: "0+15x10 276+126x20 2811+15x30"
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="host-gateway:9100",cpu="5",mode="system"}'
+        values: "0+15x10 276+126x20 2811+15x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: HostKernelCpuSustained
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: HostKernelCpuSustained
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: HostKernelCpuSustained
+        exp_alerts: []
