@@ -27,7 +27,7 @@ remote="$1" n="$2" verify="$3" pushed=""
 here="$(cd "$(dirname "$0")" && pwd)"
 api="$("$here/api-url.sh" "$remote")" || exit 2
 max_rebases=3
-ci_timeout_seconds=480
+ci_timeout_seconds=1800
 no_runs_timeout_seconds=60
 
 verdict() {

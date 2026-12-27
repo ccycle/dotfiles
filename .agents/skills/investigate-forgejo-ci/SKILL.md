@@ -32,7 +32,7 @@ response from forgejo was not properly structured` when a job's log URL
 2. **Find the failing run's job log URL**
 
    ```bash
-   modules/agents/skills/forgejo-create-pr/scripts/wait-for-ci.sh origin <head-sha> 480 60
+   modules/agents/skills/forgejo-create-pr/scripts/wait-for-ci.sh origin <head-sha> 1800 60
    ```
 
    Reuse its earlier output if you already ran it. Take the `log:` line of
