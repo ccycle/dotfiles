@@ -146,10 +146,6 @@
   };
   services.zoteroKeepalive.enable = true;
   services.pi-web.enable = true;
-  services.t3code = {
-    enable = true;
-    port = 3773;
-  };
 
   services.atticd.enable = true;
   services.staticReports.enable = true;

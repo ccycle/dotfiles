@@ -5,7 +5,7 @@ PR #166 put the static-reports delete handler on 4181, which opencode-web's oaut
 
 ## Why a registry option, not a grep
 
-Ports come from `let` bindings, option defaults, and host overrides (`services.t3code.port`).
+Ports come from `let` bindings, option defaults,, and host overrides.
 Only the evaluated config knows the final value on a given host, and only for enabled services, so the check is a nix-darwin assertion over `networking.loopbackPorts`.
 A literal grep would miss host overrides and flag ports of services that never run together.
 
