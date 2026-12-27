@@ -26,6 +26,15 @@ record_task_metrics() {
   mv "$out.tmp" "$out"
 }
 
+arm_deadline() {
+  (
+    /bin/sleep "$4"
+    echo "restic-$1: still running after $4s, killing it" >&2
+    record_task_metrics "$1" "$2" "$3" 124
+    kill -TERM 0
+  ) &
+}
+
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM

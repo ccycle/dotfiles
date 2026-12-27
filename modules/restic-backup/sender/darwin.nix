@@ -33,13 +33,13 @@ let
     ''
     ++ optional pocketId.enable ''
       ${docker} exec -i "$(compose_container pocket-id pocket-id)" /app/pocket-id export --path - > "$stage/pocket-id-export.zip"
-      ${pkgs.unzip}/bin/unzip -tq "$stage/pocket-id-export.zip" >/dev/null
+      /usr/bin/unzip -tq "$stage/pocket-id-export.zip" >/dev/null
       ${docker} exec "$(compose_container pocket-id pocket-id)" cat /app/encryption_key > "$stage/pocket-id-encryption_key"
     ''
     ++ optional immich.enable ''
       ${docker} exec "$(compose_container immich database)" pg_dumpall --username immich --clean --if-exists \
-        | ${pkgs.gzip}/bin/gzip > "$stage/immich-pg_dumpall.sql.gz"
-      ${pkgs.gzip}/bin/gzip -t "$stage/immich-pg_dumpall.sql.gz"
+        | /usr/bin/gzip > "$stage/immich-pg_dumpall.sql.gz"
+      /usr/bin/gzip -t "$stage/immich-pg_dumpall.sql.gz"
     ''
   );
 
@@ -97,6 +97,7 @@ in
         ${root.taskMetricsScript}
         start=$(date +%s)
         trap 'rc=$?; record_task_metrics backup ${root.textfileDir} "$start" "$rc"' EXIT
+        arm_deadline backup ${root.textfileDir} "$start" 7200
 
         fail() {
           echo "restic-backup: $1" >&2

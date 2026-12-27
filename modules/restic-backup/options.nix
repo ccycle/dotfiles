@@ -6,7 +6,7 @@
       type = lib.types.str;
       readOnly = true;
       default = builtins.readFile ./task-metrics.sh;
-      description = "Shell function record_task_metrics plus signal traps that make a killed run exit non-zero, sourced by the sender and prune jobs.";
+      description = "Shell functions record_task_metrics and arm_deadline, plus signal traps that make a killed run exit non-zero, sourced by the sender and prune jobs.";
     };
 
     images = lib.mkOption {

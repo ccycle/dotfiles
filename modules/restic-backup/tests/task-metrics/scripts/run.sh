@@ -39,4 +39,19 @@ bash -c '
 ' _ "$module_dir" "$dir" || true
 expect "SIGTERM exit code" "$(value restic_task_exit_code)" "143"
 expect "SIGTERM keeps last-success" "$(value restic_task_last_success_timestamp_seconds)" "$success"
+set -m
+bash -c '
+  set -euo pipefail
+  . "$1/task-metrics.sh"
+  arm_deadline backup "$2" 500 1
+  bash -c "trap \"\" TERM; exec sleep 4"
+' _ "$module_dir" "$dir" &
+job=$!
+sleep 2
+expect "deadline is recorded while a child ignores SIGTERM" "$(value restic_task_exit_code)" "124"
+expect "deadline keeps last-success" "$(value restic_task_last_success_timestamp_seconds)" "$success"
+wait "$job" && {
+  echo "FAIL a run past its deadline must exit non-zero"
+  exit 1
+}
 echo "task-metrics: ok"
