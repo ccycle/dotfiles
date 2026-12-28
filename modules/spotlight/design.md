@@ -21,4 +21,4 @@ A launchd job watching mounts would close that gap; it is left out until the del
 The Time Machine disk is included by user decision, but macOS refuses: `mdutil -i off` prints that it is disabling Spotlight and the volume still reports indexing enabled.
 Apple's support text, [as quoted by Michael Tsai](https://mjtsai.com/blog/2017/10/19/you-cant-turn-off-spotlight-on-your-time-machine-backup/#:~:text=This%20indexing%20is%20necessary%20for%20Time%20Machine%20to%20function%20properly), says this indexing cannot be disabled.
 Activation still tries and then warns, so the disk stays visible as the one exception.
-After the change `tmutil destinationinfo` still listed the destination.
+After the change `tmutil destinationinfo` still listed the destination, and a backup started with `tmutil startbackup` reached the copying phase.
