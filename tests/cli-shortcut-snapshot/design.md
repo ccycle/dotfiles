@@ -8,16 +8,13 @@ actually works.
 For interactive CLIs like herdr, the question is: does
 pressing the configured shortcut key actually fire the bound action?
 
-This suite answers that question using VHS tape files, in two modes:
-
-- **`--check`** (automated, replaces the former pytest-based Tier B):
-  runs the tape, captures the last rendered text frame, and asserts
-  structural markers from a `.assertions` sidecar file.
-- **default** (visual): records a `.webm` video for human review.
+This suite answers that question with tapes: bash scripts that drive herdr through the helpers in
+[scripts/drive.sh](scripts/drive.sh).
+Each run compares the last screen, as text, with committed files.
 
 ## Why the Remote Approach Does Not Work
 
-Driving an already-running herdr session remotely (`herdr pane send-keys`,
+Sending keys to the herdr that owns a pane (`herdr pane send-keys`,
 `herdr terminal attach <existing-terminal-id>`) never reaches herdr's
 keybinding router — it injects raw bytes straight into the pane's PTY, or
 (for `terminal attach`) renders correctly but still doesn't route keys,
@@ -38,6 +35,13 @@ Verified empirically:
 - [modules/herdr/config.toml](../../modules/herdr/config.toml)'s actual `prefix+ctrl+r` ->
   `persiyanov.reviewr.toggle` binding opened the reviewr panel.
 
+A tape therefore runs the herdr under test inside a pane of a second, throwaway headless herdr.
+`pane send-keys` to that pane writes into its pty, which the inner herdr reads as its own stdin,
+and `pane read --source visible` returns what the inner herdr drew.
+The outer server has its own config directory and never touches the live session,
+and `headless_cols`/`headless_rows` give each tape its terminal size
+(a pane is one column narrower than `headless_cols`, so the runner adds it back).
+
 [scripts/run.sh](scripts/run.sh) sets `HERDR_CONFIG_PATH` to the checkout's own
 [modules/herdr/config.toml](../../modules/herdr/config.toml). The live `~/.config/herdr/config.toml` is a
 symlink into the main checkout, so without it a tape run from a worktree
@@ -54,7 +58,7 @@ the checkout's own `modules/herdr/<name>`, so a tape exercises the branch's scri
 Running `herdr --session <name>` from inside another herdr-managed pane
 fails with `nested herdr is disabled by default`.
 [scripts/run.sh](scripts/run.sh) drops every `HERDR_*` variable it inherits before setting its own.
-That passes the guard, and it keeps the caller's socket and binary paths out of the recording.
+That passes the guard, and it keeps the caller's socket and binary paths out of the test.
 
 ### Leftover Servers
 
@@ -64,47 +68,30 @@ Cleanup therefore also finds `herdr server` processes by the `SESSION_NAME` they
 so no tape has to report where it put its config.
 
 A killed runner runs no `EXIT` trap, so a watcher in its own process group repeats that cleanup once the runner is gone.
-It does not cover a kill that walks the process tree and takes the watcher too,
+The outer server inherits `SESSION_NAME` too, so the same search finds it.
+The watcher does not cover a kill that walks the process tree and takes the watcher too,
 nor a server that starts after the runner alone was killed and the tape kept running.
 
-### Leftover Chrome
+## Why No Video Recorder
 
-VHS renders through a headless Chrome that go-rod starts in its own process group with leakless off,
-so a `vhs` killed by SIGKILL, by the `timeout` kill-after, or by Ctrl+C leaves that Chrome running under PID 1.
-Until 2026-12-26, cancelled runs of the `tui-snapshots.yaml` workflow (see Not in CI) left such Chrome sets running as root on the Forgejo runner.
-go-rod puts Chrome's `--user-data-dir` under `TMPDIR`, which `nix develop` sets to a fresh `nix-shell.*` directory per run.
-The runner records that directory, so cleanup and the watcher kill exactly the Chrome this run started: never a concurrent run's, never the user's browser.
-Pointing `TMPDIR` at the runner's own work directory instead was rejected:
-the longer path pushed herdr's socket in `herdr-attachments-focus-sync` past the 104-byte macOS socket path limit.
-
-## Why VHS
-
-VHS was initially rejected because it drives whatever shell/command it
-spawns through the same raw-pty-byte-injection mechanism that doesn't work
-for herdr's _remote_ control path.
-Once the target shifted from "drive an existing session remotely" to
-"launch the CLI as its own foreground process," that objection no longer
-applies — VHS's actual purpose (record a real interactive terminal session
-driven by literal typed input) is exactly this suite's use case.
-
-Dependencies (`vhs`, `ttyd`, `ffmpeg`) are all plain prebuilt nixpkgs
-packages; `pkgs.vhs` pulls in `ttyd`/`ffmpeg` automatically.
-The `cli-shortcut-snapshot` devShell in `flake.nix` only needs to list `vhs`.
+VHS was dropped because starting its headless browser cost about 15 s per tape before any step ran; do not bring back a video recorder for checks.
 
 ## Waiting in Tapes
 
-VHS types on its own clock, and keys sent before the program that should read them is up get lost or truncated.
-A tape therefore gates each step on screen state (`Wait+Screen`), not on a `Sleep` long enough for a typical machine:
+Keys sent before the program that should read them is up get lost or truncated.
+A tape therefore gates each step on screen state (`wait_screen`), not on a `sleep` long enough for a typical machine:
 a cold `cargo build` in a fresh worktree is enough to break a fixed delay.
 The marker must not appear in the typed command itself, or the wait passes immediately.
 
+`wait_screen` matches the whole screen itself because `herdr pane wait-output` matches one line at a time (seen on 0.9.5), so a gate spanning lines could never pass.
+
 herdr is the one case with no usable marker: on 0.9.5 the pane prompt is drawn before the client handles the prefix key,
-and a `Ctrl+B` sent in that window goes to the pane (lost at 300 ms after the prompt, handled at 600 ms).
-A short settle `Sleep` follows the prompt wait for this reason, and waiting for the `PREFIX` banner makes a lost prefix fail at that step.
+and a `ctrl+b` sent in that window goes to the pane (lost at 300 ms after the prompt, handled at 600 ms).
+A short settle `sleep` follows the prompt wait for this reason, and waiting for the `PREFIX` banner makes a lost prefix fail at that step.
 
-## Structural Assertions and Goldens (--check mode)
+## Structural Assertions and Goldens
 
-`--check` uses two checks on the last rendered text frame.
+A run uses two checks on the last screen.
 
 - Structural assertions, a `.assertions` sidecar file with one extended-regex pattern per line, say why the tape exists (did the panel open? is the header present?) and name the marker that went missing.
 - A `.golden` sidecar holds the whole frame. Any other visible change fails too, so a UI change cannot pass unnoticed: it has to rewrite the golden (`--update-golden`), which puts the change in the diff.
@@ -117,18 +104,11 @@ They became workable by removing host and run state from the frame rather than f
 - `run.sh` exports `PROMPT_COMMAND="set +m"`, which herdr's pane shells inherit: with job control on, bash sometimes printed `child setpgid ...: Operation not permitted` above a command's output and shifted the frame by a row (seen once in CI).
 - The checkout must be named after its branch, as in the herdr worktree layout and in CI; `run.sh` refuses `--check` otherwise instead of comparing a label it cannot normalize.
 
-The `.txt` output is generated by injecting an `Output <file>.txt`
-directive into a temporary copy of the tape.
-VHS's `.txt` output concatenates all rendered frames separated by `─`
-lines; [scripts/extract-last-frame.sh](scripts/extract-last-frame.sh) extracts just the last one.
-
 ## Time Limit per Tape
 
-A hung `vhs` must fail its tape instead of stalling the whole suite.
+A hung tape must fail instead of stalling the whole suite.
 The limit sits inside `nix develop`, so it does not count the shell build and always has the dev shell's `timeout`.
-It is several times the slowest tape (`herdr-attachments-focus-sync`, 78 s).
-`--foreground` keeps `vhs` in the script's process group so Ctrl+C still reaches it;
-a hung tape stopped this way left no `ttyd`, browser, or herdr process behind.
+`--foreground` keeps the tape in the script's process group so Ctrl+C still reaches it.
 
 ## Why pytest Was Removed
 
@@ -140,60 +120,18 @@ increase).
 This worked but required a Python devShell with pytest/pytest-html, a
 dedicated skill, its own run.sh, and ~110 lines of non-trivial PTY
 management code.
-VHS's `.tape` DSL does exactly the same thing (launch herdr, type keys,
-wait) in 12 lines, and the structural assertion replaces the JSON-API
-pane-count check with a text-frame pattern match that also catches visual
-regressions pytest could not (panel border missing, header text changed).
-The Python test's PTY drain thread is no longer needed because VHS manages
-its own terminal lifecycle.
+The tapes do the same in a few lines each, and a text frame also catches visual regressions
+pytest could not (panel border missing, header text changed).
 
-## Publishing (.webm mode)
+## No Gallery
 
-Same pattern as [modules/navidrome/tests/e2e/scripts/run.sh](../../modules/navidrome/tests/e2e/scripts/run.sh): copies `.webm` +
-`player.html` into `modules/static-reports`'s
-`dataDir/<branch-slug>/cli-shortcut-snapshot/<tape-name>/`, prunes entries
-older than 14 days, `trap cleanup EXIT`.
+A browsable page of recordings was removed with the video recorder: the committed `.golden` files already are the last screens.
 
-## Gallery
+## Fixture Repositories
 
-The gallery is a standing catalog of the operations this repo expects
-(shortcuts, script invocations) that a person can browse without reading
-the scripts.
-It is separate from the branch recordings above on purpose: those are
-overwritten per branch and pruned after 14 days, while the gallery must
-stay put.
-The prune in [scripts/run.sh](scripts/run.sh) only matches directories exactly three levels below
-`dataDir`, so the gallery keeps to `gallery/<tape>.mp4` and stays out of reach.
-
-Demos show the expected use, not the test output: a stream of `ok` / `FAIL`
-lines proves a script works but does not tell a reader how to call it.
-Tests stay in their `*.test.sh` files.
-
-- [scripts/gallery.sh](scripts/gallery.sh) runs every tape through `run.sh --check --video`, so a demo
-  that no longer matches the real behavior fails instead of being published.
-- It replaces `gallery/` only after all tapes pass, so a failing tape never
-  leaves the gallery half-updated or empty.
-- Title, description, and the `transcript` choice live in a `<tape>.about`
-  sidecar, required for every tape. VHS tapes have no metadata field, and comments would be unenforced
-  claims.
-- The page shows branch, commit, and time so a stale gallery is visible.
-- The gallery is meant to be read on a phone too, so it uses MP4 (H.264) instead
-  of WebM: iOS Safari plays WebM only from 17.4, and at this content the MP4 is
-  about the same size. The branch recordings stay `.webm`.
-- The recordings are 1200 px or more wide, so on a phone the terminal text in
-  the video is too small to read inline. Each card can therefore carry the
-  tape's last text frame in a collapsed block; `transcript: yes|no` in the
-  `.about` file chooses per tape, because a TUI frame of box-drawing characters
-  reads worse as text than as video. Fullscreen and pinch zoom cover the video
-  itself. Narrow re-recordings and script-driven playback were left out: they
-  double the tapes and iOS pauses off-screen videos anyway.
-- Publishing is manual, like the rest of this suite. A scheduler was left
-  out until staleness shows up as a real problem.
-- No poster images: `ffmpeg` is only on `PATH` inside VHS's wrapper.
-- Demos that need secrets build a disposable repo with a dummy age key through
-  [make-fixture-repo.sh](../../.agents/skills/credentials-manager/scripts/make-fixture-repo.sh), the same fixture the script tests use, inside a
-  `Hide` / `Show` block so the video starts at the first real command.
-- The herdr-attachments demo opens its fixture repository with `herdr worktree create`, not `herdr workspace create`:
+- Tapes that need secrets build a disposable repo with a dummy age key through
+  [make-fixture-repo.sh](../../.agents/skills/credentials-manager/scripts/make-fixture-repo.sh), the same fixture the script tests use.
+- The herdr-attachments tapes open their fixture repository with `herdr worktree create`, not `herdr workspace create`:
   on herdr 0.9.5 only worktree-backed workspaces report `worktree.checkout_path`, which herdr-attachments needs to find the workspace to report tokens to.
   Its fake `gh` makes the PR state deterministic without network access.
 
@@ -201,7 +139,7 @@ Tests stay in their `*.test.sh` files.
 
 The tapes ran in a `tui-snapshots.yaml` workflow until 2026-12-26, when it was removed to make CI faster.
 It was the slowest workflow (run p90 594s) and the flakiest (10 of 50 runs failed, 8 of them passed on a rerun of the same commit), so it set the time from push to a green PR.
-The runner-specific setup it needed (`VHS_NO_SANDBOX`, `LANG`, `__NIX_DARWIN_SET_ENVIRONMENT_DONE`, plugins in the runner's `HOME`) is in that workflow's git history.
+The runner-specific setup it needed (a browser sandbox override, `LANG`, `__NIX_DARWIN_SET_ENVIRONMENT_DONE`, plugins in the runner's `HOME`) is in that workflow's git history.
 
 Locally, [verify-change](../../.agents/skills/verify-change/scripts/check.sh)
 runs every herdr tape in `--check` mode whenever the change touches

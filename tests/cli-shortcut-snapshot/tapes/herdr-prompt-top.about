@@ -1,3 +1,0 @@
-title: Send a prompt to top
-description: prefix+t takes a prompt: Esc cancels, Enter sends it to a new top agent and closes the popup.
-transcript: yes

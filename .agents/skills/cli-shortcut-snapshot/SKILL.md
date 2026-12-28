@@ -1,25 +1,18 @@
 ---
 name: cli-shortcut-snapshot
-description: VHS-based CLI shortcut test and recording, and herdr-drive.py to send keys to a throwaway herdr and read its workspace/tab/pane state. --check mode runs structural assertions against the TUI's text snapshot (replaces the former pytest Tier B). Default mode records .webm for human review.
+description: CLI shortcut snapshot tests driven through a throwaway herdr, and herdr-drive.py to send keys to a throwaway herdr and read its workspace/tab/pane state. --check compares the last screen as text with structural assertions and a golden file. Use to test or capture what a CLI/TUI shortcut does.
 ---
 
 # CLI Shortcut Snapshot
 
-Tests and records a CLI's configured shortcut actually firing, using VHS
-tape files. Three modes:
+Tests that a CLI's configured shortcut actually fires, with tapes: bash scripts that drive a
+throwaway herdr. Two modes:
 
-- **`--check`** (automated): runs the tape, extracts the last text frame,
-  asserts structural markers from a `.assertions` file (e.g. "reviewr
-  panel opened", "header rendered"), and compares the normalized frame with
-  the tape's `.golden` file. Replaces the former pytest-based Tier B.
-- **`--update-golden`**: same run, but writes the `.golden` file. Use it when
-  a change alters a tape's frame on purpose; the PR body then shows the golden diff and the recording.
-- **default** (visual): records a `.webm` video and publishes it for human
-  review, printing the URL and the local `demo.webm` path (the URL sits behind auth,
-  so read the file for frame extraction).
-- **`gallery.sh`** (standing catalog): checks every tape, then publishes all
-  recordings as one browsable page of demos of the operations this repo
-  expects.
+- **`--check`** (default): runs the tape, asserts structural markers from a `.assertions` file
+  (e.g. "reviewr panel opened", "header rendered") against the last screen, and compares the
+  normalized screen with the tape's `.golden` file.
+- **`--update-golden`**: same run, but writes the `.golden` file. Use it when a change alters a
+  tape's screen on purpose; the PR diff then shows the new screen.
 
 See [tests/cli-shortcut-snapshot/design.md](../../../tests/cli-shortcut-snapshot/design.md) for the full rationale,
 including why the target CLI must be launched as its own foreground process.
@@ -32,22 +25,13 @@ including why the target CLI must be launched as its own foreground process.
 
 # Accept a changed frame as the new golden
 .agents/skills/cli-shortcut-snapshot/scripts/run.sh --update-golden [path/to/*.tape]
-
-# Visual recording for human review
-.agents/skills/cli-shortcut-snapshot/scripts/run.sh [path/to/*.tape]
-
-# Publish every tape as the gallery (checks first; replaces gallery/ only if all pass)
-tests/cli-shortcut-snapshot/scripts/gallery.sh
 ```
-
-The gallery logic (failure leaves the published gallery untouched, escaping, stale files) is covered by
-[gallery.test.sh](../../../tests/cli-shortcut-snapshot/scripts/gallery.test.sh), which stubs VHS and publishes to a temp directory (`GALLERY_DIR`).
 
 Defaults to `tests/cli-shortcut-snapshot/tapes/herdr-reviewr-toggle.tape`.
 
 ## Checking herdr State After Keys
 
-VHS only sees the screen. To check what a keybinding or popup did to the session, run
+A tape only sees the screen. To check what a keybinding or popup did to the session, run
 [herdr-drive.py](scripts/herdr-drive.py): it starts a throwaway herdr with the given config,
 sends each input, prints the focused workspace/tab/pane and the tab and pane lists, then removes everything it made.
 
@@ -90,29 +74,15 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
 
 ## Adding a New Test
 
-1. Write a `.tape` file in `tests/cli-shortcut-snapshot/tapes/` that
-   launches the target CLI and sends the key sequence.
+1. Write a `.tape` file in `tests/cli-shortcut-snapshot/tapes/`: bash, starting with
+   `start <cols> <rows>`, using `run_line`, `type_text`, `keys`, `wait_screen <regex> [seconds]`,
+   `settle`, `start_herdr` and `prefix` from
+   [drive.sh](../../../tests/cli-shortcut-snapshot/scripts/drive.sh).
 2. Write a `.assertions` file next to it (same basename) with one
    extended-regex pattern per line — every pattern must appear in the
-   last rendered text frame for the test to pass.
-3. Write a `.about` file next to it with a `title:` line, a `description:`
-   line, and a `transcript: yes` or `transcript: no` line (whether the card
-   shows the last text frame as collapsed text; use `no` for box-drawing TUIs).
-   `gallery.sh` refuses a tape without them.
-4. Run `--update-golden` to create the `.golden` file, read it, then run `--check` to verify.
-   A frame that shows host state (your workspaces, sessions, the checkout's diff) needs a fixture first, as the reviewr and omni tapes do.
-
-## What --check Does
-
-1. Injects an `Output <tmp>.txt` directive into a temporary copy of the
-   tape (the original tape stays unchanged).
-2. Runs VHS inside the `cli-shortcut-snapshot` Nix devShell.
-3. Extracts the last complete text frame from the `.txt` output (VHS
-   concatenates all rendered frames separated by `─` lines).
-4. Greps each pattern from the `.assertions` file against that frame.
-5. Normalizes the frame and diffs it against the `.golden` file.
-6. Reports PASS, or FAIL with the missing patterns and the full last frame,
-   or with the golden diff.
+   last screen for the test to pass.
+3. Run `--update-golden` to create the `.golden` file, read it, then run `--check` to verify.
+   A screen that shows host state (your workspaces, sessions, the checkout's diff) needs a fixture first, as the reviewr and omni tapes do.
 
 ## Known Constraints
 
@@ -121,8 +91,8 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
   `--check` mode when the change touches the herdr config, herdr-attachments, or this suite.
 - `--check` needs the checkout directory named after its branch (herdr worktree layout).
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
-  own foreground process. Remote control (`herdr pane send-keys`/
-  `terminal attach`) does not reach herdr's keybinding router.
+  own foreground process (`start_herdr`). Keys sent to the herdr that owns a pane
+  (`pane send-keys`/`terminal attach`) do not reach its keybinding router.
 - [scripts/run.sh](scripts/run.sh) drops the caller's `HERDR_*` env vars to
-  bypass herdr's nested-herdr guard — safe because the recording always
+  bypass herdr's nested-herdr guard — safe because the test always
   uses a disposable, isolated named session.

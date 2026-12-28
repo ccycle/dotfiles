@@ -1,36 +1,26 @@
-Require herdr
+start 105 30
+run_line 'eval "$(tests/cli-shortcut-snapshot/scripts/fake-top.sh)" && clear && echo READY-"1"'
+wait_screen READY-1
+start_herdr
 
-Set Shell "bash"
-Set FontSize 16
-Set Width 1200
-Set Height 700
-Set TypingSpeed 10ms
+open_popup() {
+  prefix
+  type_text t
+  wait_screen 'Esc/Ctrl-C cancels'
+  settle
+}
 
-Type 'eval "$(tests/cli-shortcut-snapshot/scripts/fake-top.sh)"'
-Enter
-Sleep 1s
-
-Type 'herdr --session "$SESSION_NAME"'
-Enter
-Sleep 2s
-
-Ctrl+B
-Sleep 300ms
-Type "t"
-Sleep 2500ms
-Type "fix the flaky test"
-Alt+Enter
-Type "keep the retry policy"
-Ctrl+J
-Type "add a regression test"
-Sleep 2s
-Enter
-Sleep 2s
-
-Ctrl+B
-Sleep 300ms
-Type "q"
-Sleep 1500ms
-Type 'clear; cat "$SENT"'
-Enter
-Sleep 1500ms
+open_popup
+type_text 'fix the flaky test'
+keys alt+enter
+type_text 'keep the retry policy'
+keys ctrl+j
+type_text 'add a regression test'
+wait_screen 'add a regression test'
+keys enter
+settle
+prefix
+type_text q
+settle
+run_line 'while [ ! -s "$SENT" ]; do sleep 0.1; done; clear; cat "$SENT"'
+wait_screen '(?m)^sent to top:'

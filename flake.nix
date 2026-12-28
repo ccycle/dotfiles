@@ -218,9 +218,7 @@
               };
               cli-shortcut-snapshot = inputs.nixpkgs.legacyPackages.${system}.mkShell {
                 packages = [
-                  # Pulls in ttyd + ffmpeg as its own runtime deps - no need to
-                  # list them separately.
-                  inputs.nixpkgs.legacyPackages.${system}.vhs
+                  inputs.nixpkgs.legacyPackages.${system}.jq
                   inputs.nixpkgs.legacyPackages.${system}.bashInteractive
                   inputs.herdr.packages.${system}.default
                 ];

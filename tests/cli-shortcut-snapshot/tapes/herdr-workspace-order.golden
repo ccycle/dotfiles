@@ -1,6 +1,7 @@
  spaces │ORDER: app feat-b feat-a infra <branch> notes
- │\[\]> \[\]
+ │>
  · app ▾│
+ main │
  ├─ · feat-b · 📌 │
  └─ · feat-a │
  ──────────── │
@@ -8,7 +9,6 @@
  · <branch> │
  <branch> │
  · notes │
- │
  │
  │
  │

@@ -1,9 +1,9 @@
- spaces │\[\]> \[\]modules/herdr/attachments/tests/focus-sync/scripts/trigger.sh
+ spaces │> modules/herdr/attachments/tests/focus-sync/scripts/trigger.sh
  │before_focus tokens=pr_ready=PR#412
  · <branch> │during_sync tokens=attachments_sync=↻,pr_ready=PR#412
  <branch> │after_sync tokens=pr_merged=PR#412
  · repo ▾│FOCUS-SYNC-DEMO-DONE
- main │\[\]> \[\]
+ main │>
  └─ · focus-feature │
  PR#412 │
  │

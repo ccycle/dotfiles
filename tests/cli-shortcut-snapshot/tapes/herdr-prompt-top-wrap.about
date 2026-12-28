@@ -1,3 +1,0 @@
-title: Long prompt wraps in prefix+t
-description: A prompt longer than the popup stays fully visible, wrapped by the line editor.
-transcript: yes
