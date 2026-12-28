@@ -73,6 +73,15 @@ expect deny wUNKNOWN "$r" write '{"path":"/Users/x/repo/a.txt","content":"one"}'
 expect deny wTOP "$r" bash '{"timeout":5}'
 expect deny wTOP "$r" write '{"path":"/Users/x/repo/a.txt"}' "$work/bare-home"
 
+git -C "$o" remote add origin https://forge.example/o/r.git
+cat >"$work/bin/curl" <<'STUB'
+#!/bin/sh
+echo '[{"head":{"label":"linked"},"html_url":"https://forge.example/o/r/pulls/1"}]'
+STUB
+chmod +x "$work/bin/curl"
+expect deny wWORK "$o" bash '{"command":"fj pr create T"}'
+expect none wWORK "$o" bash '{"command":"fj pr view 1"}'
+
 [ "$failures" -eq 0 ] || {
   echo "$failures failure(s)"
   exit 1
