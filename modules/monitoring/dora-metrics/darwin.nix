@@ -37,9 +37,15 @@ in
       script = ''
         ${config.services.scheduledJobs.jobs.dora-metrics.guard}
         set -euo pipefail
-        [ -d ${clone} ] || ${git} clone --quiet --bare --filter=blob:none \
-          https://forgejo.${forgejoHost}.internal/ccycle/dotfiles.git ${clone}
-        ${git} -C ${clone} fetch --quiet origin '+refs/heads/main:refs/heads/main'
+        attempt=1
+        until { [ -d ${clone} ] || ${git} clone --quiet --bare --filter=blob:none \
+            https://forgejo.${forgejoHost}.internal/ccycle/dotfiles.git ${clone}; } \
+          && ${git} -C ${clone} fetch --quiet origin '+refs/heads/main:refs/heads/main'
+        do
+          [ "$attempt" -lt 11 ] || exit 1
+          attempt=$((attempt + 1))
+          sleep 30
+        done
         cd ${clone}
         ${pkgs.python3}/bin/python3 ${../../../.agents/skills/dora-metrics/scripts/measure.py} prometheus \
           --out "${config.services.monitoring.textfileDir}/dora_pr.prom"
