@@ -39,6 +39,7 @@ Create a pull request on the Forgejo instance with `fj` (the binary name of the 
    - If the branch was pushed before, the rebase rewrote its history and a plain push is rejected. Push with `git push --force-with-lease <remote> HEAD` instead (see the `force-push` skill). If the remote branch is protected and rejects the force push, stop and hand over to the user.
 
 6. **Create the PR**
+   - A branch carries one PR, ever. If it already has one, open or not, do not create another: push to the open one, or dispatch the work to a new worktree.
    - Name the host on every `fj` call and derive it from `<remote>`. `fj` otherwise picks the remote from the current branch's upstream: with a `github` remote it fails with `unexpected status code 410 Gone` when the upstream is GitHub and with `no repo info specified` when the branch has no upstream. Only `fj pr create` accepts `--repo`; other subcommands take `-H` alone:
      ```bash
      api="$(~/.claude/skills/forgejo-create-pr/scripts/api-url.sh <remote>)"

@@ -277,6 +277,11 @@
           {
             "type": "command",
             "command": "python3 $HOME/.claude/hooks/git-discard-guard.py"
+          },
+          {
+            "type": "command",
+            "command": "python3 $HOME/.claude/hooks/one-pr-guard.py",
+            "timeout": 30
           }
         ]
       },

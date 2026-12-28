@@ -7,7 +7,7 @@ use serde_json::Value;
 
 const STUB_HERDR: &str = r#"#!/bin/sh
 case "$1 $2" in
-"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/feat"}},{"workspace_id":"w2","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/loose"}}]}}' ;;
+"workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/feat"}},{"workspace_id":"w2","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/loose"}}]}}' ;;
 "worktree list") echo '{"result":{"worktrees":[{"path":"/w/feat","branch":"feat"},{"path":"/w/loose","branch":"loose"}]}}' ;;
 "agent list") echo '{"result":{"agents":[{"pane_id":"w1:p1","workspace_id":"w1","agent":"claude","agent_status":"blocked"}]}}' ;;
 *) exit 1 ;;
@@ -15,7 +15,18 @@ esac
 "#;
 
 const STUB_GH: &str = r#"#!/bin/sh
-echo '{"state":"MERGED","isDraft":false}'
+case "$2" in
+list) echo '[{"url":"https://github.com/o/r/pull/1"}]' ;;
+*) echo '{"state":"MERGED","isDraft":false}' ;;
+esac
+"#;
+
+const STUB_GIT: &str = r#"#!/bin/sh
+case "$*" in
+remote) echo origin ;;
+"remote get-url origin") echo https://github.com/o/r.git ;;
+*) exit 1 ;;
+esac
 "#;
 
 struct Sandbox(PathBuf);
@@ -24,8 +35,9 @@ impl Sandbox {
     fn new() -> Sandbox {
         let dir = std::env::temp_dir().join(format!("herdr-graphs-it-{}", ulid::Ulid::new()));
         fs::create_dir_all(&dir).unwrap();
-        for (name, script) in [("herdr", STUB_HERDR), ("gh", STUB_GH)] {
-            fs::write(dir.join(name), script).unwrap();
+        let root = dir.to_str().unwrap();
+        for (name, script) in [("herdr", STUB_HERDR), ("gh", STUB_GH), ("git", STUB_GIT)] {
+            fs::write(dir.join(name), script.replace("@ROOT@", root)).unwrap();
             fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
         fs::write(
@@ -57,7 +69,11 @@ impl Sandbox {
     }
 
     fn task(&self) -> String {
-        let args = [
+        self.task_with(&["--pr", "https://github.com/o/r/pull/1"])
+    }
+
+    fn task_with(&self, extra: &[&str]) -> String {
+        let mut args = vec![
             "task",
             "add",
             "--by",
@@ -72,9 +88,8 @@ impl Sandbox {
             "feat",
             "--workspace",
             "w1",
-            "--pr",
-            "https://github.com/o/r/pull/1",
         ];
+        args.extend(extra);
         self.run(&args, None).trim().into()
     }
 
@@ -114,7 +129,7 @@ fn status(workspace: &str, status: &str) -> String {
     )
 }
 
-const REMOVED: &str = r#"{"event":"worktree_removed","data":{"type":"worktree_removed","workspace_id":"w1","workspace":{"workspace_id":"w1","number":2,"label":"feat","focused":true,"pane_count":1,"tab_count":1,"active_tab_id":"w1:t1","agent_status":"unknown","worktree":{"repo_key":"/r/.git","repo_name":"r","repo_root":"/r","checkout_path":"/w/feat","is_linked_worktree":true}},"worktree":{"path":"/w/feat","branch":"feat","is_bare":false,"is_detached":false,"is_prunable":false,"is_linked_worktree":true,"label":"r"},"forced":true}}"#;
+const REMOVED: &str = r#"{"event":"worktree_removed","data":{"type":"worktree_removed","workspace_id":"w1","workspace":{"workspace_id":"w1","number":2,"label":"feat","focused":true,"pane_count":1,"tab_count":1,"active_tab_id":"w1:t1","agent_status":"unknown","worktree":{"repo_key":"/r/.git","repo_name":"r","repo_root":"@ROOT@","checkout_path":"/w/feat","is_linked_worktree":true}},"worktree":{"path":"/w/feat","branch":"feat","is_bare":false,"is_detached":false,"is_prunable":false,"is_linked_worktree":true,"label":"r"},"forced":true}}"#;
 
 #[test]
 fn hook_records_events_of_linked_workspaces_and_ignores_the_rest() {
@@ -163,4 +178,22 @@ fn reconcile_records_only_what_changed() {
         r#"{"event":"workspace_focused","data":{"type":"workspace_focused","workspace_id":"w1"}}"#;
     sandbox.run(&["hook"], Some(focused));
     assert_eq!(sandbox.event_count(), first);
+}
+
+#[test]
+fn reconcile_links_the_pr_of_the_task_branch() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task_with(&[]);
+
+    sandbox.run(&["reconcile"], None);
+    let state = sandbox.state();
+    assert_eq!(
+        state["tasks"][&task]["links"]["pr"],
+        "https://github.com/o/r/pull/1"
+    );
+    assert_eq!(state["tasks"][&task]["pr_state"], "merged");
+
+    let count = sandbox.event_count();
+    sandbox.run(&["reconcile"], None);
+    assert_eq!(sandbox.event_count(), count);
 }

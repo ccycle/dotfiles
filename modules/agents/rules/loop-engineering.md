@@ -51,7 +51,7 @@ Applies only when the user explicitly starts a long-running loop (`/loop`, "keep
 - Each iteration makes the smallest change the evidence justifies, checks it against the predicate, commits if the predicate moved, and reverts if it did not.
 - A plateau is not a stop: pivot to a different approach and keep going.
   The "report after 3 failed attempts" rule below does not apply; surface only a genuine dead end, with what was tried.
-- Fix discoveries that block or support the goal (broken skills, related bugs, flaky checks) yourself, each in its own branch and PR.
+- Fix discoveries that block or support the goal (broken skills, related bugs, flaky checks) yourself, each dispatched to its own worktree and PR.
 - Record each iteration with the `show-me-your-work` skill.
 
 ## Autonomy Boundaries
@@ -114,7 +114,8 @@ A request is independent when it can be done and merged without any unmerged cha
   When it is unclear whether a worktree is related, ask with the interactive question tool, offering the existing worktree first.
 - Report the created or reused branch, then continue the current task.
 - When independence is unclear, ask with the interactive question tool (see the `ask-me-to-do` skill): offer "dispatch to a new worktree" first and "do it here" second.
-- When the current branch's PR is merged, dispatch every new request that changes files to a new worktree, even one that continues the same topic, then follow "Worktree Removal".
+- One worktree and its branch carry one PR, ever: once the branch has a PR in any state (open, merged, or closed), never open another from it.
+- When the current branch's PR is merged or closed, dispatch every new request that changes files to a new worktree, even one that continues the same topic, then follow "Worktree Removal".
 - Otherwise, do the request in this session when it needs the current branch's unmerged changes, when it only asks a question or a read-only investigation, or when the user says to do it here.
 
 ## Worktree Removal

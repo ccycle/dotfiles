@@ -6,37 +6,10 @@ import shutil
 import subprocess
 import sys
 
-from shell_text import commands_and_comments, shell_tokens
+from pr_command import REMOTE_URL, STATE_CHANGING_PR_ACTIONS, pr_action
 
-STATE_CHANGING_PR_ACTIONS = ("create", "merge", "close", "ready")
-STATE_READING_PR_ACTIONS = ("view", "status", "checks", "list")
-PR_ACTIONS = STATE_CHANGING_PR_ACTIONS + STATE_READING_PR_ACTIONS
-PR_ACTION_FALLBACK = re.compile(r"\b(?:fj|gh)\b[^;&|\n]*\bpr\s+(" + "|".join(PR_ACTIONS) + r")\b")
-QUOTES = re.compile(r"['\"]")
-NO_EFFECT_FLAGS = {"--web", "-w", "--help", "-h"}
 GH_PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 FJ_CREATED = re.compile(r"created pull request #\u2068?(\d+)\u2069?: \u2068?([^\u2069\n]*)")
-REMOTE_URL = re.compile(r"(?:\w+://)?(?:[^@/]*@)?([^/:]+)(?::\d+/|[:/])(.+?)(?:\.git)?/?")
-
-
-def pr_action(command):
-    try:
-        commands, _ = commands_and_comments(shell_tokens(command))
-    except (ValueError, IndexError):
-        match = PR_ACTION_FALLBACK.search(command)
-        return match.groups() if match else None
-    found = None
-    for command_tokens in commands:
-        words = [QUOTES.sub("", token) for token, _, _ in command_tokens]
-        tool = os.path.basename(words[0])
-        if tool not in ("fj", "gh") or NO_EFFECT_FLAGS.intersection(words):
-            continue
-        for i in range(1, len(words) - 1):
-            if words[i] == "pr" and words[i + 1] in PR_ACTIONS:
-                if words[i + 1] == "create":
-                    return tool, "create"
-                found = found or (tool, words[i + 1])
-    return found
 
 
 def created_prs(tool, stdout, cwd):

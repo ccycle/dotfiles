@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::Path;
 
-use herdr_pr_state::{ForgeConfig, herdr_bin, lookup_pr_state, run_cmd};
+use herdr_pr_state::{ForgeConfig, find_pr_by_branch, herdr_bin, lookup_pr_state, run_cmd};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config;
-use crate::event::{AgentStatus, Body, By, PrState};
+use crate::event::{AgentStatus, Body, By, Links, PrState};
 use crate::fold::State;
 use crate::store::Store;
 
@@ -289,6 +289,7 @@ fn reconcile_task(
         owner == id && !agents.iter().any(|a| a.pane_id == pane)
     })?;
     let checkout = workspaces.values().flatten().next();
+    let mut pr = Ok(task.links.pr.clone());
     if let (Some(repo), Some(branch)) = (&task.links.repo, &task.links.branch) {
         let root = match checkout {
             Some(checkout) => checkout.repo_root.as_str(),
@@ -297,11 +298,22 @@ fn reconcile_task(
         let present = worktrees(root)?
             .iter()
             .any(|w| w.branch.as_ref() == Some(branch));
+        if present && task.links.pr.is_none() {
+            pr = find_pr_by_branch(Path::new(root), branch, forges);
+            if let Ok(Some(url)) = &pr {
+                let links = Links {
+                    pr: Some(url.clone()),
+                    ..Links::default()
+                };
+                let task = id.into();
+                observe(store, Body::TaskLinked { task, links })?;
+            }
+        }
         let task = id.into();
         observe(store, Body::WorktreeObserved { task, present })?;
     }
     let landed = matches!(task.pr_state, Some(PrState::Merged | PrState::Closed));
-    if let Some(url) = task.links.pr.as_deref().filter(|_| !landed) {
+    if let Some(url) = pr?.as_deref().filter(|_| !landed) {
         let dir = checkout.map(|c| Path::new(&c.checkout_path));
         let (found, _) =
             lookup_pr_state(url, dir, forges).ok_or(format!("cannot read the state of {url}"))?;

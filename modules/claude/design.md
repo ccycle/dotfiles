@@ -62,6 +62,15 @@ It shares that hook, not a new one, so it needs no new `settings.json` entry (wh
 - The main checkout is excluded: a symlinked skill path stays inside that session's own checkout.
 - Limit: only the file tools are checked, not shell redirections.
 
+## One PR per worktree
+
+[one-pr-guard.py](hooks/one-pr-guard.py) refuses `pr create` when the head branch already has a PR in any state, so each worktree and branch is supervised as one unit and tools can find a task's PR from its branch. It is a PreToolUse guard because herdr has no pre-action hook and never sees shell commands.
+
+- **Switching branches is not refused.** Reusing one worktree for several branches also breaks the mapping (one workspace collected PRs from five branches), so in a linked worktree the guard also checks every branch that worktree has committed on, read from its `HEAD` reflog. Refusing `git switch` and `git checkout` would mean parsing their many forms and would block checking out a PR only to review it.
+- The main checkout commits on many unrelated branches over time, so only the head branch is checked there.
+- It fails closed: when the forge cannot be asked, no PR is created.
+- Accepted gaps: PRs the user opens by hand or in the web UI, direct forge API calls, and [propose-fix.sh](../llm-server/self-healing/scripts/propose-fix.sh), which runs from launchd outside any agent. PR links added as references are not restricted.
+
 ## New PR Registration Hook
 
 [register-new-pr.py](hooks/register-new-pr.py) runs `herdr-attachments add` after a Bash call that runs `fj` or `gh` `pr create`, and `herdr-attachments sync --force` after `pr merge`, `pr close`, or `pr ready`, because a skill step that tells the agent to register the PR was skipped in practice, and the sidebar badge otherwise kept a stale state until the picker opened. After `pr view`, `pr status`, `pr checks`, or `pr list` it syncs without `--force`, so frequent reads stay within the TTL. The file keeps its name because a rename of a store-deployed hook breaks the deploy in between. Sync only refreshes recorded links ([why](../herdr/attachments/design.md)), so on `pr create` the hook reads the new PR from the command output. `fj` prints only the number, so host and repository come from the `origin` remote of the session's directory.

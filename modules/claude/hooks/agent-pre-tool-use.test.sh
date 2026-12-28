@@ -79,6 +79,24 @@ expect none wWORK "$m" read_file '{"Path":"a.txt"}'
 expect deny wUNKNOWN "$r" write_file '{"Path":"/Users/x/repo/a.txt","Content":"one"}'
 expect deny wTOP "$r" run_command '{"toolSummary":"no command line"}'
 
+git -C "$o" remote add origin https://forge.example/o/r.git
+cat >"$work/bin/curl" <<'STUB'
+#!/bin/sh
+echo '[{"head":{"label":"linked"},"html_url":"https://forge.example/o/r/pulls/1"}]'
+STUB
+chmod +x "$work/bin/curl"
+for agent_call in 'antigravity run_command CommandLine' 'pi bash command' 'opencode shell command'; do
+  read -r agent tool key <<<"$agent_call"
+  out=$(jq -nc --arg t "$tool" --arg k "$key" --arg c "$o" '{toolCall:{name:$t,args:{($k):"fj pr create T"}},cwd:$c}' |
+    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID=wWORK python3 "$hook" "$agent")
+  if jq -e '.decision == "deny" and (.reason | contains("already has a PR"))' <<<"$out" >/dev/null; then
+    echo "ok   deny second PR ($agent)"
+  else
+    echo "FAIL second PR ($agent): $out"
+    failures=$((failures + 1))
+  fi
+done
+
 expect_deny_input() {
   local name=$1 input=$2 out
   shift 2

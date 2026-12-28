@@ -443,6 +443,64 @@ fn curl_json(url: &str) -> Option<Value> {
     serde_json::from_str(&res.stdout).ok()
 }
 
+pub fn find_pr_by_branch(
+    repo: &Path,
+    branch: &str,
+    forges: &BTreeMap<String, ForgeConfig>,
+) -> Result<Option<String>, String> {
+    let git = |args: &[&str]| {
+        run_cmd("git", args, Some(repo), 5)
+            .filter(CmdResult::success)
+            .map(|r| r.stdout)
+            .ok_or(format!("git {} failed in {}", args.join(" "), repo.display()))
+    };
+    let remote_re = Regex::new(r"^(?:\w+://)?(?:[^@/]*@)?([^/:]+)(?::\d+/|[:/])(.+?)(?:\.git)?/?$")
+        .expect("valid remote url regex");
+    let mut remotes: Vec<String> = git(&["remote"])?.lines().map(String::from).collect();
+    remotes.sort_by_key(|name| name != "origin");
+    for name in remotes {
+        let url = git(&["remote", "get-url", &name])?;
+        let Some(caps) = remote_re.captures(url.trim()) else {
+            continue;
+        };
+        let (host, slug) = (&caps[1], &caps[2]);
+        let Some(forge) = forges.get(&host.to_lowercase()) else {
+            continue;
+        };
+        let failed = format!("cannot list the pull requests of {host}/{slug}");
+        let found = match forge.cli {
+            ForgeCli::Gh => {
+                let repo_arg = format!("{host}/{slug}");
+                let args = [
+                    "pr", "list", "--repo", &repo_arg, "--head", branch, "--state", "all",
+                    "--json", "url",
+                ];
+                let res = run_cmd_with_env("gh", &args, Some(repo), &direnv_env(repo), 4)
+                    .filter(CmdResult::success)
+                    .ok_or(failed.clone())?;
+                let list: Value = serde_json::from_str(&res.stdout).map_err(|_| failed)?;
+                list[0]["url"].as_str().map(String::from)
+            }
+            ForgeCli::Fj => {
+                let query = branch.replace('%', "%25").replace('#', "%23").replace('&', "%26").replace('+', "%2B");
+                let list = curl_json(&format!(
+                    "https://{host}/api/v1/repos/{slug}/pulls?state=all&limit=50&head={query}"
+                ))
+                .ok_or(failed)?;
+                list.as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|pr| pr["head"]["label"] == branch)
+                    .and_then(|pr| pr["html_url"].as_str().map(String::from))
+            }
+        };
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
 pub fn lookup_pr_state(
     url: &str,
     workspace_dir: Option<&Path>,
