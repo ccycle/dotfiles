@@ -44,7 +44,16 @@ rel="$slug/$(date +%Y%m%d-%H%M%S)-$(basename "$src")"
 mkdir -p "$dir/$slug"
 cp "$src" "$dir/$rel"
 out="${url:-$dir}/$rel"
-if command -v herdr-attachments >/dev/null 2>&1 && { [ -n "${HERDR_WORKSPACE_ID:-}" ] || [ -n "$common_dir" ]; }; then
+workspace_outlives_reports() {
+  [[ -n $common_dir ]] || return 1
+  local default
+  default="$(git symbolic-ref --short refs/remotes/origin/HEAD)" || {
+    echo "cannot tell the default branch, attaching the report (fix: git remote set-head origin --auto)" >&2
+    return 1
+  }
+  [[ $(git branch --show-current) == "${default#origin/}" ]]
+}
+if command -v herdr-attachments >/dev/null 2>&1 && { [ -n "${HERDR_WORKSPACE_ID:-}" ] || [ -n "$common_dir" ]; } && ! workspace_outlives_reports; then
   herdr-attachments add "$out" --kind report --title "$(basename "$src" .html)" --added-by html-report >/dev/null 2>&1 || true
 fi
 echo "$out"
