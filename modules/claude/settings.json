@@ -280,7 +280,7 @@
           },
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/one-pr-guard.py",
+            "command": "test ! -f $HOME/.claude/hooks/one-pr-guard.py || python3 $HOME/.claude/hooks/one-pr-guard.py",
             "timeout": 30
           }
         ]

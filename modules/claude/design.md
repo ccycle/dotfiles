@@ -68,6 +68,7 @@ It shares that hook, not a new one, so it needs no new `settings.json` entry (wh
 
 - **Switching branches is not refused.** Reusing one worktree for several branches also breaks the mapping (one workspace collected PRs from five branches), so in a linked worktree the guard also checks every branch that worktree has committed on, read from its `HEAD` reflog. Refusing `git switch` and `git checkout` would mean parsing their many forms and would block checking out a PR only to review it.
 - The main checkout commits on many unrelated branches over time, so only the head branch is checked there.
+- The settings.json wiring skips a missing script: settings.json is deployed from the Nix store while hooks are read from each host's main checkout, and a `python3` exit 2 on a lagging checkout would block every Bash call.
 - It fails closed: when the forge cannot be asked, no PR is created.
 - Accepted gaps: PRs the user opens by hand or in the web UI, direct forge API calls, and [propose-fix.sh](../llm-server/self-healing/scripts/propose-fix.sh), which runs from launchd outside any agent. PR links added as references are not restricted.
 
