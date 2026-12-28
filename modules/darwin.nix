@@ -41,6 +41,7 @@
     ./restic-backup/darwin.nix
     ./scheduled-jobs/darwin.nix
     ./sops/darwin.nix
+    ./spotlight/darwin.nix
     ./ssh/darwin.nix
     ./static-reports/darwin.nix
     ./storage/darwin.nix
