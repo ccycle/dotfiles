@@ -10,6 +10,7 @@ case "$1 $2" in
 "workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/feat"}},{"workspace_id":"w2","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/loose"}}]}}' ;;
 "worktree list") echo '{"result":{"worktrees":[{"path":"/w/feat","branch":"feat"},{"path":"/w/loose","branch":"loose"}]}}' ;;
 "agent list") echo '{"result":{"agents":[{"pane_id":"w1:p1","workspace_id":"w1","agent":"claude","agent_status":"blocked"}]}}' ;;
+"agent prompt") printf "%s %s\n" "$3" "$4" >> "@ROOT@/prompts" ;;
 *) exit 1 ;;
 esac
 "#;
@@ -195,4 +196,76 @@ fn reconcile_links_the_pr_of_the_task_branch() {
     let count = sandbox.event_count();
     sandbox.run(&["reconcile"], None);
     assert_eq!(sandbox.event_count(), count);
+}
+
+impl Sandbox {
+    fn statuses(&self, workspace: &str, statuses: &[&str]) {
+        for s in statuses {
+            self.run(&["hook"], Some(&status(workspace, s)));
+        }
+    }
+
+    fn prompts(&self) -> Vec<String> {
+        fs::read_to_string(self.0.join("prompts"))
+            .map(|p| p.lines().map(Into::into).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn a_resting_agent_with_unverified_criteria_is_nudged_once_per_attempt() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task();
+
+    sandbox.statuses("w1", &["working", "idle"]);
+    let prompts = sandbox.prompts();
+    assert_eq!(prompts.len(), 1);
+    let criterion = format!("{task}#1");
+    assert!(prompts[0].starts_with("w1:p1 "), "{}", prompts[0]);
+    assert!(
+        prompts[0].contains(&format!("herdr-graphs verify --criterion {criterion} ")),
+        "{}",
+        prompts[0]
+    );
+    assert!(
+        prompts[0].contains("herdr-graphs ask open"),
+        "{}",
+        prompts[0]
+    );
+
+    sandbox.statuses("w1", &["done", "idle"]);
+    assert_eq!(sandbox.prompts().len(), 1);
+
+    sandbox.statuses("w1", &["working", "done"]);
+    assert_eq!(sandbox.prompts().len(), 2);
+}
+
+#[test]
+fn no_nudge_when_verdicts_are_recorded_the_pane_is_blocked_or_no_task_is_registered() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task();
+
+    sandbox.statuses("w1", &["working", "blocked"]);
+    sandbox.statuses("w2", &["working", "idle"]);
+    assert_eq!(sandbox.prompts(), Vec::<String>::new());
+
+    let criterion = format!("{task}#1");
+    sandbox.run(
+        &[
+            "verify",
+            "--criterion",
+            &criterion,
+            "--method",
+            "m",
+            "--evidence",
+            "e",
+            "--tier",
+            "verified",
+            "--verdict",
+            "verified",
+        ],
+        None,
+    );
+    sandbox.statuses("w1", &["idle"]);
+    assert_eq!(sandbox.prompts(), Vec::<String>::new());
 }

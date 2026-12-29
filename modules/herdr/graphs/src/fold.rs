@@ -34,6 +34,7 @@ pub struct Attempt {
     pub started: String,
     pub ended: Option<String>,
     pub outcome: Option<String>,
+    pub nudged: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -280,6 +281,12 @@ impl State {
             Body::WorktreeObserved { task, present } => {
                 self.task_mut(task)?.worktree_present = Some(*present)
             }
+            Body::Nudged { attempt } => {
+                self.attempts
+                    .get_mut(attempt)
+                    .ok_or(format!("unknown attempt {attempt}"))?
+                    .nudged = true
+            }
         }
         Ok(())
     }
@@ -322,6 +329,7 @@ impl State {
                     started: event.ts.clone(),
                     ended: None,
                     outcome: None,
+                    nudged: false,
                 };
                 self.attempts.insert(event.id.clone(), attempt);
                 if let Some(task) = self.tasks.get_mut(task) {
@@ -345,8 +353,30 @@ impl State {
                 known(task).is_none_or(|t| t.worktree_present != Some(*present))
             }
             Body::Acked { task } => known(task).is_none_or(|t| !t.acked),
+            Body::Nudged { attempt } => self.attempts.get(attempt).is_none_or(|a| !a.nudged),
             _ => true,
         }
+    }
+
+    pub fn nudge(&self, task: &str, pane: &str) -> Option<(&str, Vec<&CriterionState>)> {
+        let found = self.tasks.get(task)?;
+        if !matches!(
+            found.panes.get(pane),
+            Some(AgentStatus::Idle | AgentStatus::Done)
+        ) {
+            return None;
+        }
+        let (attempt, last) = self
+            .attempts
+            .iter()
+            .rev()
+            .find(|(_, a)| a.task == task && a.pane == pane)?;
+        let unverified: Vec<_> = found
+            .done_when
+            .iter()
+            .filter(|c| c.verdict.is_none())
+            .collect();
+        (last.ended.is_some() && !unverified.is_empty()).then_some((attempt.as_str(), unverified))
     }
 
     pub fn task_for(

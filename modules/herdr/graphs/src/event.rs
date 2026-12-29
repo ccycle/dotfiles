@@ -133,6 +133,9 @@ pub enum Body {
         task: String,
         present: bool,
     },
+    Nudged {
+        attempt: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

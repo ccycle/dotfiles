@@ -59,6 +59,15 @@ Three layers, each with one responsibility.
 - **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so herdr-graphs does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
 - **Hooks can arrive out of order,** since herdr runs each as its own process. The next status change or `reconcile` corrects the state.
 
+## Nudge
+
+Agents did not call `verify` on their own: on 2026-12-29 the store held 6 tasks, 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
+
+- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of a task turns resting with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graphs verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
+- **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left to `@human`, where a resting task with unverified criteria already shows; repeating the prompt would loop an agent that cannot judge a criterion.
+- **No `--wait`, one line.** The hook returns while the agent works. The text is a single line, so no agent submits half of it at an embedded newline.
+- **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no task has no criteria.
+
 ## Rejected Alternatives
 
 - **A dagr extension:** depends on an upstream contract.
@@ -79,3 +88,5 @@ Measured on herdr 0.9.5 (2026-12-28) with a throwaway server and a linked probe 
 - A fake agent going through working, blocked, and idle ran the hook three times, each `succeeded` in `herdr plugin log list`.
 - `HERDR_PLUGIN_EVENT_JSON` was `{"event":"pane_agent_status_changed","data":{"type":"pane_agent_status_changed","pane_id":"w1:p1","workspace_id":"w1","agent_status":"blocked","agent":"claude"}}`: pane, workspace, status, and agent kind, with no message.
 - `worktree_created`, `worktree_opened`, and `worktree_removed` carry the branch and `repo_key`; `workspace_focused` carries only the workspace id.
+
+Measured on herdr 0.9.5 (2026-12-29) with [agent-prompt-from-hook.py](tests/agent-prompt-from-hook.py): a hook that ran `"$HERDR_BIN_PATH" agent prompt <pane> <text>` when a fake claude pane turned idle got exit status 0 and `agent_prompted`, and the fake agent read the text from its input. The hook's environment carries `HERDR_BIN_PATH`, `HERDR_SOCKET_PATH`, and `HERDR_SESSION` of the session it runs in.

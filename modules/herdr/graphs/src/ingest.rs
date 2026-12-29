@@ -155,6 +155,42 @@ fn worktree_event(
     observe(store, Body::WorktreeObserved { task, present })
 }
 
+fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
+    let state = state(store)?;
+    let Some((attempt, unverified)) = state.nudge(task, pane) else {
+        return Ok(());
+    };
+    let commands: Vec<String> = unverified
+        .iter()
+        .map(|c| {
+            format!(
+                "{id} {text:?}: herdr-graphs verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
+                id = c.id,
+                text = c.text
+            )
+        })
+        .collect();
+    let text = format!(
+        "herdr-graphs: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graphs ask open --task {task} '<question>' and stop.",
+        commands.join("; ")
+    );
+    let body = Body::Nudged {
+        attempt: attempt.into(),
+    };
+    if store.append(By::Ingest, body)?.is_none() {
+        return Ok(());
+    }
+    let args = ["agent", "prompt", pane, &text];
+    match run_cmd(&herdr_bin(), &args, None, 5) {
+        Some(output) if output.success() => Ok(()),
+        Some(output) => Err(format!(
+            "herdr agent prompt {pane}: {}{}",
+            output.stdout, output.stderr
+        )),
+        None => Err(format!("herdr agent prompt {pane}: did not run")),
+    }
+}
+
 pub fn hook(store: &mut Store) -> Result<(), String> {
     let raw = env::var("HERDR_PLUGIN_EVENT_JSON")
         .map_err(|_| "HERDR_PLUGIN_EVENT_JSON is not set; run this as a herdr plugin hook")?;
@@ -178,12 +214,13 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
                 return Ok(());
             };
             let body = Body::AgentStatusObserved {
-                task,
-                pane: pane_id,
+                task: task.clone(),
+                pane: pane_id.clone(),
                 agent,
                 status: agent_status,
             };
-            observe(store, body)
+            observe(store, body)?;
+            nudge(store, &task, &pane_id)
         }
         HerdrEvent::PaneClosed { pane_id } | HerdrEvent::PaneExited { pane_id } => {
             gone(store, |_, pane| pane == pane_id)
