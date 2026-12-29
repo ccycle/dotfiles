@@ -79,6 +79,18 @@ pub enum Target {
     Criterion(String),
 }
 
+pub const MAX_TITLE_CHARS: usize = 64;
+
+pub fn parse_title(title: &str) -> Result<String, String> {
+    let length = title.chars().count();
+    if length > MAX_TITLE_CHARS {
+        return Err(format!(
+            "title is {length} characters, the limit is {MAX_TITLE_CHARS}; shorten the title and put details in the prompt body or the completion criteria"
+        ));
+    }
+    Ok(title.into())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "body", rename_all = "snake_case")]
 pub enum Body {

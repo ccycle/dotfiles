@@ -45,6 +45,7 @@ For each task:
 The prompt file should:
 
 - Include the full task description
+- Keep the first `# ` heading at most 64 characters: it becomes the task title, and `dispatch.sh` refuses a longer one where `herdr-graphs` is installed
 - End with a line `Done when:` followed by one `- ` item per checkable completion criterion; `dispatch.sh` registers them as the task's criteria and refuses a prompt without them where `herdr-graphs` is installed
 - Use RELATIVE paths only (never absolute paths, since each worktree has its own
   root directory)

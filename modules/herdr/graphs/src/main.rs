@@ -81,7 +81,7 @@ enum TaskCommand {
     Add {
         #[arg(long)]
         by: By,
-        #[arg(long)]
+        #[arg(long, value_parser = parse_title)]
         title: String,
         #[arg(long)]
         dep: Vec<String>,
@@ -95,6 +95,11 @@ enum TaskCommand {
         check: Vec<String>,
         #[command(flatten)]
         links: Links,
+    },
+    #[command(about = "Fail if `task add` would reject this title; writes nothing")]
+    CheckTitle {
+        #[arg(value_parser = parse_title)]
+        title: String,
     },
     Link {
         task: String,
@@ -251,7 +256,8 @@ fn event(command: Command) -> Result<(By, Body), String> {
         Command::Observe(ObserveCommand::Worktree { task, present }) => {
             (By::Ingest, WorktreeObserved { task, present })
         }
-        Command::Query { .. }
+        Command::Task(TaskCommand::CheckTitle { .. })
+        | Command::Query { .. }
         | Command::State
         | Command::Hook
         | Command::Reconcile
@@ -267,6 +273,9 @@ fn event(command: Command) -> Result<(By, Body), String> {
 fn run(command: Command) -> Result<(), String> {
     if let Command::OpenPane = command {
         return view::open();
+    }
+    if let Command::Task(TaskCommand::CheckTitle { .. }) = command {
+        return Ok(());
     }
     let mut store = Store::open(&database_path()?)?;
     let json = |value: serde_json::Result<String>| value.map_err(|e| e.to_string());

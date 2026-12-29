@@ -326,3 +326,35 @@ fn a_failed_pr_lookup_still_records_the_removal() {
     assert!(!output.status.success());
     assert_eq!(sandbox.state()["tasks"][&task]["worktree_present"], false);
 }
+
+#[test]
+fn task_titles_are_limited_to_64_characters() {
+    let sandbox = Sandbox::new();
+    let add = |title: &str| {
+        sandbox.output(
+            &[
+                "task",
+                "add",
+                "--by",
+                "agent",
+                "--title",
+                title,
+                "--done-when",
+                "x",
+            ],
+            None,
+        )
+    };
+    for title in ["a".repeat(64), "\u{3042}".repeat(64)] {
+        assert!(add(&title).status.success(), "{title}");
+    }
+    for title in ["a".repeat(65), "\u{3042}".repeat(65)] {
+        let output = add(&title);
+        assert!(!output.status.success(), "{title}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("title is 65 characters, the limit is 64"),
+            "{error}"
+        );
+    }
+}

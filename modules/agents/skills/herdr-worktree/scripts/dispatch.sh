@@ -38,7 +38,8 @@ from them.
 
 When herdr-graphs is installed, a new worktree is also registered as a task, so
 the prompt needs a line `Done when:` followed by a list; without one the
-dispatch is refused before anything is created.
+dispatch is refused before anything is created. The same holds for a first
+"# " heading longer than herdr-graphs allows for a task title.
 EOF
 }
 
@@ -197,6 +198,10 @@ if command -v herdr-graphs >/dev/null 2>&1; then
   done < <(done_when_items)
   [ ${#criteria[@]} -gt 0 ] ||
     die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graphs can register the task"
+  title=$(sed -n 's/^# //p' "$prompt_file" | head -n 1)
+  title=${title:-$name}
+  herdr-graphs task check-title "$title" ||
+    die "herdr-graphs refused the task title (the first \"# \" heading), nothing was created; if it does not know check-title, the installed herdr-graphs is older than this script: rebuild"
 fi
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -211,9 +216,8 @@ ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 
 if [ ${#criteria[@]} -gt 0 ]; then
   [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the task of $name is not registered"
-  title=$(sed -n 's/^# //p' "$prompt_file" | head -n 1)
   repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
-  task=$(herdr-graphs task add --by agent --title "${title:-$name}" "${criteria[@]}" \
+  task=$(herdr-graphs task add --by agent --title "$title" "${criteria[@]}" \
     --repo "$repo_key" --branch "$name" --workspace "$ws_id") &&
     herdr-graphs observe worktree --task "$task" true >/dev/null ||
     die "herdr-graphs could not register the task of $name; its worktree exists in pane $pane_id but no agent was started"

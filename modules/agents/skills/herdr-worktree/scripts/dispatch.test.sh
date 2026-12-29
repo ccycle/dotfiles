@@ -27,7 +27,7 @@ case "$1 $2" in
   [ "$n" -gt "${STALLS:-0}" ] || { echo "{\"error\":{\"code\":\"agent_prompt_stalled\"}}"; exit 2; }
   ;;
 "agent get") echo "{\"result\":{\"agent\":${AGENT_GET:-$IDLE}}}" ;;
-"worktree create") echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
+"worktree create") echo "$*" >>"$START_LOG.create"; echo '{"result":{"root_pane":{"pane_id":"p9"},"workspace":{"workspace_id":"w9"}}}' ;;
 "agent start") echo "$*" >>"$START_LOG" ;;
 *) exit 1 ;;
 esac
@@ -37,7 +37,7 @@ printf "#!/bin/sh\n" >"$tmp/bin/sleep"
 chmod +x "$tmp/bin/sleep"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-attachments"
 chmod +x "$tmp/bin/herdr-attachments"
-printf '#!/bin/sh\nif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRAPHS_LOG"; echo T1; else echo "$*" >>"$GRAPHS_LOG"; fi\n' >"$tmp/bin/herdr-graphs"
+printf '#!/bin/sh\nif [ "$2" = check-title ]; then [ ${#3} -le 64 ] || { echo "title is ${#3} characters, the limit is 64" >&2; exit 2; }; elif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRAPHS_LOG"; echo T1; else echo "$*" >>"$GRAPHS_LOG"; fi\n' >"$tmp/bin/herdr-graphs"
 chmod +x "$tmp/bin/herdr-graphs"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
@@ -129,6 +129,10 @@ echo "no criteria here" >"$tmp/no-criteria"
 check "a prompt without a Done when: list is refused before anything is created" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/no-criteria 2>$tmp/err >/dev/null &&
     grep -q 'no \"Done when:\" list' $tmp/err && ! grep -q . $tmp/start"
+printf '# %065d\nDone when:\n- it works\n' 0 >"$tmp/long-title"
+check "a too-long heading is refused with the herdr-graphs error before anything is created" \
+  bash -c "cd $repo && rm -f $tmp/start.create && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/long-title 2>$tmp/err >/dev/null &&
+    grep -q 'title is 65 characters, the limit is 64' $tmp/err && [ ! -e $tmp/start.create ]"
 check "--into needs no Done when: list" \
   bash -c "cd $repo && $here/dispatch.sh --into feat-a --prompt-file $tmp/no-criteria >/dev/null"
 
