@@ -42,6 +42,21 @@ tests:
             exp_annotations:
               summary: "/System/Volumes/Data will run out of space within 24h at the last 6h's rate"
 
+  - name: one-off large download with plenty of free space stays quiet
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="host-gateway:9100",fstype="apfs",mountpoint="/nix"}'
+        values: "1000x180"
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="host-gateway:9100",fstype="apfs",mountpoint="/nix"}'
+        values: "600x60 480x120"
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: HostVolumeWillFillIn24h
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: HostVolumeWillFillIn24h
+        exp_alerts: []
+
   - name: sustained CPU, memory, and thermal pressure
     interval: 1m
     input_series:
