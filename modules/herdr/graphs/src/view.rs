@@ -43,12 +43,17 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-pub fn print_lines(store: &Store, text: &str) -> Result<(), String> {
-    let nodes = State::fold(&store.events()?)?.nodes();
-    for line in lines(&nodes, text) {
+fn store_lines(store: &Store, text: &str) -> Vec<String> {
+    match store.events().and_then(|events| State::fold(&events)) {
+        Ok(state) => lines(&state.nodes(), text),
+        Err(error) => vec![format!("\t{error}")],
+    }
+}
+
+pub fn print_lines(store: &Store, text: &str) {
+    for line in store_lines(store, text) {
         println!("{line}");
     }
-    Ok(())
 }
 
 pub fn open() -> Result<(), String> {
@@ -186,6 +191,25 @@ mod tests {
             assert_eq!(selected_task(&line), Some("t1"));
         }
         assert_eq!(selected_task(""), None);
+    }
+
+    #[test]
+    fn a_store_the_fold_cannot_read_shows_its_error_as_a_line() {
+        let dir = env::temp_dir().join(format!("herdr-graphs-view-{}", ulid::Ulid::new()));
+        let path = dir.join("events.db");
+        let store = Store::open(&path).unwrap();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO events VALUES ('01FUTURE', 't', 'agent', 'from_a_newer_build', '{}')",
+                [],
+            )
+            .unwrap();
+        let shown = store_lines(&store, START_QUERY);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert!(shown[0].contains("from_a_newer_build"), "{shown:?}");
+        assert_eq!(selected_task(&shown[0]), None);
     }
 
     #[test]

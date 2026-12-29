@@ -297,7 +297,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Hook => ingest::hook(&mut store)?,
         Command::Reconcile => ingest::reconcile(&mut store, None)?,
         Command::Pane => view::pane(&mut store)?,
-        Command::PaneLines { query } => view::print_lines(&store, &query)?,
+        Command::PaneLines { query } => view::print_lines(&store, &query),
         Command::Jump { task } => view::jump(&store, &task)?,
         write => {
             let (by, body) = event(write)?;
