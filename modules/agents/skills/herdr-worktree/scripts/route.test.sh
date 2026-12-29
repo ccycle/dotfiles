@@ -12,7 +12,7 @@ cat >"$tmp/bin/curl" <<'SH'
 case "$*" in
 *agent:quota_remaining_ratio*) cat "$ROUTE_TEST_DIR/remaining.json" ;;
 *agent:quota_resets_at_seconds*) cat "$ROUTE_TEST_DIR/resets.json" ;;
-*api/tags*) cat "$ROUTE_TEST_DIR/tags.json" ;;
+*v1/models*) cat "$ROUTE_TEST_DIR/models.json" ;;
 *) exit 22 ;;
 esac
 SH
@@ -20,16 +20,16 @@ chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" ROUTE_TEST_DIR="$tmp"
 now=$(date +%s)
 
-tags() {
+models() {
   local sep=''
-  printf '{"models":[' >"$tmp/tags.json"
-  for name in "$@"; do
-    printf '%s{"name":"%s"}' "$sep" "$name" >>"$tmp/tags.json"
+  printf '{"data":[' >"$tmp/models.json"
+  for id in "$@"; do
+    printf '%s{"id":"%s"}' "$sep" "$id" >>"$tmp/models.json"
     sep=,
   done
-  printf ']}' >>"$tmp/tags.json"
+  printf ']}' >>"$tmp/models.json"
 }
-tags qwen4:35b-a3b-nvfp4
+models Qwen4-35B-A3B-MLX-4bit
 
 series() {
   local metric=$1
@@ -98,19 +98,19 @@ opencode_limited=1
 quota 0.1 0.2 0 0
 expect "opencode rate limited does not affect an earlier candidate" heavy "claude default"
 quota 0.95 0.2 0.95 0.95
-expect "every subscription exhausted and opencode rate limited falls back to pi on the catalog's coding model" heavy "pi qwen4:35b-a3b-nvfp4"
-expect "every candidate but pi limited, light task also uses the catalog's coding model" light "pi qwen4:35b-a3b-nvfp4"
+expect "every subscription exhausted and opencode rate limited falls back to pi on the catalog's coding model" heavy "pi Qwen4-35B-A3B-MLX-4bit"
+expect "every candidate but pi limited, light task also uses the catalog's coding model" light "pi Qwen4-35B-A3B-MLX-4bit"
 
-tags gemma4:12b-nvfp4
+models NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp
 expect "every candidate limited and the local model absent picks nothing" heavy "null default"
 if "$here/route.sh" --weight heavy --prometheus http://stub >/dev/null 2>&1; then
   echo "FAIL every candidate limited exits non-zero"
   failures=$((failures + 1))
 else echo "ok   every candidate limited exits non-zero"; fi
 
-rm "$tmp/tags.json"
-expect "every candidate limited and Ollama unreachable picks nothing" heavy "null default"
-tags qwen4:35b-a3b-nvfp4
+rm "$tmp/models.json"
+expect "every candidate limited and llm-server unreachable picks nothing" heavy "null default"
+models Qwen4-35B-A3B-MLX-4bit
 opencode_limited=''
 
 series agent:quota_remaining_ratio "agy:gemini:weekly:1" >"$tmp/remaining.json"

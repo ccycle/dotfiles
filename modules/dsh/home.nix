@@ -7,7 +7,7 @@
 
 let
   catalog = builtins.fromJSON (builtins.readFile ../llm-server/catalog.json);
-  defaultModel = "ornith-1.5:35b-mlx";
+  defaultModel = "Qwen4-35B-A3B-MLX-4bit";
 
   # Home-level cordis patch: outranks each profile's patch, and dsh's config
   # editor never writes it, so a read-only store file is safe.

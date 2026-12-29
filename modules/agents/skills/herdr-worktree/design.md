@@ -5,7 +5,7 @@
 - **Quota is read from Prometheus with PromQL, not from the `.prom` files that feed it.**
   The `agent:quota_remaining_ratio` recording rule already treats a window whose reset time has passed as fully remaining (see [the token-usage design](../../../token-usage/design.md)), so routing and the Token Usage dashboard read the same numbers.
   The cost is that `--weight` works only on the host that runs the monitoring stack; elsewhere the caller passes `--kind`.
-- **The fallback order and thresholds are start values the user set on 2026-12-16** (Claude Code, then agy's Gemini group, then agy's Claude/GPT group, then opencode, then local Ollama via pi).
+- **The fallback order and thresholds are start values the user set on 2026-12-16** (Claude Code, then agy's Gemini group, then agy's Claude/GPT group, then opencode, then local llm-server via pi).
   Revisit them once Claude Code's OTel `skill.name` and `query_source` labels show which tasks actually spend the quota.
   On 2026-12-29 the user moved the local model behind opencode so it runs only once every hosted candidate is limited.
 - **opencode is pinned to `opencode/deepseek-v4.1-flash-free` and skipped while that model is rate limited.**
@@ -13,9 +13,9 @@
   Its limit is the `agent="opencode"` series from [the token-usage collector](../../../token-usage/design.md), present only while a rate-limit error is recent.
   Unlike the subscription candidates, opencode with no series counts as not limited: no series is the normal state, and the cost is that a collector outage lets dispatch start opencode on a limited model.
 - **When every candidate is limited and the local model is unavailable, `route.sh` exits non-zero and `dispatch.sh` refuses the dispatch** with the candidate summary, instead of starting an agent that cannot answer.
-- **The local fallback is `pi` on the catalog's `codingAgentModel`, gated on Ollama's `/api/tags`.**
+- **The local fallback is `pi` on the catalog's `codingAgentModel`, gated on `/v1/models`.**
   `route.sh` reads the model and provider URL from [modules/llm-server/catalog.json](../../../llm-server/catalog.json) so the routing fallback and the server catalog cannot drift, and skips the candidate with a reason when the catalog is unreadable, the server is unreachable, or the model is not listed.
-  `pi` already targets that Ollama provider and accepts a bare model id; it is the last candidate, reached only after opencode too is rate limited.
+  `pi` already targets that local provider and accepts a bare model id; it is the last candidate, reached only after opencode too is rate limited.
   The health request runs on every dispatch (5 s timeout) even when a subscription candidate wins, trading one local HTTP call for not duplicating catalog knowledge into the skill.
 - **Pressure downgrades the model before it changes the agent.**
   A candidate whose 5h window is filling, or whose weekly use runs ahead of the elapsed week, still takes the task with its light model; only a nearly exhausted window moves the task to the next agent.

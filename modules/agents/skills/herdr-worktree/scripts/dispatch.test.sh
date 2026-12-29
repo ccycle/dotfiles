@@ -43,7 +43,7 @@ cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
 case "${ALL_LIMITED-}$*" in
 1*remaining*) echo '{"data":{"result":[{"metric":{"agent":"claude-code","group":"claude","window":"5h"},"value":[0,"0"]},{"metric":{"agent":"opencode","group":"opencode/deepseek-v4.1-flash-free","window":"rate-limit"},"value":[0,"0"]}]}}' ;;
-1*api/tags*) echo '{"models":[]}' ;;
+1*v1/models*) echo '{"data":[]}' ;;
 *remaining*) echo '{"data":{"result":[{"metric":{"agent":"claude-code","group":"claude","window":"5h"},"value":[0,"0.95"]}]}}' ;;
 *) echo '{"data":{"result":[]}}' ;;
 esac

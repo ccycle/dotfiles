@@ -1,42 +1,25 @@
 {
   "provider": {
-    "id": "ollama",
-    "name": "Ollama (mac-mini-m4-pro)",
+    "id": "omlx",
+    "name": "oMLX (mac-mini-m4-pro)",
     "baseURL": "http://llm.mac-mini-m4-pro.internal/v1"
   },
-  "codingAgentModel": "qwen4:35b-a3b-nvfp4",
+  "codingAgentModel": "Qwen4-35B-A3B-MLX-4bit",
   "models": {
-    "qwen3.6:35b-mlx": {
-      "name": "Qwen 3.6 35B A3B (MLX)",
-      "contextLength": 131072,
-      "thinking": true
-    },
-    "qwen4:35b-a3b-nvfp4": {
-      "name": "Qwen 4 35B A3B (MLX)",
-      "contextLength": 262144,
-      "thinking": true
-    },
-    "qwen3.8:27b-nvfp4": {
-      "name": "Qwen 3.8 27B (MLX)",
-      "contextLength": 262144,
-      "thinking": true
-    },
-    "gemma4:12b-nvfp4": {
-      "name": "Gemma 4 12B (MLX)",
-      "contextLength": 262144
-    },
-    "gemma4:26b-mlx": {
-      "name": "Gemma 4 26B A4B (MLX)",
-      "contextLength": 131072
-    },
-    "ornith-1.5:35b-mlx": {
-      "name": "Ornith 1.5 35B A3B (MLX)",
+    "Qwen4-35B-A3B-MLX-4bit": {
+      "name": "Qwen 4 35B A3B (MLX 4-bit)",
       "contextLength": 262144,
       "thinking": true,
-      "reasoningEffort": "medium",
       "source": {
-        "huggingface": "ornith-ai/Ornith-1.5-35B-A3B-MLX",
-        "quantize": "nvfp4"
+        "huggingface": "unsloth/Qwen4-35B-A3B-MLX-4bit"
+      }
+    },
+    "NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp": {
+      "name": "Mistral 5 Nano Preview 95B A7B (oQ3e MTP)",
+      "contextLength": 262144,
+      "thinking": true,
+      "source": {
+        "huggingface": "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp"
       }
     }
   }

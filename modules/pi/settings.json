@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "ollama",
-  "defaultModel": "ornith-1.5:35b-mlx",
+  "defaultProvider": "omlx",
+  "defaultModel": "Qwen4-35B-A3B-MLX-4bit",
   "defaultThinkingLevel": "medium",
   "enableSkillCommands": true,
   "packages": [

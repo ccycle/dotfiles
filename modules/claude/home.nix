@@ -34,7 +34,7 @@ in
     (pkgs.writeShellScriptBin "claude-local" ''
       unset ANTHROPIC_API_KEY
       export ANTHROPIC_BASE_URL=${lib.escapeShellArg localBaseUrl}
-      export ANTHROPIC_AUTH_TOKEN=ollama
+      export ANTHROPIC_AUTH_TOKEN=omlx
       export ANTHROPIC_MODEL=${lib.escapeShellArg localModel}
       export CLAUDE_CODE_MAX_CONTEXT_TOKENS=${toString localModelEntry.contextLength}
       exec ${claude}/bin/claude --settings ${settings} "$@"

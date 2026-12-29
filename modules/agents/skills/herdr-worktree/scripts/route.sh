@@ -12,7 +12,7 @@ Exits 1, still printing the JSON with "kind": null, when no candidate is ok.
 
 Candidates, in order: claude, agy (Gemini group), agy (Claude/GPT group),
 opencode on opencode/deepseek-v4.1-flash-free, then pi with the catalog's
-codingAgentModel served by local Ollama (skipped when /api/tags does not list
+codingAgentModel served by local llm-server (skipped when /v1/models does not list
 it). A candidate is skipped when any quota window is at least 90% used or has
 no data; opencode's only window is a rate limit recorded after a recent
 provider 429, so opencode with no data counts as not limited. A light task, or
@@ -59,12 +59,12 @@ if [ -r "$catalog" ]; then
   local_base=$(jq -r '.provider.baseURL // empty' "$catalog" 2>/dev/null | sed 's|/v1$||')
   if [ -z "$local_model" ] || [ -z "$local_base" ]; then
     local_why='catalog has no codingAgentModel or provider.baseURL'
-  elif tags=$(curl -fsS --max-time 5 "$local_base/api/tags" 2>/dev/null); then
-    if jq -e --arg m "$local_model" 'any(.models[]?; .name == $m)' <<<"$tags" >/dev/null; then
+  elif models=$(curl -fsS --max-time 5 "$local_base/v1/models" 2>/dev/null); then
+    if jq -e --arg m "$local_model" 'any(.data[]?; .id == $m)' <<<"$models" >/dev/null; then
       local_ok=true
       local_why="$local_model present at $local_base"
     else
-      local_why="$local_model not listed by $local_base/api/tags"
+      local_why="$local_model not listed by $local_base/v1/models"
     fi
   else
     local_why="$local_base unreachable"

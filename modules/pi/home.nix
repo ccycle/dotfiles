@@ -9,10 +9,10 @@
 let
   catalog = builtins.fromJSON (builtins.readFile ../llm-server/catalog.json);
 
-  # Ollama's OpenAI-compatible endpoint takes `reasoning_effort` (including
+  # oMLX's OpenAI-compatible endpoint takes `reasoning_effort` (including
   # "none" to turn thinking off), which is pi's default thinkingFormat, so
   # thinking needs no per-model chat-template kwargs.
-  ollamaCompat = {
+  omlxCompat = {
     supportsStore = false;
     supportsDeveloperRole = false;
     supportsReasoningEffort = true;
@@ -21,7 +21,7 @@ let
     maxTokensField = "max_tokens";
   };
 
-  # apiKey is a dummy: Ollama does not authenticate, but pi only lists
+  # apiKey is a dummy: oMLX does not authenticate on loopback, but pi only lists
   # models whose provider has an API key configured.
   modelsJson = {
     providers.${catalog.provider.id} = {
@@ -29,7 +29,7 @@ let
       baseUrl = catalog.provider.baseURL;
       api = "openai-completions";
       apiKey = "none";
-      compat = ollamaCompat;
+      compat = omlxCompat;
       models = lib.mapAttrsToList (id: m: {
         inherit id;
         name = m.name;
@@ -66,7 +66,7 @@ in
     '')
   ];
 
-  # Point pi at the self-hosted Ollama server. See design.md for why
+  # Point pi at the self-hosted oMLX server. See design.md for why
   # models.json is the one declarative pi config file that's safe to own.
   home.file."${config.home.homeDirectory}/.pi/agent/models.json".text = builtins.toJSON modelsJson;
 

@@ -15,7 +15,7 @@
   custom.storage.volumes = lib.mkDefault {
     forgejo = "/Volumes/WD_BLACK_SN850X_TB5";
     immich = "/Volumes/WD_BLACK_SN850X_TB5";
-    llm-server = "/Users/ccycle/Library/Caches/llama.cpp";
+    llm-server = "/Users/ccycle/Library/Caches/omlx-models";
     monitoring = "/Volumes/WD_BLACK_SN850X_TB5";
     navidrome = "/Volumes/WD_BLACK_SN850X_TB5";
     opencloud = "/Volumes/WD_BLACK_SN850X_TB5";
@@ -137,9 +137,14 @@
   # on the ccycle Forgejo account. The PR "Update branch" button and the web editor create
   # unsigned commits (no server signing key), so rebase locally instead.
   custom.lm-studio.enable = true;
-  services.llm-server.enable = true;
-  services.llm-server.kvCacheDir = "/Users/ccycle/Library/Caches/ollama-kv-cache";
-  services.llm-server.kvCacheDiskSize = "64GiB";
+  services.llm-server = {
+    enable = true;
+    basePath = "/Users/ccycle/Library/Caches/omlx-home";
+    kvCacheDir = "/Users/ccycle/Library/Caches/omlx-kv-cache";
+    kvCacheDiskSize = "64GB";
+    hotCacheMaxSize = "8GB";
+    memoryGuard = "safe";
+  };
   custom.gpuWiredLimit = {
     enable = true;
     reservedMB = 16384;
