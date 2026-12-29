@@ -35,6 +35,7 @@ let
                 "https://huggingface.co/${repo}/resolve/main/$f"
             done
         touch "${dest}/.complete"
+        downloaded=1
       fi
     '';
 in
@@ -157,8 +158,27 @@ in
         set -euo pipefail
         mkdir -p "${cfg.modelsDir}"
 
+        downloaded=0
         ${concatStringsSep "\n" (mapAttrsToList provisionModel catalog.models)}
         echo "All catalog models present."
+
+        # oMLX scans --model-dir only on startup, so kickstart llm-server when
+        # new models were downloaded or when the running server has not yet
+        # discovered every catalog model.
+        needs_reload="$downloaded"
+        if [ "$needs_reload" -eq 0 ] && models_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "http://127.0.0.1:${toString cfg.port}/v1/models" 2>/dev/null)"; then
+          for id in ${concatStringsSep " " (map escapeShellArg (attrNames catalog.models))}; do
+            if ! printf '%s' "$models_json" | ${pkgs.jq}/bin/jq -e --arg id "$id" 'any(.data[]?; .id == $id)' >/dev/null; then
+              needs_reload=1
+              break
+            fi
+          done
+        fi
+
+        if [ "$needs_reload" -eq 1 ]; then
+          echo "Restarting ${config.launchd.user.agents.llm-server.serviceConfig.Label} to pick up catalog models..."
+          /bin/launchctl kickstart -k "gui/$(id -u)/${config.launchd.user.agents.llm-server.serviceConfig.Label}" || true
+        fi
       '';
     };
   };

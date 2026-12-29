@@ -122,7 +122,9 @@ Tailscale WireGuard while browsers and curl can use HTTPS.
   `networking.loopbackPorts`).
 - First model provisioning downloads ~80 GiB total from Hugging Face into
   `modelsDir`; each model directory gets a `.complete` marker once finished so
-  launchd retries resume cleanly.
+  launchd retries resume cleanly. Because oMLX only scans `--model-dir` at
+  startup, `llm-server-models` restarts `llm-server` via `launchctl kickstart`
+  whenever new models finish downloading or are missing from `/v1/models`.
 - Models removed from `catalog.json` are not automatically deleted from
   `modelsDir` to avoid destructive unintended deletions.
 
