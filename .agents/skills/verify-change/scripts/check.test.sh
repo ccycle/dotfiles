@@ -35,3 +35,54 @@ else
   cat "$work/out"
   exit 1
 fi
+
+g() { git -C "$work/repo" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+hint='behind origin/main'
+
+for stub in "$scripts"/check-{unreferenced-scripts,tracing-capture,skill-frontmatter,herdr-config}.sh \
+  "$work/repo/.agents/skills/credentials-manager/scripts/check-recipients.sh" \
+  "$work/repo/modules/monitoring/tests/rules/scripts/run.sh" "$work/bin/python3"; do
+  mkdir -p "$(dirname "$stub")"
+  printf '#!/bin/sh\n' >"$stub"
+  chmod +x "$stub"
+done
+cat >"$work/bin/nix" <<'STUB'
+#!/bin/sh
+case "$*" in
+*currentSystem*) echo aarch64-darwin ;;
+*) echo "{\"ok\":$STUB_STRUCTURE_OK,\"count\":1,\"violations\":[]}" ;;
+esac
+STUB
+
+git init -q -b main "$work/repo"
+g add -A
+g commit -qm base
+g commit -qm ahead --allow-empty
+git clone -q --bare "$work/repo" "$work/origin.git"
+g remote add origin "$work/origin.git"
+g reset -q --hard HEAD~1
+
+run_check() {
+  STUB_STRUCTURE_OK="$1" STUB_OUT="$work" GITHUB_ACTIONS=1 PATH="$work/bin:$PATH" \
+    "$scripts/check.sh" --no-build >"$work/out" 2>&1
+}
+expect() {
+  local name="$1" want_status="$2" want_hint="$3" status=0 got_hint=no
+  run_check "$4" || status=$?
+  grep -q "$hint" "$work/out" && got_hint=yes
+  if [ "$status" -eq "$want_status" ] && [ "$got_hint" = "$want_hint" ]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name (status=$status hint=$got_hint)"
+    cat "$work/out"
+    exit 1
+  fi
+}
+
+expect "failing run behind origin/main fetches and prints the hint" 1 yes false
+expect "passing run behind origin/main prints no hint" 0 no true
+g merge -q --ff-only origin/main
+expect "failing run containing origin/main prints no hint" 1 no false
+g remote set-url origin "$work/missing.git"
+g reset -q --hard HEAD~1
+expect "failed fetch still counts against the last known origin/main" 1 yes false

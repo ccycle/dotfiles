@@ -379,6 +379,23 @@ function build_dry_run() {
   check_expected_bins "$flake_path" "$config" "$system_out"
 }
 
+function on_exit() {
+  local status=$?
+  set +e
+  if [ -n "${build_logs:-}" ]; then
+    rm -rf "${build_logs}"
+  fi
+  if [ "${status}" -eq 0 ]; then
+    return
+  fi
+  GIT_TERMINAL_PROMPT=0 git -C "${REPO_ROOT}" fetch --quiet origin main >/dev/null 2>&1
+  local behind
+  behind="$(git -C "${REPO_ROOT}" rev-list --count HEAD..origin/main 2>/dev/null)"
+  if [ "${behind:-0}" -ne 0 ]; then
+    echo "⚠️ HEAD is ${behind} commit(s) behind origin/main: rebase onto origin/main and re-run before investigating, main may already hold the fix." >&2
+  fi
+}
+
 # --- Main Execution ---
 
 # 0. Ensure Nix SSL cert exists (required to reach binary caches)
@@ -432,6 +449,8 @@ if [ "$BUILD" -eq 0 ] && [ -n "$PROFILE" ]; then
   echo "❌ --no-build skips every profile build; drop '${PROFILE}' or --no-build." >&2
   exit 1
 fi
+
+trap on_exit EXIT
 
 check_untracked_files
 
@@ -492,7 +511,6 @@ echo "=== 📋 Discovering profiles in root flake ==="
 ROOT_CONFIGS=$(list_configs ".")
 echo "Found: $ROOT_CONFIGS"
 build_logs="$(mktemp -d)"
-trap 'rm -rf "$build_logs"' EXIT
 build_configs=()
 build_pids=()
 for config in $ROOT_CONFIGS; do
