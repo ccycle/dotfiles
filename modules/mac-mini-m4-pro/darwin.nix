@@ -143,7 +143,10 @@
     kvCacheDir = "/Users/ccycle/Library/Caches/omlx-kv-cache";
     kvCacheDiskSize = "64GB";
     hotCacheMaxSize = "8GB";
-    memoryGuard = "safe";
+    # --memory-guard safe computed a 32.5 GB process ceiling on this 64 GB host,
+    # below Qwen4 (33 GiB) and NemoChonk oQ3e (46.6 GiB). Kernel iogpu.wired_limit_mb
+    # (48 GiB via custom.gpuWiredLimit) enforces the memory boundary instead.
+    memoryGuard = "off";
   };
   custom.gpuWiredLimit = {
     enable = true;

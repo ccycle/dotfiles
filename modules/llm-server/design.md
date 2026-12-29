@@ -95,14 +95,20 @@ volume:
    uses ~80 GiB and the paged SSD KV cache is capped at `kvCacheDiskSize`
    (64 GB).
 
-## Why Paged SSD + Hot RAM KV Cache and `--memory-guard safe`
+## Why Paged SSD + Hot RAM KV Cache and `--memory-guard off`
 
 oMLX persists KV cache blocks in two tiers: an 8 GB in-memory hot cache
 (`--hot-cache-max-size`) and a 64 GB paged SSD cold cache
 (`--paged-ssd-cache-dir`, `--paged-ssd-cache-max-size`). Prefix caches
-survive model evictions and restarts. Passing `--memory-guard safe` keeps
-roughly 20% of RAM free for macOS and the 24/7 services, complementing the
-48 GiB `iogpu.wired_limit_mb` cap.
+survive model evictions and restarts.
+
+On this 64 GB host, `--memory-guard safe` computed a 32.5 GB process ceiling
+(measured in `/var/tmp/llm-server.log`), which is below both
+`Qwen4-35B-A3B-MLX-4bit` (33.0 GiB weights, 42 GB peak footprint) and
+`NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp` (46.6 GiB weights). Passing
+`--memory-guard off` avoids premature eviction while the kernel
+`iogpu.wired_limit_mb` cap (48 GiB via [modules/gpu-wired-limit](../gpu-wired-limit/design.md))
+enforces the memory ceiling for always-on services.
 
 ## Why Both HTTP and HTTPS (`ca.caddy` Pattern)
 
