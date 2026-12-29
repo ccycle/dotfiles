@@ -113,7 +113,9 @@ in
       http://llm.${config.networking.hostName}.internal, https://llm.${config.networking.hostName}.internal {
         import internal_tls
         redir / /admin
-        reverse_proxy 127.0.0.1:${toString cfg.port}
+        reverse_proxy 127.0.0.1:${toString cfg.port} {
+          header_up Host {upstream_hostport}
+        }
       }
     '';
 
