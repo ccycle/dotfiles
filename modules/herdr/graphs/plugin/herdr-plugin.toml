@@ -36,3 +36,17 @@ command = ["./bin/herdr-graphs", "hook"]
 [[events]]
 on = "worktree.removed"
 command = ["./bin/herdr-graphs", "hook"]
+
+[[panes]]
+id = "view"
+title = "Session graphs query"
+placement = "popup"
+width = "90%"
+height = "80%"
+command = ["./bin/herdr-graphs", "pane"]
+
+[[actions]]
+id = "open-view"
+title = "Session graphs: what needs the human"
+contexts = ["workspace", "global"]
+command = ["./bin/herdr-graphs", "open-pane"]

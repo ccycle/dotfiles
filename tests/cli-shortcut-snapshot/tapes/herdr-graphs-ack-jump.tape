@@ -1,0 +1,21 @@
+start 120 30
+run_line 'eval "$(modules/herdr/graphs/tests/view/setup.sh)" && echo SETUP-"DONE"'
+wait_screen SETUP-DONE 300
+start_herdr
+run_line 'herdr plugin link "$GRAPHS_DEMO_ROOT/plugin" >/dev/null && herdr worktree create --cwd "$GRAPHS_DEMO_REPO" --branch demo-blocked --path "$GRAPHS_DEMO_ROOT/demo-blocked" --label demo-blocked --no-focus --trust-repository >/dev/null && clear'
+settle
+prefix
+keys ctrl+g
+wait_screen 'Which callback URL' 30
+keys ctrl+u
+type_text 'type:task'
+wait_screen 'Bump flake inputs' 15
+keys ctrl+x
+keys ctrl+u
+type_text acked
+wait_screen '1/1' 15
+wait_screen 'Fix the login redirect' 15
+keys enter
+settle
+run_line 'clear; herdr workspace list | jq -r ".result.workspaces[] | select(.focused) | \"FOCUSED=\" + .label"'
+wait_screen 'FOCUSED=' 15

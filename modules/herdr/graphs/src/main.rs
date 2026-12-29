@@ -4,6 +4,7 @@ mod fold;
 mod ingest;
 mod query;
 mod store;
+mod view;
 
 use std::process::ExitCode;
 
@@ -65,6 +66,14 @@ enum Command {
     Hook,
     #[command(about = "Record what changed in herdr and linked PRs since the last observation")]
     Reconcile,
+    #[command(about = "Open the query view as a herdr popup pane (plugin action)")]
+    OpenPane,
+    #[command(about = "Reconcile, then show an interactive query box over the DAG (plugin pane)")]
+    Pane,
+    #[command(hide = true)]
+    PaneLines { query: String },
+    #[command(about = "Focus the herdr workspace of a task")]
+    Jump { task: String },
 }
 
 #[derive(Subcommand)]
@@ -242,13 +251,23 @@ fn event(command: Command) -> Result<(By, Body), String> {
         Command::Observe(ObserveCommand::Worktree { task, present }) => {
             (By::Ingest, WorktreeObserved { task, present })
         }
-        Command::Query { .. } | Command::State | Command::Hook | Command::Reconcile => {
+        Command::Query { .. }
+        | Command::State
+        | Command::Hook
+        | Command::Reconcile
+        | Command::OpenPane
+        | Command::Pane
+        | Command::PaneLines { .. }
+        | Command::Jump { .. } => {
             unreachable!("handled before an event is built")
         }
     })
 }
 
 fn run(command: Command) -> Result<(), String> {
+    if let Command::OpenPane = command {
+        return view::open();
+    }
     let mut store = Store::open(&database_path()?)?;
     let json = |value: serde_json::Result<String>| value.map_err(|e| e.to_string());
     match command {
@@ -267,14 +286,7 @@ fn run(command: Command) -> Result<(), String> {
                 println!("{}", json(serde_json::to_string_pretty(&listed))?);
             } else {
                 for s in shown {
-                    let n = s.node;
-                    let mark = if s.matched { "*" } else { " " };
-                    let refs = match n.refs.as_slice() {
-                        [] => String::new(),
-                        refs => format!("  (after: {})", refs.join(", ")),
-                    };
-                    let indent = "  ".repeat(n.depth);
-                    println!("{mark} {indent}{}{refs}  [{}]", n.label, n.attrs.join(" "));
+                    println!("{}", query::line(&s));
                 }
             }
         }
@@ -284,6 +296,9 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::Hook => ingest::hook(&mut store)?,
         Command::Reconcile => ingest::reconcile(&mut store, None)?,
+        Command::Pane => view::pane(&mut store)?,
+        Command::PaneLines { query } => view::print_lines(&store, &query)?,
+        Command::Jump { task } => view::jump(&store, &task)?,
         write => {
             let (by, body) = event(write)?;
             if let Some(id) = store.append(by, body)? {

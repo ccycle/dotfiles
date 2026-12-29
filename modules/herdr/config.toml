@@ -167,6 +167,12 @@ description = "sync all workspace links"
 command = "herdr-attachments.sync-all"
 
 [[keys.command]]
+key = "prefix+ctrl+g"
+type = "plugin_action"
+description = "session graphs: what needs the human"
+command = "herdr-graphs.open-view"
+
+[[keys.command]]
 key = "prefix+ctrl+d"
 type = "plugin_action"
 description = "open dagr run graph"

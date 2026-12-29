@@ -18,8 +18,11 @@ Its classification moves into the view layer, and it is retired once this tool w
 Three layers, each with one responsibility.
 
 1. **Data:** an append-only event table in SQLite (WAL) under the XDG state directory, outside every worktree. Current state is a fold over events, so history is never lost and concurrent sessions never rewrite each other. Evidence is a pointer (commit, PR, `file:line`, output path), never prose.
-2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. While the view pane is open (view slice), it subscribes with the socket API `events.subscribe` and reconciles on opening.
-3. **View (not built yet):** a herdr plugin pane with a query box that renders `query` output. Until then `herdr-graphs query` is the view.
+2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles when it opens.
+3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graphs query` and re-renders on every edit. Enter focuses the selected line's task workspace, found the way ingest finds a task's owner; the ack key records `ack` for it. `herdr-graphs query` stays the view for agents and shells.
+
+- **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
+- **No `events.subscribe` in the pane.** Hooks write to the store while the pane is open, and every edit or ack re-reads the store, so a subscription would only refresh a list nobody is editing.
 
 - **Ingest records observations; the fold derives attributes.** Agent status, PR state, and worktree presence are events. The fold turns them into level-triggered attributes on nodes, each a pure function of the events, so the rules are testable without herdr and a corrected rule applies to past events too.
 - **Attributes, not requests.** An earlier version opened and closed edge-triggered requests in the fold. Their open/close rules took most of the fold and its tests, and the listing could only be ranked, not narrowed. An attribute states what is true now, and a query picks the combination that needs the human:

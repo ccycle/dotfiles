@@ -1,0 +1,195 @@
+use std::env;
+use std::io::{self, BufRead, Write};
+use std::process::{Command, Stdio};
+
+use herdr_pr_state::{herdr_bin, run_cmd};
+
+use crate::fold::{Node, State};
+use crate::ingest;
+use crate::query;
+use crate::store::Store;
+
+pub const START_QUERY: &str = "@human";
+pub const ACK_KEY: &str = "ctrl-x";
+
+fn task_of<'a>(nodes: &'a [Node], node: &'a Node) -> &'a str {
+    let mut current = node;
+    while let Some(parent) = current.parent.as_ref() {
+        match nodes.iter().find(|n| n.id == *parent) {
+            Some(up) => current = up,
+            None => break,
+        }
+    }
+    &current.id
+}
+
+pub fn lines(nodes: &[Node], text: &str) -> Vec<String> {
+    match query::parse(text) {
+        Ok(parsed) => query::filter(nodes, &parsed)
+            .iter()
+            .map(|s| format!("{}\t{}", task_of(nodes, s.node), query::line(s)))
+            .collect(),
+        Err(error) => vec![format!("\t{error}")],
+    }
+}
+
+pub fn selected_task(line: &str) -> Option<&str> {
+    line.split_once('\t')
+        .map(|(task, _)| task)
+        .filter(|t| !t.is_empty())
+}
+
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+pub fn print_lines(store: &Store, text: &str) -> Result<(), String> {
+    let nodes = State::fold(&store.events()?)?.nodes();
+    for line in lines(&nodes, text) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+pub fn open() -> Result<(), String> {
+    let plugin = env::var("HERDR_PLUGIN_ID")
+        .map_err(|_| "HERDR_PLUGIN_ID is not set; run this as a herdr plugin action")?;
+    let args = [
+        "plugin",
+        "pane",
+        "open",
+        "--plugin",
+        &plugin,
+        "--entrypoint",
+        "view",
+        "--focus",
+    ];
+    let output =
+        run_cmd(&herdr_bin(), &args, None, 10).ok_or("herdr plugin pane open: did not run")?;
+    if !output.success() {
+        return Err(format!(
+            "herdr plugin pane open: {}{}",
+            output.stdout, output.stderr
+        ));
+    }
+    Ok(())
+}
+
+pub fn pane(store: &mut Store) -> Result<(), String> {
+    if let Err(error) = ingest::reconcile(store, None) {
+        eprintln!("herdr-graphs: reconcile: {error}");
+    }
+    let me = env::current_exe().map_err(|e| e.to_string())?;
+    let me = shell_quote(&me.to_string_lossy());
+    let reload = format!("reload({me} pane-lines {{q}})");
+    let args = [
+        "--ansi".into(),
+        "--disabled".into(),
+        "--no-sort".into(),
+        "--layout=reverse".into(),
+        "--delimiter=\t".into(),
+        "--with-nth=2..".into(),
+        format!("--query={START_QUERY}"),
+        "--prompt=query> ".into(),
+        format!("--header=enter: jump to workspace  {ACK_KEY}: ack task  esc: close"),
+        format!("--bind=start:{reload}"),
+        format!("--bind=change:{reload}"),
+        format!("--bind={ACK_KEY}:execute-silent({me} ack {{1}})+{reload}"),
+    ];
+    let output = Command::new("fzf")
+        .args(&args)
+        .stdout(Stdio::piped())
+        .output()
+        .map_err(|e| format!("fzf: {e}"))?;
+    let chosen = String::from_utf8_lossy(&output.stdout);
+    let Some(task) = selected_task(chosen.trim_end_matches('\n')) else {
+        return Ok(());
+    };
+    if let Err(error) = jump(store, task) {
+        eprintln!("herdr-graphs: {error}\npress enter to close");
+        let _ = io::stdout().flush();
+        let _ = io::stdin().lock().read_line(&mut String::new());
+    }
+    Ok(())
+}
+
+pub fn jump(store: &Store, task: &str) -> Result<(), String> {
+    let state = State::fold(&store.events()?)?;
+    for workspace in ingest::workspaces()? {
+        if ingest::owner(&state, &workspace)?.as_deref() == Some(task) {
+            let id = workspace.workspace_id;
+            let output = run_cmd(&herdr_bin(), &["workspace", "focus", &id], None, 5)
+                .ok_or("herdr workspace focus: did not run")?;
+            return match output.success() {
+                true => Ok(()),
+                false => Err(format!(
+                    "herdr workspace focus {id}: {}{}",
+                    output.stdout, output.stderr
+                )),
+            };
+        }
+    }
+    Err(format!("task {task} has no open herdr workspace"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, parent: Option<&str>, depth: usize, attrs: &str) -> Node {
+        Node {
+            id: id.into(),
+            parent: parent.map(Into::into),
+            depth,
+            label: format!("title {id}"),
+            refs: vec![],
+            attrs: attrs.split_whitespace().map(Into::into).collect(),
+        }
+    }
+
+    fn nodes() -> Vec<Node> {
+        vec![
+            node("t1", None, 0, "type:task status:working"),
+            node("a1", Some("t1"), 1, "type:attempt"),
+            node("h1", Some("a1"), 2, "type:hypothesis open"),
+            node("t2", None, 0, "type:task status:blocked"),
+        ]
+    }
+
+    #[test]
+    fn lines_render_the_query_tree_under_task_ids() {
+        assert_eq!(
+            lines(&nodes(), "open"),
+            [
+                "t1\t  title t1  [type:task status:working]",
+                "t1\t    title a1  [type:attempt]",
+                "t1\t*     title h1  [type:hypothesis open]",
+            ]
+        );
+        assert_eq!(
+            lines(&nodes(), START_QUERY),
+            ["t2\t* title t2  [type:task status:blocked]"]
+        );
+    }
+
+    #[test]
+    fn an_unfinished_query_shows_its_error_and_selects_nothing() {
+        let shown = lines(&nodes(), "status:blocked |");
+        assert_eq!(shown.len(), 1);
+        assert!(shown[0].contains("expected a term"), "{shown:?}");
+        assert_eq!(selected_task(&shown[0]), None);
+    }
+
+    #[test]
+    fn selecting_any_line_picks_its_task() {
+        for line in lines(&nodes(), "open") {
+            assert_eq!(selected_task(&line), Some("t1"));
+        }
+        assert_eq!(selected_task(""), None);
+    }
+
+    #[test]
+    fn shell_quote_survives_quotes() {
+        assert_eq!(shell_quote("/a b/it's"), r"'/a b/it'\''s'");
+    }
+}

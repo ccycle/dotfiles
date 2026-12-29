@@ -1,0 +1,10 @@
+start 120 30
+run_line 'eval "$(modules/herdr/graphs/tests/view/setup.sh)" && echo SETUP-"DONE"'
+wait_screen SETUP-DONE 300
+start_herdr
+run_line 'herdr plugin link "$GRAPHS_DEMO_ROOT/plugin" >/dev/null && clear'
+settle
+prefix
+keys ctrl+g
+wait_screen 'query> @human' 30
+wait_screen 'Which callback URL' 30

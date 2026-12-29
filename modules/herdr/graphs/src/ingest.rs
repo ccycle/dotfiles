@@ -13,8 +13,8 @@ use crate::fold::{State, Task};
 use crate::store::Store;
 
 #[derive(Deserialize)]
-struct Workspace {
-    workspace_id: String,
+pub(crate) struct Workspace {
+    pub(crate) workspace_id: String,
     worktree: Option<Checkout>,
 }
 
@@ -89,11 +89,11 @@ fn worktrees(directory: &str) -> Result<Vec<Worktree>, String> {
     herdr(&["worktree", "list", "--cwd", directory], "worktrees")
 }
 
-fn workspaces() -> Result<Vec<Workspace>, String> {
+pub(crate) fn workspaces() -> Result<Vec<Workspace>, String> {
     herdr(&["workspace", "list"], "workspaces")
 }
 
-fn owner(state: &State, workspace: &Workspace) -> Result<Option<String>, String> {
+pub(crate) fn owner(state: &State, workspace: &Workspace) -> Result<Option<String>, String> {
     let id = Some(workspace.workspace_id.as_str());
     let Some(checkout) = &workspace.worktree else {
         return Ok(state.task_for(None, None, id).map(Into::into));

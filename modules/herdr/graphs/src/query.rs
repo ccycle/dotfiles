@@ -132,6 +132,17 @@ pub struct Shown<'a> {
     pub matched: bool,
 }
 
+pub fn line(s: &Shown) -> String {
+    let n = s.node;
+    let mark = if s.matched { "*" } else { " " };
+    let refs = match n.refs.as_slice() {
+        [] => String::new(),
+        refs => format!("  (after: {})", refs.join(", ")),
+    };
+    let indent = "  ".repeat(n.depth);
+    format!("{mark} {indent}{}{refs}  [{}]", n.label, n.attrs.join(" "))
+}
+
 pub fn filter<'a>(nodes: &'a [Node], query: &Query) -> Vec<Shown<'a>> {
     let mut kept = BTreeSet::new();
     for node in nodes.iter().filter(|n| query.matches(&n.attrs)) {

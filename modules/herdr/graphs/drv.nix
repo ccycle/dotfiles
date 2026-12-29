@@ -2,6 +2,7 @@
   rustPlatform,
   makeWrapper,
   herdrPackage,
+  fzf,
   libiconv,
   lib,
   stdenv,
@@ -33,6 +34,11 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     wrapProgram $out/bin/herdr-graphs \
-      --suffix PATH : ${lib.makeBinPath [ herdrPackage ]}
+      --suffix PATH : ${
+        lib.makeBinPath [
+          herdrPackage
+          fzf
+        ]
+      }
   '';
 }
