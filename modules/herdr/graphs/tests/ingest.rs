@@ -1,7 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
@@ -50,6 +50,16 @@ impl Sandbox {
     }
 
     fn run(&self, args: &[&str], event: Option<&str>) -> String {
+        let output = self.output(args, event);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn output(&self, args: &[&str], event: Option<&str>) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-graphs"));
         command
             .args(args)
@@ -60,13 +70,7 @@ impl Sandbox {
         if let Some(event) = event {
             command.env("HERDR_PLUGIN_EVENT_JSON", event);
         }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
+        command.output().unwrap()
     }
 
     fn task(&self) -> String {
@@ -268,4 +272,30 @@ fn no_nudge_when_verdicts_are_recorded_the_pane_is_blocked_or_no_task_is_registe
     );
     sandbox.statuses("w1", &["idle"]);
     assert_eq!(sandbox.prompts(), Vec::<String>::new());
+}
+
+#[test]
+fn removing_a_never_reconciled_worktree_links_its_pr() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task_with(&[]);
+    let removed = REMOVED.replace("@ROOT@", sandbox.0.to_str().unwrap());
+
+    sandbox.run(&["hook"], Some(&removed));
+    let state = sandbox.state();
+    assert_eq!(
+        state["tasks"][&task]["links"]["pr"],
+        "https://github.com/o/r/pull/1"
+    );
+    assert_eq!(state["tasks"][&task]["pr_state"], "merged");
+    assert_eq!(state["tasks"][&task]["worktree_present"], false);
+}
+
+#[test]
+fn a_failed_pr_lookup_still_records_the_removal() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task_with(&[]);
+
+    let output = sandbox.output(&["hook"], Some(REMOVED));
+    assert!(!output.status.success());
+    assert_eq!(sandbox.state()["tasks"][&task]["worktree_present"], false);
 }

@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::config;
 use crate::event::{AgentStatus, Body, By, Links, PrState};
-use crate::fold::State;
+use crate::fold::{State, Task};
 use crate::store::Store;
 
 #[derive(Deserialize)]
@@ -149,10 +149,80 @@ fn worktree_event(
         return Ok(());
     };
     let task = task.to_string();
+    let mut linked = Ok(());
     if !present {
         gone(store, |owner, _| owner == task)?;
+        linked = link_removed(
+            store,
+            &task,
+            &state.tasks[&task],
+            workspace.worktree.as_ref(),
+        );
     }
-    observe(store, Body::WorktreeObserved { task, present })
+    observe(store, Body::WorktreeObserved { task, present })?;
+    linked
+}
+
+fn link_removed(
+    store: &mut Store,
+    id: &str,
+    task: &Task,
+    checkout: Option<&Checkout>,
+) -> Result<(), String> {
+    let links = &task.links;
+    let (None, Some(repo), Some(branch)) = (&links.pr, &links.repo, &links.branch) else {
+        return Ok(());
+    };
+    let forges = config::load()?.forges;
+    let root = repo_root(repo, checkout);
+    if let Some(url) = link_pr(store, id, root, branch, &forges)? {
+        observe_pr(store, id, &url, Some(Path::new(root)), &forges)?;
+    }
+    Ok(())
+}
+
+fn repo_root<'a>(repo: &'a str, checkout: Option<&'a Checkout>) -> &'a str {
+    match checkout {
+        Some(checkout) => checkout.repo_root.as_str(),
+        None => repo.strip_suffix("/.git").unwrap_or(repo),
+    }
+}
+
+fn link_pr(
+    store: &mut Store,
+    id: &str,
+    root: &str,
+    branch: &str,
+    forges: &BTreeMap<String, ForgeConfig>,
+) -> Result<Option<String>, String> {
+    let found = find_pr_by_branch(Path::new(root), branch, forges)?;
+    if let Some(url) = &found {
+        let links = Links {
+            pr: Some(url.clone()),
+            ..Links::default()
+        };
+        let task = id.into();
+        observe(store, Body::TaskLinked { task, links })?;
+    }
+    Ok(found)
+}
+
+fn observe_pr(
+    store: &mut Store,
+    id: &str,
+    url: &str,
+    dir: Option<&Path>,
+    forges: &BTreeMap<String, ForgeConfig>,
+) -> Result<(), String> {
+    let (found, _) =
+        lookup_pr_state(url, dir, forges).ok_or(format!("cannot read the state of {url}"))?;
+    let state = match found {
+        herdr_pr_state::PrState::Draft | herdr_pr_state::PrState::Open => PrState::Open,
+        herdr_pr_state::PrState::Merged => PrState::Merged,
+        herdr_pr_state::PrState::Closed => PrState::Closed,
+    };
+    let task = id.into();
+    observe(store, Body::PrObserved { task, state })
 }
 
 fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
@@ -328,23 +398,12 @@ fn reconcile_task(
     let checkout = workspaces.values().flatten().next();
     let mut pr = Ok(task.links.pr.clone());
     if let (Some(repo), Some(branch)) = (&task.links.repo, &task.links.branch) {
-        let root = match checkout {
-            Some(checkout) => checkout.repo_root.as_str(),
-            None => repo.strip_suffix("/.git").unwrap_or(repo),
-        };
+        let root = repo_root(repo, checkout.copied());
         let present = worktrees(root)?
             .iter()
             .any(|w| w.branch.as_ref() == Some(branch));
         if present && task.links.pr.is_none() {
-            pr = find_pr_by_branch(Path::new(root), branch, forges);
-            if let Ok(Some(url)) = &pr {
-                let links = Links {
-                    pr: Some(url.clone()),
-                    ..Links::default()
-                };
-                let task = id.into();
-                observe(store, Body::TaskLinked { task, links })?;
-            }
+            pr = link_pr(store, id, root, branch, forges);
         }
         let task = id.into();
         observe(store, Body::WorktreeObserved { task, present })?;
@@ -352,15 +411,7 @@ fn reconcile_task(
     let landed = matches!(task.pr_state, Some(PrState::Merged | PrState::Closed));
     if let Some(url) = pr?.as_deref().filter(|_| !landed) {
         let dir = checkout.map(|c| Path::new(&c.checkout_path));
-        let (found, _) =
-            lookup_pr_state(url, dir, forges).ok_or(format!("cannot read the state of {url}"))?;
-        let state = match found {
-            herdr_pr_state::PrState::Draft | herdr_pr_state::PrState::Open => PrState::Open,
-            herdr_pr_state::PrState::Merged => PrState::Merged,
-            herdr_pr_state::PrState::Closed => PrState::Closed,
-        };
-        let task = id.into();
-        observe(store, Body::PrObserved { task, state })?;
+        observe_pr(store, id, url, dir, forges)?;
     }
     Ok(())
 }
