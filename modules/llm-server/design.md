@@ -41,12 +41,6 @@ within the 48 GiB GPU wired memory limit (`reservedMB = 16384` in
   [claude-local](../claude/home.nix), [pi](../pi/home.nix),
   [opencode](../opencode/home.nix), [dsh](../dsh/home.nix), and
   [self-healing](self-healing/options.nix)).
-- `NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp`
-  (`mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp`, ~46.6 GiB) —
-  highest-capability local model (Mistral 5 Nano Preview, 95.2B total / 6.7B
-  active) in oMLX's 3-bit `oQ3e` mixed-precision build with MTP head, chosen
-  over the 58.4 GB `oQ4e` build to fit under the 48 GiB GPU limit without
-  raising `iogpu.wired_limit_mb`.
 
 ## Why Upstream's App Bundle, Not a PyPI/uv Venv
 
@@ -91,8 +85,8 @@ volume:
    [the storage design](../storage/design.md)).
 2. **Same I/O class.** Measured on 2026-12-17, the internal SSD and the
    external Thunderbolt 5 SSD are in the same performance class.
-3. **Capacity.** The internal SSD has >500 GB free; the two-model catalog
-   uses ~80 GiB and the paged SSD KV cache is capped at `kvCacheDiskSize`
+3. **Capacity.** The internal SSD has >450 GB free; `Qwen4-35B-A3B-MLX-4bit`
+   uses ~34 GiB and the paged SSD KV cache is capped at `kvCacheDiskSize`
    (64 GB).
 
 ## Why Paged SSD + Hot RAM KV Cache and `--memory-guard off`
@@ -103,9 +97,8 @@ oMLX persists KV cache blocks in two tiers: an 8 GB in-memory hot cache
 survive model evictions and restarts.
 
 On this 64 GB host, `--memory-guard safe` computed a 32.5 GB process ceiling
-(measured in `/var/tmp/llm-server.log`), which is below both
-`Qwen4-35B-A3B-MLX-4bit` (33.0 GiB weights, 42 GB peak footprint) and
-`NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp` (46.6 GiB weights). Passing
+(measured in `/var/tmp/llm-server.log`), which is below
+`Qwen4-35B-A3B-MLX-4bit` (33.0 GiB weights, 42 GB peak footprint). Passing
 `--memory-guard off` avoids premature eviction while the kernel
 `iogpu.wired_limit_mb` cap (48 GiB via [modules/gpu-wired-limit](../gpu-wired-limit/design.md))
 enforces the memory ceiling for always-on services.
@@ -120,15 +113,24 @@ Tailscale WireGuard while browsers and curl can use HTTPS.
 
 - Port 8000 on `127.0.0.1` must not collide with another service (enforced by
   `networking.loopbackPorts`).
-- First model provisioning downloads ~80 GiB total from Hugging Face into
+- Model provisioning downloads catalog models from Hugging Face into
   `modelsDir`; each model directory gets a `.complete` marker once finished so
-  launchd retries resume cleanly. Because oMLX only scans `--model-dir` at
-  startup, `llm-server-models` restarts `llm-server` via `launchctl kickstart`
-  whenever new models finish downloading or are missing from `/v1/models`.
-- Models removed from `catalog.json` are not automatically deleted from
-  `modelsDir` to avoid destructive unintended deletions.
+  launchd retries resume cleanly.
+- To keep disk usage aligned with `catalog.json` without touching manually
+  placed or in-progress directories, `llm-server-models` automatically prunes
+  direct subdirectories of `modelsDir` that carry a `.complete` marker and are
+  no longer listed in `catalog.json`.
+- Because oMLX only scans `--model-dir` at startup, `llm-server-models`
+  restarts `llm-server` via `launchctl kickstart` whenever models are
+  downloaded or pruned, or when a catalog model is missing from `/v1/models`.
 
 ## Rejected Alternatives
+
+- **`NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp` under the 48 GiB GPU limit** —
+  measured 30.9 tok/s on short prompts, but actual resident memory reached
+  47.09 GiB (leaving only 0.91 GiB under `iogpu.wired_limit_mb=49152`), causing
+  Metal OOM (`kIOGPUCommandBufferCallbackErrorOutOfMemory`) on ~6.6K-token
+  agent prompts.
 
 - **Ollama 0.40.22/0.40.26 (MLX runner)** — measured 57.8 tok/s on Qwen4 vs
   oMLX's 90.5 tok/s, and its `mistral-5-nano:95b-a7b-nvfp4` build (53–54 GB)

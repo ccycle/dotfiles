@@ -13,14 +13,6 @@
       "source": {
         "huggingface": "unsloth/Qwen4-35B-A3B-MLX-4bit"
       }
-    },
-    "NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp": {
-      "name": "Mistral 5 Nano Preview 95B A7B (oQ3e MTP)",
-      "contextLength": 262144,
-      "thinking": true,
-      "source": {
-        "huggingface": "mlx-community/NemoChonk-Nano-95B-A7B-Preview-oQ3e-mtp"
-      }
     }
   }
 }

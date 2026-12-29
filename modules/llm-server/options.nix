@@ -35,7 +35,7 @@ let
                 "https://huggingface.co/${repo}/resolve/main/$f"
             done
         touch "${dest}/.complete"
-        downloaded=1
+        changed=1
       fi
     '';
 in
@@ -158,14 +158,34 @@ in
         set -euo pipefail
         mkdir -p "${cfg.modelsDir}"
 
-        downloaded=0
+        changed=0
         ${concatStringsSep "\n" (mapAttrsToList provisionModel catalog.models)}
-        echo "All catalog models present."
+
+        # Prune uncataloged model directories provisioned by this agent
+        # (scoped to direct subdirectories carrying a .complete marker so
+        # manually placed or in-progress directories are left untouched).
+        for dir in "${cfg.modelsDir}"/*; do
+          [ -d "$dir" ] && [ ! -L "$dir" ] && [ -f "$dir/.complete" ] || continue
+          name="$(basename "$dir")"
+          keep=0
+          for id in ${concatStringsSep " " (map escapeShellArg (attrNames catalog.models))}; do
+            if [ "$name" = "$id" ]; then
+              keep=1
+              break
+            fi
+          done
+          if [ "$keep" -eq 0 ]; then
+            echo "Pruning uncataloged model: $name..."
+            rm -rf -- "$dir"
+            changed=1
+          fi
+        done
+        echo "All catalog models synced."
 
         # oMLX scans --model-dir only on startup, so kickstart llm-server when
-        # new models were downloaded or when the running server has not yet
+        # models were downloaded/pruned or when the running server has not yet
         # discovered every catalog model.
-        needs_reload="$downloaded"
+        needs_reload="$changed"
         if [ "$needs_reload" -eq 0 ] && models_json="$(${pkgs.curl}/bin/curl -fsS --max-time 5 "http://127.0.0.1:${toString cfg.port}/v1/models" 2>/dev/null)"; then
           for id in ${concatStringsSep " " (map escapeShellArg (attrNames catalog.models))}; do
             if ! printf '%s' "$models_json" | ${pkgs.jq}/bin/jq -e --arg id "$id" 'any(.data[]?; .id == $id)' >/dev/null; then
@@ -176,7 +196,7 @@ in
         fi
 
         if [ "$needs_reload" -eq 1 ]; then
-          echo "Restarting ${config.launchd.user.agents.llm-server.serviceConfig.Label} to pick up catalog models..."
+          echo "Restarting ${config.launchd.user.agents.llm-server.serviceConfig.Label} to sync catalog models..."
           /bin/launchctl kickstart -k "gui/$(id -u)/${config.launchd.user.agents.llm-server.serviceConfig.Label}" || true
         fi
       '';
