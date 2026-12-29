@@ -185,6 +185,33 @@ fn reconcile_records_only_what_changed() {
 }
 
 #[test]
+fn a_workspace_whose_checkout_cannot_be_listed_does_not_stop_reconcile() {
+    let sandbox = Sandbox::new();
+    let task = sandbox.task();
+    let stub = sandbox.0.join("herdr");
+    let script = fs::read_to_string(&stub)
+        .unwrap()
+        .replace(
+            r#""workspaces":["#,
+            r#""workspaces":[{"workspace_id":"w0","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/dead"}},"#,
+        )
+        .replace(
+            r#""worktree list") "#,
+            r#""worktree list") [ "$4" = /w/dead ] && { echo not_git_worktree >&2; exit 1; }; "#,
+        );
+    fs::write(&stub, script).unwrap();
+
+    let output = sandbox.output(&["reconcile"], None);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("workspace w0: "), "{stderr}");
+    assert!(stderr.contains("not_git_worktree"), "{stderr}");
+    let state = sandbox.state();
+    assert_eq!(state["tasks"][&task]["panes"]["w1:p1"], "blocked");
+    assert_eq!(state["tasks"][&task]["pr_state"], "merged");
+}
+
+#[test]
 fn reconcile_links_the_pr_of_the_task_branch() {
     let sandbox = Sandbox::new();
     let task = sandbox.task_with(&[]);

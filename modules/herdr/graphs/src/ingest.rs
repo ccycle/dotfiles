@@ -322,11 +322,17 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
         return Ok(());
     }
     let mut owners = BTreeMap::new();
+    let mut failures = Vec::new();
     for workspace in workspaces()? {
-        if only_workspace.is_none_or(|id| id == workspace.workspace_id)
-            && let Some(task) = owner(&before, &workspace)?
-        {
-            owners.insert(workspace.workspace_id, (task, workspace.worktree));
+        if only_workspace.is_some_and(|id| id != workspace.workspace_id) {
+            continue;
+        }
+        match owner(&before, &workspace) {
+            Ok(Some(task)) => {
+                owners.insert(workspace.workspace_id, (task, workspace.worktree));
+            }
+            Ok(None) => {}
+            Err(e) => failures.push(format!("workspace {}: {e}", workspace.workspace_id)),
         }
     }
     let selected: BTreeSet<String> = match only_workspace {
@@ -347,22 +353,23 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
             .collect(),
     };
     if selected.is_empty() {
-        return Ok(());
+        return joined(failures);
     }
     let agents: Vec<Agent> = herdr(&["agent", "list"], "agents")?;
-    let failures: Vec<String> = selected
-        .iter()
-        .filter_map(|task| {
-            let workspaces: BTreeMap<&str, Option<&Checkout>> = owners
-                .iter()
-                .filter(|(_, (owner, _))| owner == task)
-                .map(|(id, (_, checkout))| (id.as_str(), checkout.as_ref()))
-                .collect();
-            reconcile_task(store, &before, task, &workspaces, &agents, &forges)
-                .err()
-                .map(|e| format!("task {task}: {e}"))
-        })
-        .collect();
+    failures.extend(selected.iter().filter_map(|task| {
+        let workspaces: BTreeMap<&str, Option<&Checkout>> = owners
+            .iter()
+            .filter(|(_, (owner, _))| owner == task)
+            .map(|(id, (_, checkout))| (id.as_str(), checkout.as_ref()))
+            .collect();
+        reconcile_task(store, &before, task, &workspaces, &agents, &forges)
+            .err()
+            .map(|e| format!("task {task}: {e}"))
+    }));
+    joined(failures)
+}
+
+fn joined(failures: Vec<String>) -> Result<(), String> {
     if failures.is_empty() {
         Ok(())
     } else {
