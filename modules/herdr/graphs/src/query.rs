@@ -113,6 +113,9 @@ fn parse_at(text: &str, depth: usize) -> Result<Query, String> {
 }
 
 pub fn parse(text: &str) -> Result<Query, String> {
+    if text.trim().is_empty() {
+        return Ok(Query::All(vec![]));
+    }
     parse_at(text, 0).map_err(|e| format!("query {text:?}: {e}"))
 }
 
@@ -192,8 +195,17 @@ mod tests {
 
     #[test]
     fn rejects_malformed_queries() {
-        for bad in ["", "a |", "(a", "a)", "@nope", "-"] {
+        for bad in ["a |", "(", "()", "(a", "a)", "@nope", "-"] {
             assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_query_matches_every_node() {
+        for empty in ["", " \t "] {
+            let query = parse(empty).unwrap();
+            assert!(query.matches(&attrs("type:task status:working")), "{empty:?}");
+            assert!(query.matches(&[]), "{empty:?}");
         }
     }
 

@@ -49,6 +49,7 @@ Three layers, each with one responsibility.
 - **The DAG is the data's own edges, never re-wired.** A task owns its asks, criteria, and attempts; an attempt owns its hypotheses; a verification hangs under the hypothesis or criterion it judges. Task dependencies are shown as references on the task line, not as edges, so a task appears once.
 - **A filtered view shows matches and their ancestors up to the task,** with ancestors marked as context, so every match is read in place. Descendants of a match are not shown; the query says what to see.
 - **The language is only what a query box needs:** whitespace-separated `key:value` terms ANDed, `-` negates, `|` separates OR groups, parentheses group, and `@name` expands a saved query. Matching is exact string comparison against precomputed attributes, so the parser holds no knowledge of attributes and a new attribute needs no parser change.
+- **An empty query shows the whole DAG.** Empty or whitespace-only text matches every node, so clearing the query box is the overview. The cost: that list is long, and clearing the box no longer signals a missing query.
 - **Saved queries are built in.** Only `@human` exists; a user-defined table waits for a second query worth naming.
 - **Titles, not ids, in the text output.** Ids are in `--json` for agents.
 
