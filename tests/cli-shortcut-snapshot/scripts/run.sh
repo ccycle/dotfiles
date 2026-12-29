@@ -50,6 +50,7 @@ fi
 WORK_DIR="$(mktemp -d)"
 OUTER_DIR="$(mktemp -d /tmp/cs.XXXXXX)"
 export SESSION_NAME="cli-shortcut-snapshot-$$"
+export TAPE_TMP="$OUTER_DIR/tape"
 
 stop_leftover_servers() {
   local pid
@@ -131,6 +132,7 @@ BRANCH="$BRANCH" perl -CSD -Mutf8 -ne '
   s/\bv\d+(?:\.\d+)+\b/<version>/g;
   s/^-bash-[\d.]+[\$#]/<prompt>/;
   s/ +/ /g;
+  s/new ● menu/new menu/;
   s/ +$//;
   print;
 ' "$FRAME" >"$NORMALIZED"

@@ -11,7 +11,7 @@ prefix
 keys ctrl+p
 wait_screen 📌
 settle
-run_line '/tmp/workspace-order-$SESSION_NAME/focus infra'
+run_line '$TAPE_TMP/focus infra'
 sleep 1
 settle
 prefix
@@ -26,5 +26,5 @@ prefix
 keys shift+up
 sleep 1
 settle
-run_line '/tmp/workspace-order-$SESSION_NAME/show'
+run_line '$TAPE_TMP/show'
 wait_screen 'ORDER:'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="/tmp/workspace-order-${SESSION_NAME:?run from the herdr-workspace-order tape}"
+root="${TAPE_TMP:?run from the herdr-workspace-order tape}"
 mkdir -p "$root"
 cat >"$root/focus" <<'SH'
 #!/bin/sh
@@ -11,7 +11,6 @@ cat >"$root/show" <<'SH'
 #!/bin/sh
 clear
 herdr workspace list | jq -r '"ORDER: " + ([.result.workspaces[].label] | join(" "))'
-rm -rf "$(dirname "$0")"
 SH
 chmod +x "$root/focus" "$root/show"
 
