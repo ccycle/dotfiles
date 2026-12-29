@@ -75,6 +75,36 @@ for cmd in \
   bash_in none wTOP "$cmd"
 done
 
+memory="$HOME/.claude/projects/p/memory/x.md"
+expect none wTOP Write "$(jq -nc --arg f "$memory" '{file_path:$f}')"
+expect none wTOP Edit "$(jq -nc --arg f "$memory" '{file_path:$f}')"
+expect deny wTOP Write "$(jq -nc --arg f "$HOME/.claude/projects/p/x.jsonl" '{file_path:$f}')"
+expect deny wTOP Write "$(jq -nc --arg f "$HOME/.claude/projects/p/memory/../../../settings.json" '{file_path:$f}')"
+expect deny wTOP Write '{"file_path":"/Users/x/repo/modules/x.nix"}'
+
+for cmd in \
+  'perl -pi -e x /tmp/a/f' "perl -pi -e 's|a|b|' /private/tmp/claude-501/s/id/scratchpad/ui.html" \
+  "sed -i '' s/a/b/ /tmp/f" 'sed -i s/a/b/ /tmp/f /tmp/g' 'sed -i -e s/a/b/ /tmp/f' 'cd /tmp/r && perl -pi -e x f' \
+  'cd /tmp/r && git init && git add -A && git commit -m x' \
+  'cd /tmp/hg && git init -q && git add -A && git commit -qm snap && .agents/run.sh --check t.tape' \
+  'git -C /tmp/r commit -m x' 'git --git-dir=/tmp/r/.git --work-tree /tmp/r commit -m x' \
+  'bash -c "cd /tmp/r && git commit -m x"' 'echo x > ~/.claude/projects/p/memory/x.md' \
+  'echo x >> "$HOME/.claude/projects/p/memory/MEMORY.md"'; do
+  bash_in none wTOP "$cmd"
+done
+
+for cmd in \
+  'perl -pi -e x modules/f.nix' 'perl -pi -e x /tmp/a modules/f.nix' 'perl -pi -es/a/b/ modules/f /tmp/g' \
+  'sed -i -f /tmp/s.sed modules/f.nix' 'sed -i s/a/b/' 'perl -pi -e x "$FILE"' \
+  'git -C /tmp/r -C /Users/x/repo commit -m x' 'git -C "$dir" commit -m x' 'git -C /tmp/$x commit -m x' \
+  'git --git-dir=/Users/x/repo/.git commit -m x' 'git --work-tree=/tmp/r commit -m x' \
+  'GIT_DIR=/Users/x/repo/.git git -C /tmp/r commit -m x' \
+  'cd "$dir" && git commit -m x' 'cd /tmp/r; git commit -m x' 'cd /tmp/r || git commit -m x' \
+  'true || cd /tmp/r && git commit -m x' '(cd /tmp/r) && git commit -m x' 'cd /tmp/r | git commit -m x' \
+  'cd /tmp/r && cd /Users/x/repo && git commit -m x' 'cd /tmp && rm "$REPO/f"'; do
+  bash_in deny wTOP "$cmd"
+done
+
 expect none "" Read '{"file_path":"x"}'
 expect deny "" Edit '{"file_path":"/Users/x/repo/file.md"}'
 expect deny wMISSING Edit '{"file_path":"/Users/x/repo/file.md"}'

@@ -125,7 +125,7 @@ The prompt file in top.env is not an enforcement path: it tells the agent why it
 
 Trade-offs of the hook:
 
-- Bash stays allowed because dispatching needs it, so write detection is lexical: redirections, file-mutating commands and work-tree-changing git subcommands outside temporary directories are refused, while code run through an interpreter (`python -c`) or command substitution is not inspected.
+- Bash stays allowed because dispatching needs it, so write detection is lexical: redirections, file-mutating commands and work-tree-changing git subcommands outside temporary directories and the Claude memory directories are refused, while code run through an interpreter (`python -c`) or command substitution is not inspected.
 
 Rejected: `--disallowedTools` in top.env (lost on restore, and a second copy of the rule); a `permissions.deny` entry (settings apply to every session and cannot depend on the workspace).
 
