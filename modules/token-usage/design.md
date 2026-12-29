@@ -18,7 +18,12 @@ None of this depends on an agent's own dashboard or a third-party monitoring pro
   It is exempt from `TextfileMetricStale`: days without Claude use are normal, and a stale value is harmless because consumers treat a window whose `resets_at` has passed as fully remaining.
 - **agy quota is polled with `agy usage --json` from this LaunchAgent**, which now runs every 5 minutes instead of daily so routing decisions see a quota at most 5 minutes old.
   agy has no statusLine, and the call starts no session and spends no tokens.
-- **Both quota writers emit the same metric families** (`agent_quota_remaining_ratio`, `agent_quota_resets_at_seconds`, labels `agent`/`group`/`window`) and share [one HELP/TYPE header](quota-header.prom): node_exporter merges a family across textfiles only when the help text matches.
+- **opencode's "quota" is a recent provider rate limit read from its own database, written to a separate `opencode_quota.prom`.**
+  The response headers of the 429s stored in the 1.x `message` table (2026-08) carry no `retry-after` or rate-limit field.
+  opencode 2.x records each failed turn in `session_message` as an assistant row whose `error` is `{"type":"provider.error","message":"... Rate limit exceeded ..."}`, so a model with such a row within `OPENCODE_RATE_LIMIT_COOLDOWN_SECONDS` is reported limited (remaining 0) until that long after its latest one.
+  The one-hour cooldown is a start value: the observed 2026-08-30 burst on `mimo-v2.5-free` lasted five minutes.
+  The file holds only currently limited models, so no series means not limited, and it is written before `agy usage` runs so an agy failure cannot hide an opencode limit.
+- **Every quota writer emits the same metric families** (`agent_quota_remaining_ratio`, `agent_quota_resets_at_seconds`, labels `agent`/`group`/`window`) and shares [one HELP/TYPE header](quota-header.prom): node_exporter merges a family across textfiles only when the help text matches.
   Claude's `used_percentage` is converted to a remaining fraction at write time so every consumer reads one direction.
 - **Agents are unified at the Prometheus metric-name layer, not at ingestion.**
   Each agent is ingested by its cheapest path (OTLP for Claude Code, a textfile from `aggregate.py` for the rest), and the `agent-usage` recording rules in [the Prometheus rules](../monitoring/prometheus-rules.yml) map both to `agent:tokens`, `agent:subscription_usd_per_month` and `agent:quota_remaining_ratio` with common labels.

@@ -41,7 +41,9 @@ printf '#!/bin/sh\nif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRA
 chmod +x "$tmp/bin/herdr-graphs"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
-case "$*" in
+case "${ALL_LIMITED-}$*" in
+1*remaining*) echo '{"data":{"result":[{"metric":{"agent":"claude-code","group":"claude","window":"5h"},"value":[0,"0"]},{"metric":{"agent":"opencode","group":"opencode/deepseek-v4.1-flash-free","window":"rate-limit"},"value":[0,"0"]}]}}' ;;
+1*api/tags*) echo '{"models":[]}' ;;
 *remaining*) echo '{"data":{"result":[{"metric":{"agent":"claude-code","group":"claude","window":"5h"},"value":[0,"0.95"]}]}}' ;;
 *) echo '{"data":{"result":[]}}' ;;
 esac
@@ -110,6 +112,9 @@ check "no heading falls back to first body line" \
 check "--weight starts the routed kind and model" \
   bash -c "cd $repo && : >$tmp/start && $here/dispatch.sh --name x --base main --weight light --prompt-file $tmp/prompt >/dev/null 2>&1 &&
     grep -qx 'agent start x --kind claude --pane p9 -- --model sonnet' $tmp/start"
+check "--weight with every agent limited fails naming the limit and starts nothing" \
+  bash -c "cd $repo && : >$tmp/start && ! ALL_LIMITED=1 $here/dispatch.sh --name x --base main --weight light --prompt-file $tmp/prompt >/dev/null 2>$tmp/err &&
+    grep -q 'every agent is rate limited or unavailable' $tmp/err && grep -q 'dispatch: opencode .* skipped' $tmp/err && [ ! -s $tmp/start ]"
 check "--weight with --kind is refused" \
   bash -c "cd $repo && ! $here/dispatch.sh --name x --base main --weight light --kind claude --prompt-file $tmp/prompt 2>/dev/null"
 check "worktree creation appends a note naming the kind and model" \

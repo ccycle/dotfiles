@@ -51,18 +51,26 @@ tests:
         values: "600x20"
       - series: 'agent_quota_remaining_ratio{job="node-exporter",instance="host-gateway:9100",agent="agy",group="3p",window="5h"}'
         values: "0.4x20"
+      - series: 'agent_quota_remaining_ratio{job="node-exporter",instance="host-gateway:9100",agent="opencode",group="opencode/deepseek-v4.1-flash-free",window="rate-limit"}'
+        values: "0x20"
+      - series: 'agent_quota_resets_at_seconds{job="node-exporter",instance="host-gateway:9100",agent="opencode",group="opencode/deepseek-v4.1-flash-free",window="rate-limit"}'
+        values: "600x20"
     promql_expr_test:
       - expr: agent:quota_remaining_ratio
         eval_time: 5m
         exp_samples:
           - labels: 'agent:quota_remaining_ratio{agent="claude-code",group="claude",window="5h"}'
             value: 0.2
+          - labels: 'agent:quota_remaining_ratio{agent="opencode",group="opencode/deepseek-v4.1-flash-free",window="rate-limit"}'
+            value: 0
           - labels: 'agent:quota_remaining_ratio{agent="agy",group="3p",window="5h"}'
             value: 0.4
       - expr: agent:quota_remaining_ratio
         eval_time: 15m
         exp_samples:
           - labels: 'agent:quota_remaining_ratio{agent="claude-code",group="claude",window="5h"}'
+            value: 1
+          - labels: 'agent:quota_remaining_ratio{agent="opencode",group="opencode/deepseek-v4.1-flash-free",window="rate-limit"}'
             value: 1
           - labels: 'agent:quota_remaining_ratio{agent="agy",group="3p",window="5h"}'
             value: 0.4

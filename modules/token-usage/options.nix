@@ -89,6 +89,7 @@ in
           --agy /etc/profiles/per-user/${config.system.primaryUser}/bin/agy \
           --quota-header ${quotaHeader} \
           --agy-quota-out "${cfg.textfileDir}/agy_quota.prom" \
+          --opencode-quota-out "${cfg.textfileDir}/opencode_quota.prom" \
           ${concatStringsSep " " (
             mapAttrsToList (agent: usd: "--subscription ${agent}=${toString usd}") cfg.subscriptionUsdPerMonth
           )}

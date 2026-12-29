@@ -45,20 +45,24 @@ series() {
   printf ']}}'
 }
 
+opencode_limited=''
 quota() {
   local claude_5h_used=$1 claude_weekly_used=$2 gemini_weekly_used=$3 thirdparty_weekly_used=$4
   local claude_weekly_reset=$((now + ${5:-302400}))
+  local opencode_series=()
+  [ -z "$opencode_limited" ] || opencode_series=("opencode:opencode/deepseek-v4.1-flash-free:rate-limit:0")
   series agent:quota_remaining_ratio \
     "claude-code:claude:5h:$(echo "1 - $claude_5h_used" | bc -l)" \
     "claude-code:claude:weekly:$(echo "1 - $claude_weekly_used" | bc -l)" \
     "agy:gemini:weekly:$(echo "1 - $gemini_weekly_used" | bc -l)" \
-    "agy:3p:weekly:$(echo "1 - $thirdparty_weekly_used" | bc -l)" >"$tmp/remaining.json"
+    "agy:3p:weekly:$(echo "1 - $thirdparty_weekly_used" | bc -l)" \
+    ${opencode_series[@]+"${opencode_series[@]}"} >"$tmp/remaining.json"
   series agent:quota_resets_at_seconds "claude-code:claude:weekly:$claude_weekly_reset" >"$tmp/resets.json"
 }
 
 expect() {
   local name=$1 weight=$2 want=$3 got
-  got=$("$here/route.sh" --weight "$weight" --prometheus http://stub | jq -r '"\(.kind) \(.model // "default")"')
+  got=$("$here/route.sh" --weight "$weight" --prometheus http://stub 2>/dev/null | jq -r '"\(.kind) \(.model // "default")"')
   if [ "$got" = "$want" ]; then echo "ok   $name"; else
     echo "FAIL $name: want '$want', got '$got'"
     failures=$((failures + 1))
@@ -87,15 +91,27 @@ quota 0.1 0.95 0.9 0
 expect "gemini group exhausted falls back to agy claude/gpt group" heavy "agy claude-opus-5-5-medium"
 
 quota 0.95 0.2 0.95 0.95
-expect "every quota exhausted falls back to pi on the catalog's coding model" heavy "pi qwen4:35b-a3b-nvfp4"
-expect "every quota exhausted, light task also uses the catalog's coding model" light "pi qwen4:35b-a3b-nvfp4"
+expect "every subscription exhausted and opencode not rate limited picks opencode before pi" heavy "opencode opencode/deepseek-v4.1-flash-free"
+expect "opencode not rate limited, light task also pins the hosted model" light "opencode opencode/deepseek-v4.1-flash-free"
+
+opencode_limited=1
+quota 0.1 0.2 0 0
+expect "opencode rate limited does not affect an earlier candidate" heavy "claude default"
+quota 0.95 0.2 0.95 0.95
+expect "every subscription exhausted and opencode rate limited falls back to pi on the catalog's coding model" heavy "pi qwen4:35b-a3b-nvfp4"
+expect "every candidate but pi limited, light task also uses the catalog's coding model" light "pi qwen4:35b-a3b-nvfp4"
 
 tags gemma4:12b-nvfp4
-expect "local model absent from Ollama falls back to opencode" heavy "opencode default"
+expect "every candidate limited and the local model absent picks nothing" heavy "null default"
+if "$here/route.sh" --weight heavy --prometheus http://stub >/dev/null 2>&1; then
+  echo "FAIL every candidate limited exits non-zero"
+  failures=$((failures + 1))
+else echo "ok   every candidate limited exits non-zero"; fi
 
 rm "$tmp/tags.json"
-expect "unreachable Ollama falls back to opencode" heavy "opencode default"
+expect "every candidate limited and Ollama unreachable picks nothing" heavy "null default"
 tags qwen4:35b-a3b-nvfp4
+opencode_limited=''
 
 series agent:quota_remaining_ratio "agy:gemini:weekly:1" >"$tmp/remaining.json"
 series agent:quota_resets_at_seconds >"$tmp/resets.json"

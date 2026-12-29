@@ -11,6 +11,8 @@ from pathlib import Path
 RETENTION_DAYS = 30
 TOKEN_TYPES = ("input", "output", "cache_write", "cache_read")
 AGY_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh)$")
+OPENCODE_RATE_LIMIT = re.compile(r"rate[ _]limit", re.IGNORECASE)
+OPENCODE_RATE_LIMIT_COOLDOWN_SECONDS = 3600
 
 
 def zero_tokens():
@@ -60,6 +62,30 @@ def opencode_usage(db_path, cutoff_ts):
             continue
         tokens = {"input": ti or 0, "output": to or 0, "cache_read": tcr or 0, "cache_write": tcw or 0}
         yield session_id, model.get("id", "unknown"), tokens
+
+
+def opencode_rate_limits(db_path, now):
+    if not Path(db_path).exists():
+        return
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_message'").fetchone():
+            return
+        rows = conn.execute(
+            "SELECT json_extract(data, '$.model.providerID'), json_extract(data, '$.model.id'), "
+            "json_extract(data, '$.error.message'), time_created FROM session_message "
+            "WHERE type = 'assistant' AND json_extract(data, '$.error.type') = 'provider.error' AND time_created >= ?",
+            (int((now - OPENCODE_RATE_LIMIT_COOLDOWN_SECONDS) * 1000),),
+        ).fetchall()
+    finally:
+        conn.close()
+    latest = {}
+    for provider, model, message, created_ms in rows:
+        if provider and model and OPENCODE_RATE_LIMIT.search(message or ""):
+            key = f"{provider}/{model}"
+            latest[key] = max(latest.get(key, 0), created_ms / 1000)
+    for group, limited_at in latest.items():
+        yield group, limited_at + OPENCODE_RATE_LIMIT_COOLDOWN_SECONDS
 
 
 def pi_usage(sessions_dir, cutoff_ts):
@@ -164,6 +190,7 @@ def main():
     ap.add_argument("--agy", required=True)
     ap.add_argument("--quota-header", required=True)
     ap.add_argument("--agy-quota-out", required=True)
+    ap.add_argument("--opencode-quota-out", required=True)
     ap.add_argument("--subscription", action="append", required=True, type=subscription_arg, metavar="AGENT=USD")
     args = ap.parse_args()
 
@@ -182,7 +209,15 @@ def main():
     m.add_subscriptions(args.subscription)
     write_atomic(args.out, m.text())
 
-    quota_lines = [Path(args.quota_header).read_text().rstrip("\n")]
+    quota_header = Path(args.quota_header).read_text().rstrip("\n")
+    opencode_lines = [quota_header]
+    for group, reset in opencode_rate_limits(args.opencode_db, time.time()):
+        labels = f'agent="opencode",group="{prom_escape(group)}",window="rate-limit"'
+        opencode_lines.append(f"agent_quota_remaining_ratio{{{labels}}} 0")
+        opencode_lines.append(f"agent_quota_resets_at_seconds{{{labels}}} {reset:.0f}")
+    write_atomic(args.opencode_quota_out, "\n".join(opencode_lines) + "\n")
+
+    quota_lines = [quota_header]
     for group, window, remaining, reset in agy_quota(args.agy):
         labels = f'agent="agy",group="{prom_escape(group)}",window="{prom_escape(window)}"'
         quota_lines.append(f"agent_quota_remaining_ratio{{{labels}}} {remaining}")

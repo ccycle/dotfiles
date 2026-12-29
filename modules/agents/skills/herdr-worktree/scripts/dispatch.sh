@@ -163,9 +163,10 @@ fi
 
 if [ -n "$weight" ]; then
   [ -z "$kind$model" ] || die "--weight picks --kind and --model itself; pass either --weight or --kind/--model"
-  route=$("$(dirname "${BASH_SOURCE[0]}")/route.sh" --weight "$weight" --prometheus http://127.0.0.1:9090) ||
-    die "route.sh could not read agent quota from Prometheus; pass --kind (and --model) instead"
+  route=$("$(dirname "${BASH_SOURCE[0]}")/route.sh" --weight "$weight" --prometheus http://127.0.0.1:9090) && route_status=0 || route_status=$?
+  [ -n "$route" ] || die "route.sh could not read agent quota from Prometheus; pass --kind (and --model) instead"
   jq -r '.candidates[] | "dispatch: \(.kind) \(.quota // "") \(if .ok then (if .pressured then "pressured" else "ok" end) else "skipped" end): \(.why)"' <<<"$route" >&2
+  [ "$route_status" -eq 0 ] || die "every agent is rate limited or unavailable (see the candidates above); wait for a reset or pass --kind (and --model)"
   kind=$(jq -r '.kind' <<<"$route")
   model=$(jq -r '.model // empty' <<<"$route")
   printf 'dispatch: --weight %s chose kind %s, model %s\n' "$weight" "$kind" "${model:-default}" >&2

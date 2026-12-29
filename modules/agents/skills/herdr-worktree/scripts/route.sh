@@ -8,13 +8,16 @@ Usage: route.sh --weight light|heavy --prometheus <url>
 Pick the agent kind and model for a task from the remaining subscription quota
 in Prometheus (agent:quota_remaining_ratio, agent:quota_resets_at_seconds).
 Prints JSON: {"kind", "model" (null = the agent's default), "candidates"}.
+Exits 1, still printing the JSON with "kind": null, when no candidate is ok.
 
 Candidates, in order: claude, agy (Gemini group), agy (Claude/GPT group),
-pi with the catalog's codingAgentModel served by local Ollama (skipped when
-/api/tags does not list it), opencode. A candidate is skipped when any quota
-window is at least 90% used or has no data. A light task, or any task on a
-candidate whose 5h window is at least 70% used or whose weekly use runs ahead
-of the elapsed week, gets that candidate's light model.
+opencode on opencode/deepseek-v4.1-flash-free, then pi with the catalog's
+codingAgentModel served by local Ollama (skipped when /api/tags does not list
+it). A candidate is skipped when any quota window is at least 90% used or has
+no data; opencode's only window is a rate limit recorded after a recent
+provider 429, so opencode with no data counts as not limited. A light task, or
+any task on a candidate whose 5h window is at least 70% used or whose weekly
+use runs ahead of the elapsed week, gets that candidate's light model.
 EOF
 }
 
@@ -77,25 +80,24 @@ jq -n \
   --arg local_model "$local_model" \
   --arg local_why "$local_why" '
   def window_key: "\(.metric.agent)/\(.metric.group)/\(.metric.window)";
-  def by_key: map({(window_key): (.value[1] | tonumber)}) | add // {};
-  ($rem | by_key) as $r
-  | ($res | by_key) as $t
+  ($res | map({(window_key): (.value[1] | tonumber)}) | add // {}) as $t
   | [
       {kind: "claude", quota: "claude-code/claude", light: "sonnet", heavy: null},
       {kind: "agy", quota: "agy/gemini", light: "gemini-4-hydrogen-medium", heavy: "gemini-4-carbon-high"},
       {kind: "agy", quota: "agy/3p", light: "claude-sonnet-5-5-medium", heavy: "claude-opus-5-5-medium"},
-      {kind: "pi", quota: null, local: true, light: $local_model, heavy: $local_model},
-      {kind: "opencode", quota: null, light: null, heavy: null}
+      {kind: "opencode", quota: "opencode/opencode/deepseek-v4.1-flash-free", no_data_ok: true,
+       light: "opencode/deepseek-v4.1-flash-free", heavy: "opencode/deepseek-v4.1-flash-free"},
+      {kind: "pi", quota: null, light: $local_model, heavy: $local_model}
     ]
   | map(
-      if .quota == null then
-        if .local then . + {ok: $local_ok, pressured: false, why: $local_why}
-        else . + {ok: true, pressured: false, why: "no quota"} end
+      if .quota == null then . + {ok: $local_ok, pressured: false, why: $local_why}
       else
         .quota as $q
-        | [$r | to_entries[] | select(.key | startswith($q + "/"))
-            | {window: (.key | split("/")[2]), used: (1 - .value), reset: $t[.key]}] as $ws
-        | if $ws == [] then . + {ok: false, pressured: false, why: "no quota data"}
+        | [$rem[] | select("\(.metric.agent)/\(.metric.group)" == $q)
+            | {window: .metric.window, used: (1 - (.value[1] | tonumber)), reset: $t[window_key]}] as $ws
+        | if $ws == [] then
+            if .no_data_ok then . + {ok: true, pressured: false, why: "no rate limit recorded"}
+            else . + {ok: false, pressured: false, why: "no quota data"} end
           else . + {
             ok: all($ws[]; .used < 0.9),
             pressured: any($ws[];
@@ -111,4 +113,5 @@ jq -n \
       kind: $pick.kind,
       model: (if $weight == "light" or $pick.pressured then $pick.light else $pick.heavy end),
       candidates: map({kind, quota, ok, pressured, why})
-    }'
+    }
+  | ., if .kind == null then ("route: every candidate is limited or unavailable\n" | halt_error(1)) else empty end'
