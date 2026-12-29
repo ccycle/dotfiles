@@ -3,7 +3,7 @@ set -euo pipefail
 
 # --- Configuration ---
 HOSTNAME=$(hostname)
-PORT=11434
+PORT=8000
 FAILED=0
 
 # --- Helpers ---
@@ -23,17 +23,17 @@ check_http() {
   fi
 }
 
-# --- 1. Ollama Health ---
-echo "=== Ollama Health ==="
+# --- 1. oMLX Health ---
+echo "=== oMLX Health ==="
 
-check_http "Ollama version" "http://127.0.0.1:${PORT}/api/version"
+check_http "oMLX health" "http://127.0.0.1:${PORT}/health"
 
 echo ""
 
-# --- 2. Ollama Models ---
-echo "=== Ollama Models ==="
+# --- 2. oMLX Models ---
+echo "=== oMLX Models ==="
 
-check_http "Ollama models" "http://127.0.0.1:${PORT}/v1/models"
+check_http "oMLX models" "http://127.0.0.1:${PORT}/v1/models"
 
 echo ""
 

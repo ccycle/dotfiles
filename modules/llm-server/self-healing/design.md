@@ -81,7 +81,7 @@ full decision tree.
   (`launchd.user.agents`), not root daemons — a change from this module's
   original shape.** The new `propose-fix-pr` action needs this user's own
   opencode config (`~/.config/opencode/opencode.json`, already pointed at
-  the local ollama provider by [modules/opencode/home.nix](../../opencode/home.nix)) and git/fj
+  the local omlx provider by [modules/opencode/home.nix](../../opencode/home.nix)) and git/fj
   credentials for pushing a branch and opening a PR — both only resolve
   correctly in that user's own home directory context, not root's.
   `docker-compose` itself needs no elevated privilege under OrbStack
@@ -95,7 +95,7 @@ full decision tree.
   "verification" is human review + CI, not `verify_alert_cleared`, since a
   draft PR by definition hasn't changed anything live yet.
 - **`propose-fix-pr` reuses `opencode run --auto` against a local model**
-  (`fixModel`, default `ollama/qwen3.6:35b-mlx` — already present
+  (`fixModel`, default `omlx/Qwen4-35B-A3B-MLX-4bit` — already present
   in this repo's model catalog) to actually draft the change, not the
   small judgment LLM that only ever returns one fixed-schema decision.
   Drafting a real, scoped code change needs genuine coding ability the

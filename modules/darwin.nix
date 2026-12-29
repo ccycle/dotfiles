@@ -26,7 +26,6 @@
     ./loopback-ports/darwin.nix
     ./mosh/darwin.nix
     ./pi-web/darwin.nix
-    ./lm-studio/darwin.nix
     ./monitoring/darwin.nix
     ./navidrome/darwin.nix
     ./navidrome/darwin.nix

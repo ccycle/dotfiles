@@ -8,7 +8,7 @@ TOOLS = [{"type": "function", "function": {"name": n, "description": d, "paramet
     "type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}}
     for n, d in [("read_file", "Read a file"), ("list_dir", "List a directory"), ("grep", "Search files")]]
 FIRST_QUESTION = "Summarize how llm-server provisions the models listed in its catalog, in at most 5 bullets."
-FOLLOW_UP = "Follow-up: which file pins the Ollama version, and what other value must change with it? Two sentences."
+FOLLOW_UP = "Follow-up: which file pins the oMLX version, and what other value must change with it? Two sentences."
 REASONING_EFFORT = "none"
 
 
@@ -55,7 +55,7 @@ def chat(base, model, messages, max_tokens, tools=TOOLS):
 def main():
     ap = argparse.ArgumentParser(description="Two-turn coding-agent benchmark: a ~9k-token first turn, then a "
                                  "short follow-up on the same prefix to show prompt-cache reuse.")
-    ap.add_argument("--base", default="http://127.0.0.1:11434/v1")
+    ap.add_argument("--base", default="http://127.0.0.1:8000/v1")
     ap.add_argument("--model", required=True)
     ap.add_argument("--runs", type=int, default=4, help="the first run includes model load and is excluded")
     ap.add_argument("--max-tokens", type=int, default=256)

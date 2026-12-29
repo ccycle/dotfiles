@@ -136,7 +136,6 @@
   # modules/agents/credentials/id_ed25519_agent.pub stays added and verified
   # on the ccycle Forgejo account. The PR "Update branch" button and the web editor create
   # unsigned commits (no server signing key), so rebase locally instead.
-  custom.lm-studio.enable = true;
   services.llm-server = {
     enable = true;
     basePath = "/Users/ccycle/Library/Caches/omlx-home";

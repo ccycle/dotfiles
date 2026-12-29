@@ -20,15 +20,15 @@ The `~/.pi/agent/AGENTS.md` symlink (in [modules/agents/rules/home.nix](../agent
 
 ## models.json — Pointing pi at the Local Server
 
-`~/.pi/agent/models.json` declares a single custom provider (`ollama`, id and URL from [modules/llm-server/catalog.json](../llm-server/catalog.json), the same single source of truth [modules/opencode/home.nix](../opencode/home.nix) consumes) with the catalog's model list. This is the one declarative pi config file that is safe to own: unlike `settings.json` it holds no interactive state.
+`~/.pi/agent/models.json` declares a single custom provider (`omlx`, id and URL from [modules/llm-server/catalog.json](../llm-server/catalog.json), the same single source of truth [modules/opencode/home.nix](../opencode/home.nix) consumes) with the catalog's model list. This is the one declarative pi config file that is safe to own: unlike `settings.json` it holds no interactive state.
 
-The provider is a custom `openai-completions` entry (pi has no built-in Ollama provider). An explicit OpenAI-compatible provider with a fixed model list is the deterministic path, and mirrors how opencode already calls the same server.
+The provider is a custom `openai-completions` entry (pi has no built-in oMLX provider). An explicit OpenAI-compatible provider with a fixed model list is the deterministic path, and mirrors how opencode already calls the same server.
 
-`apiKey: "none"` is a dummy: Ollama does not authenticate, but pi treats models as available only when the provider has an API key configured.
+`apiKey: "none"` is a dummy: oMLX does not authenticate, but pi treats models as available only when the provider has an API key configured.
 
-Models flagged `"thinking": true` in the catalog get `reasoning: true`, and pi drives thinking with its default `reasoning_effort` format, which Ollama honors (`none` disables thinking). Under the previous llama-swap backend this needed per-model `chat_template_kwargs`; Ollama applies the chat template itself, so no per-model template knobs remain. Without the flag (Gemma models), no reasoning is enabled and the request is a plain system-role chat call.
+Models flagged `"thinking": true` in the catalog get `reasoning: true`, and pi drives thinking with its default `reasoning_effort` format, which oMLX honors (`none` disables thinking). oMLX applies the chat template itself, so no per-model template knobs remain. Without the flag (Gemma models), no reasoning is enabled and the request is a plain system-role chat call.
 
-Verified end-to-end against the live Ollama server through the Caddy vhost: `pi --list-models` shows all catalog models with thinking correctly flagged, the model ID's colon (`ollama/ornith-1.5:35b-mlx`) parses correctly, and `pi -p` returns output from both the default model and `ollama/qwen3.6:35b-mlx --thinking high`.
+Verified end-to-end against the live local LLM server through the Caddy vhost: `pi --list-models` shows the catalog model with thinking correctly flagged and `pi -p` returns output through the configured provider.
 
 ## DeepSeek via the Native `opencode` Provider
 
