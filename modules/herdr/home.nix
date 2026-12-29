@@ -13,6 +13,7 @@
     ./focus-history/home.nix
     ./graphs/home.nix
     ./ntfy-trigger/home.nix
+    ./side-panel/home.nix
   ];
 
   home.packages = [

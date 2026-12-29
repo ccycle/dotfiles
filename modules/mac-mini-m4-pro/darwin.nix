@@ -74,6 +74,10 @@
       peerHosts = config.services.monitoring.federate.hosts;
       dedupeSeconds = 24 * 60 * 60;
     };
+    custom.herdr.sidePanel = {
+      enable = true;
+      port = 7681;
+    };
   };
 
   services.altserver.enable = true;

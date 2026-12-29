@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "herdr side panel",
+  "version": "0.1.0",
+  "description": "Attach to the herdr agent of the current tab's workspace",
+  "permissions": ["sidePanel", "tabs"],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "action": { "default_title": "herdr agent" }
+}
