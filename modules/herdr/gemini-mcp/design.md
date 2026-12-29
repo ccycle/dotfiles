@@ -110,6 +110,7 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 - `save_handoff` writes `.herdr/handoff.md` (gitignored at the repo root) for when the local agent resumes.
 - `dispatch_worktree` hands a prompt to [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh), and `create_worktree` runs `herdr worktree create`, so Gemini can start parallel work without a local agent.
 - `commit_and_create_forgejo_pr` commits a linked worktree, pushes it to `origin`, and opens a Forgejo PR following the [forgejo-create-pr skill](../../agents/skills/forgejo-create-pr/SKILL.md). It never merges, force-pushes, or skips hooks.
+- `rebase_and_push_worktree` fetches `origin/<base>`, optionally commits pending changes when `commit_message` is provided, rebases a linked worktree onto `origin/<base>` (automatically running `git rebase --abort` on conflict), and updates the remote branch with `git push --force-with-lease`. It rejects the main checkout and protected branches (`main`, `master`) and checks `signing-ready.sh` before touching the worktree.
 
 ### Input boundaries
 

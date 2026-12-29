@@ -269,6 +269,23 @@ pub struct CommitPrReq {
     base: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RebasePushReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(
+        description = "Branch of the linked worktree to rebase and push (never main/master)"
+    )]
+    worktree: String,
+    #[schemars(description = "Base branch on origin to rebase onto (default: main)")]
+    base: Option<String>,
+    #[schemars(
+        description = "Optional commit message; when set and the worktree has uncommitted changes, stages and commits before rebasing"
+    )]
+    commit_message: Option<String>,
+}
+
 #[tool_router]
 impl HerdrTools {
     pub fn new(
@@ -741,6 +758,141 @@ impl HerdrTools {
         );
         Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Created PR #{number}: {url}\n{contents}\n\n{report}"
+        ))]))
+    }
+
+    #[tool(
+        description = "Fetch origin/<base>, rebase a linked worktree onto it (aborting cleanly on conflict), and push with --force-with-lease to update an existing branch/PR (never merges or pushes to main/master)"
+    )]
+    async fn rebase_and_push_worktree(
+        &self,
+        Parameters(req): Parameters<RebasePushReq>,
+    ) -> Result<CallToolResult, McpError> {
+        let base = validate_rebase_req(&req)?;
+        let (path, _) = self
+            .resolve_root(&req.workspace, Some(&req.worktree))
+            .await?;
+        let (main_root, _) = self.resolve_root(&req.workspace, None).await?;
+        if path == main_root {
+            return Err(McpError::invalid_params(
+                "refusing to rebase in the main checkout",
+                None,
+            ));
+        }
+        let head = run_checked(
+            command(&path, "git", ["symbolic-ref", "--short", "HEAD"]),
+            "git symbolic-ref",
+            Duration::from_secs(10),
+        )
+        .await?;
+        if head.trim() != req.worktree {
+            return Err(McpError::invalid_params(
+                format!(
+                    "worktree is on branch {:?}, not {:?}",
+                    head.trim(),
+                    req.worktree
+                ),
+                None,
+            ));
+        }
+
+        run_checked(
+            command(&path, &self.scripts.signing_ready, [] as [&str; 0]),
+            "signing-ready.sh",
+            Duration::from_secs(30),
+        )
+        .await?;
+
+        let mut report = String::new();
+        let dirty = run_checked(
+            command(&path, "git", ["status", "--porcelain"]),
+            "git status",
+            Duration::from_secs(30),
+        )
+        .await?;
+        if !dirty.trim().is_empty() {
+            let Some(msg) = req.commit_message.as_deref() else {
+                return Err(McpError::invalid_params(
+                    "worktree has uncommitted changes; pass commit_message or clean the worktree before rebasing",
+                    None,
+                ));
+            };
+            run_checked(
+                command(&path, "git", ["add", "-A"]),
+                "git add",
+                Duration::from_secs(30),
+            )
+            .await?;
+            let message_arg = format!("--message={msg}");
+            report.push_str(
+                &run_checked(
+                    command(&path, "git", ["commit", &message_arg]),
+                    "git commit",
+                    Duration::from_secs(60),
+                )
+                .await?,
+            );
+        }
+
+        let mut fetch = command(&path, "git", ["fetch", "origin", base]);
+        fetch.env("GIT_TERMINAL_PROMPT", "0");
+        report.push_str(&run_checked(fetch, "git fetch", Duration::from_secs(120)).await?);
+
+        let target = format!("origin/{base}");
+        let rebase_res = run_checked(
+            command(&path, "git", ["rebase", &target]),
+            "git rebase",
+            Duration::from_secs(120),
+        )
+        .await;
+        match rebase_res {
+            Ok(out) => report.push_str(&out),
+            Err(err) => {
+                let conflicts = run_checked(
+                    command(&path, "git", ["diff", "--name-only", "--diff-filter=U"]),
+                    "git diff",
+                    Duration::from_secs(10),
+                )
+                .await
+                .unwrap_or_default();
+                let _ = run_checked(
+                    command(&path, "git", ["rebase", "--abort"]),
+                    "git rebase --abort",
+                    Duration::from_secs(30),
+                )
+                .await;
+                let detail = if conflicts.trim().is_empty() {
+                    err.message.to_string()
+                } else {
+                    format!("{}\nconflicting files:\n{}", err.message, conflicts.trim())
+                };
+                return Err(McpError::internal_error(
+                    format!(
+                        "git rebase onto {target} failed (aborted and restored worktree): {detail}"
+                    ),
+                    None,
+                ));
+            }
+        }
+
+        let mut push = command(
+            &path,
+            "git",
+            ["push", "--force-with-lease", "-u", "origin", "HEAD"],
+        );
+        push.env("GIT_TERMINAL_PROMPT", "0");
+        report.push_str(&run_checked(push, "git push", Duration::from_secs(120)).await?);
+
+        let rev = run_checked(
+            command(&path, "git", ["rev-parse", "--short", "HEAD"]),
+            "git rev-parse",
+            Duration::from_secs(10),
+        )
+        .await?;
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "Rebased {} onto {target} (HEAD {}) and pushed with --force-with-lease.\n\n{report}",
+            req.worktree,
+            rev.trim()
         ))]))
     }
 
@@ -1219,6 +1371,27 @@ fn validate_pr_req(req: &CommitPrReq) -> Result<(), McpError> {
         }
     }
     Ok(())
+}
+
+fn validate_rebase_req(req: &RebasePushReq) -> Result<&str, McpError> {
+    validate_branch_name("worktree", &req.worktree)?;
+    if PROTECTED_BRANCHES.contains(&req.worktree.as_str()) {
+        return Err(McpError::invalid_params(
+            format!("refusing to rebase {}", req.worktree),
+            None,
+        ));
+    }
+    let base = req.base.as_deref().unwrap_or("main");
+    validate_git_ref("base", base)?;
+    if let Some(msg) = req.commit_message.as_deref()
+        && msg.trim().is_empty()
+    {
+        return Err(McpError::invalid_params(
+            "commit_message must not be empty",
+            None,
+        ));
+    }
+    Ok(base)
 }
 
 fn linked_worktree_path(porcelain: &str, branch: &str) -> Option<PathBuf> {
@@ -1776,17 +1949,150 @@ mod tests {
             .commit_and_create_forgejo_pr(Parameters(pr_req("feat-a")))
             .await
             .unwrap_err();
-        assert!(
-            err.message.contains("signing-ready.sh"),
-            "{}",
-            err.message
-        );
+        assert!(err.message.contains("signing-ready.sh"), "{}", err.message);
         let status = std::process::Command::new("git")
             .args(["status", "--porcelain"])
             .current_dir(fx.base.join("wt"))
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&status.stdout).trim(), "M ok.txt");
+    }
+
+    #[tokio::test]
+    async fn rebase_and_push_validates_rebases_and_aborts_conflicts() {
+        let req = |worktree: &str| RebasePushReq {
+            workspace: "demo".into(),
+            worktree: worktree.into(),
+            base: None,
+            commit_message: None,
+        };
+        assert_eq!(validate_rebase_req(&req("feat-a")).unwrap(), "main");
+        for protected in PROTECTED_BRANCHES {
+            assert!(
+                validate_rebase_req(&req(protected))
+                    .unwrap_err()
+                    .message
+                    .contains("refusing")
+            );
+        }
+        let mut bad_base = req("feat-a");
+        bad_base.base = Some("--force".into());
+        assert!(
+            validate_rebase_req(&bad_base)
+                .unwrap_err()
+                .message
+                .contains("safe git ref")
+        );
+        let mut empty_msg = req("feat-a");
+        empty_msg.commit_message = Some("   ".into());
+        assert!(
+            validate_rebase_req(&empty_msg)
+                .unwrap_err()
+                .message
+                .contains("commit_message")
+        );
+
+        let fx = fixture("rebase");
+        let origin = fx.base.join("origin.git");
+        std::fs::create_dir_all(&origin).unwrap();
+        git(&origin, &["init", "--bare", "-q"]);
+        let repo = fx.base.join("repo");
+        let wt = fx.base.join("wt");
+        for dir in [&repo, &wt] {
+            git(dir, &["config", "user.name", "t"]);
+            git(dir, &["config", "user.email", "t@example.invalid"]);
+            git(dir, &["config", "commit.gpgsign", "false"]);
+        }
+        git(
+            &repo,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git(&repo, &["push", "-q", "-u", "origin", "trunk"]);
+        git(&wt, &["add", "-A"]);
+        git(&wt, &["commit", "-q", "-m", "feat change"]);
+        git(&wt, &["push", "-q", "-u", "origin", "feat-a"]);
+
+        let mut map = HashMap::new();
+        map.insert(
+            "demo".into(),
+            WorkspaceConfig {
+                root: repo.clone(),
+                verify_profile: VerifyProfile::None,
+            },
+        );
+        let tools = HerdrTools::new(
+            Arc::new(map),
+            Arc::new(ScriptPaths {
+                dispatch: "/nonexistent/dispatch.sh".into(),
+                signing_ready: "/usr/bin/true".into(),
+            }),
+            Arc::new(ShellConfig::new(false, &fx.base)),
+        );
+
+        // Dirty worktree is rejected unless commit_message is given.
+        std::fs::write(wt.join("extra.txt"), "wip").unwrap();
+        let err = tools
+            .rebase_and_push_worktree(Parameters(RebasePushReq {
+                workspace: "demo".into(),
+                worktree: "feat-a".into(),
+                base: Some("trunk".into()),
+                commit_message: None,
+            }))
+            .await
+            .unwrap_err();
+        assert!(
+            err.message.contains("uncommitted changes"),
+            "{}",
+            err.message
+        );
+
+        // Advance origin/trunk on a non-conflicting file, then commit + rebase + force-with-lease push.
+        std::fs::write(repo.join("trunk-only.txt"), "from-trunk").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "trunk update"]);
+        git(&repo, &["push", "-q", "origin", "trunk"]);
+
+        let res = tools
+            .rebase_and_push_worktree(Parameters(RebasePushReq {
+                workspace: "demo".into(),
+                worktree: "feat-a".into(),
+                base: Some("trunk".into()),
+                commit_message: Some("add extra".into()),
+            }))
+            .await
+            .unwrap();
+        let text = res.content[0].as_text().unwrap().text.as_str();
+        assert!(text.contains("Rebased feat-a onto origin/trunk"), "{text}");
+        assert!(wt.join("trunk-only.txt").exists());
+        assert!(wt.join("extra.txt").exists());
+
+        // Conflicting change on origin/trunk must abort rebase and leave worktree on feat-a.
+        std::fs::write(repo.join("ok.txt"), "conflicting-trunk-edit").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "conflicting trunk"]);
+        git(&repo, &["push", "-q", "origin", "trunk"]);
+
+        let err = tools
+            .rebase_and_push_worktree(Parameters(RebasePushReq {
+                workspace: "demo".into(),
+                worktree: "feat-a".into(),
+                base: Some("trunk".into()),
+                commit_message: None,
+            }))
+            .await
+            .unwrap_err();
+        assert!(
+            err.message.contains("aborted and restored"),
+            "{}",
+            err.message
+        );
+        assert!(err.message.contains("ok.txt"), "{}", err.message);
+        let head = std::process::Command::new("git")
+            .args(["symbolic-ref", "--short", "HEAD"])
+            .current_dir(&wt)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&head.stdout).trim(), "feat-a");
     }
 
     #[test]

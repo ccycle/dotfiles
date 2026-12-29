@@ -1011,7 +1011,7 @@ mod tests {
         let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
         assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
         let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
 
         let schemas = serde_json::Value::Array(tools.clone()).to_string();
         for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
