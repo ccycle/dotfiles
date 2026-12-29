@@ -22,8 +22,7 @@ pub struct Task {
     pub pr_state: Option<PrState>,
     pub worktree_present: Option<bool>,
     pub panes: BTreeMap<String, AgentStatus>,
-    #[serde(skip)]
-    cleanup_due: bool,
+    pub acked: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,25 +54,21 @@ pub struct Verification {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Resolution {
-    pub by: By,
-    pub ts: String,
-    pub resolution: String,
+#[derive(Debug, Serialize)]
+pub struct Ask {
+    pub task: String,
+    pub ask: String,
+    pub answer: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Request {
+#[derive(Debug, Serialize)]
+pub struct Node {
     pub id: String,
-    pub task: String,
-    pub kind: RequestKind,
-    pub ask: String,
-    pub close_when: String,
-    pub pane: Option<String>,
-    pub criterion: Option<String>,
-    pub automatic: bool,
-    pub opened: String,
-    pub resolved: Option<Resolution>,
+    pub parent: Option<String>,
+    pub depth: usize,
+    pub label: String,
+    pub refs: Vec<String>,
+    pub attrs: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -82,11 +77,38 @@ pub struct State {
     pub attempts: BTreeMap<String, Attempt>,
     pub hypotheses: BTreeMap<String, Hypothesis>,
     pub verifications: BTreeMap<String, Verification>,
-    pub requests: Vec<Request>,
+    pub asks: BTreeMap<String, Ask>,
 }
 
-fn resting(status: Option<AgentStatus>) -> bool {
-    matches!(status, Some(AgentStatus::Idle | AgentStatus::Done))
+fn word(value: impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(word)) => word.to_lowercase().replace(' ', "_"),
+        other => unreachable!("not a word enum: {other:?}"),
+    }
+}
+
+fn node(id: &str, parent: Option<&str>, depth: usize, label: String, attrs: Vec<String>) -> Node {
+    Node {
+        id: id.into(),
+        parent: parent.map(Into::into),
+        depth,
+        label,
+        refs: vec![],
+        attrs,
+    }
+}
+
+fn status_word(panes: &BTreeMap<String, AgentStatus>) -> &'static str {
+    let any = |wanted: &[AgentStatus]| panes.values().any(|s| wanted.contains(s));
+    if any(&[AgentStatus::Blocked]) {
+        "blocked"
+    } else if any(&[AgentStatus::Working]) {
+        "working"
+    } else if any(&[AgentStatus::Idle, AgentStatus::Done]) {
+        "resting"
+    } else {
+        "unknown"
+    }
 }
 
 fn criterion_task(id: &str) -> &str {
@@ -113,7 +135,7 @@ impl State {
     }
 
     pub fn apply(&mut self, event: &Event) -> Result<(), String> {
-        let touched = match &event.body {
+        match &event.body {
             Body::TaskCreated {
                 title,
                 deps,
@@ -145,10 +167,9 @@ impl State {
                     pr_state: None,
                     worktree_present: None,
                     panes: BTreeMap::new(),
-                    cleanup_due: false,
+                    acked: false,
                 };
                 self.tasks.insert(event.id.clone(), task);
-                event.id.clone()
             }
             Body::TaskLinked { task, links } => {
                 let old = &mut self.task_mut(task)?.links;
@@ -156,7 +177,6 @@ impl State {
                 old.branch = links.branch.clone().or(old.branch.take());
                 old.pr = links.pr.clone().or(old.pr.take());
                 old.workspace = links.workspace.clone().or(old.workspace.take());
-                task.clone()
             }
             Body::HypothesisStated { attempt, statement } => {
                 let task = self
@@ -172,7 +192,6 @@ impl State {
                     status: HypothesisStatus::Open,
                 };
                 self.hypotheses.insert(event.id.clone(), hypothesis);
-                task
             }
             Body::HypothesisUpdated { hypothesis, status } => {
                 let found = self
@@ -180,7 +199,6 @@ impl State {
                     .get_mut(hypothesis)
                     .ok_or(format!("unknown hypothesis {hypothesis}"))?;
                 found.status = *status;
-                found.task.clone()
             }
             Body::VerificationRecorded {
                 target,
@@ -199,25 +217,25 @@ impl State {
                 if (*verdict == Verdict::Inconclusive) != reason.is_some() {
                     return Err("a reason is required for INCONCLUSIVE and only for it".into());
                 }
-                let task = match target {
-                    Target::Hypothesis(id) => self
-                        .hypotheses
-                        .get(id)
-                        .ok_or(format!("unknown hypothesis {id}"))?
-                        .task
-                        .clone(),
+                match target {
+                    Target::Hypothesis(id) => {
+                        self.hypotheses
+                            .get(id)
+                            .ok_or(format!("unknown hypothesis {id}"))?;
+                    }
                     Target::Criterion(id) => {
-                        let task = criterion_task(id).to_string();
-                        self.task_mut(&task)?
-                            .done_when
+                        let task = self.task_mut(criterion_task(id))?;
+                        task.done_when
                             .iter_mut()
                             .find(|c| c.id == *id)
                             .ok_or(format!("unknown criterion {id}"))?
                             .verdict = Some(*verdict);
-                        self.verify_criterion(event, &task, id, reason.as_deref());
-                        task
+                        task.complete = task
+                            .done_when
+                            .iter()
+                            .all(|c| c.verdict == Some(Verdict::Verified));
                     }
-                };
+                }
                 let verification = Verification {
                     target: target.clone(),
                     method: method.clone(),
@@ -227,103 +245,41 @@ impl State {
                     reason: reason.clone(),
                 };
                 self.verifications.insert(event.id.clone(), verification);
-                task
             }
-            Body::RequestOpened {
-                task,
-                request_kind,
-                ask,
-                close_when,
-            } => {
+            Body::AskOpened { task, ask } => {
                 self.task(task)?;
-                if close_when.trim().is_empty() {
-                    return Err("close_when must not be empty".into());
+                if ask.trim().is_empty() {
+                    return Err("an ask must not be empty".into());
                 }
-                let mut request = self.request(event, task, *request_kind, ask, close_when);
-                request.automatic = false;
-                self.requests.push(request);
-                task.clone()
+                let ask = Ask {
+                    task: task.clone(),
+                    ask: ask.clone(),
+                    answer: None,
+                };
+                self.asks.insert(event.id.clone(), ask);
             }
-            Body::RequestResolved {
-                request,
-                resolution,
-            } => {
+            Body::AskAnswered { ask, answer } => {
                 let found = self
-                    .requests
-                    .iter()
-                    .find(|r| r.id == *request && r.resolved.is_none())
-                    .ok_or(format!("no open request {request}"))?;
-                let (task, kind) = (found.task.clone(), found.kind);
-                self.close(event, resolution, |r| {
-                    r.id == *request
-                        || (kind == RequestKind::Answer && r.kind == kind && r.task == task)
-                });
-                task
+                    .asks
+                    .get_mut(ask)
+                    .filter(|a| a.answer.is_none())
+                    .ok_or(format!("no open ask {ask}"))?;
+                found.answer = Some(answer.clone());
             }
+            Body::Acked { task } => self.task_mut(task)?.acked = true,
             Body::AgentStatusObserved {
                 task,
                 pane,
                 agent,
                 status,
             } => {
-                self.observe_status(event, task, pane, *status)?;
+                self.task_mut(task)?.panes.insert(pane.clone(), *status);
                 self.track_attempt(event, task, pane, agent.as_deref(), *status);
-                task.clone()
             }
-            Body::PrObserved { task, state } => {
-                self.task_mut(task)?.pr_state = Some(*state);
-                task.clone()
-            }
+            Body::PrObserved { task, state } => self.task_mut(task)?.pr_state = Some(*state),
             Body::WorktreeObserved { task, present } => {
-                self.task_mut(task)?.worktree_present = Some(*present);
-                task.clone()
+                self.task_mut(task)?.worktree_present = Some(*present)
             }
-        };
-        self.settle(event, &touched)
-    }
-
-    fn observe_status(
-        &mut self,
-        event: &Event,
-        task: &str,
-        pane: &str,
-        status: AgentStatus,
-    ) -> Result<(), String> {
-        let previous = self.task_mut(task)?.panes.insert(pane.into(), status);
-        let blocked = Some(AgentStatus::Blocked);
-        if Some(status) == blocked && previous != blocked {
-            let mut request = self.request(
-                event,
-                task,
-                RequestKind::Answer,
-                &format!("pane {pane}"),
-                "the agent leaves blocked",
-            );
-            request.pane = Some(pane.into());
-            self.requests.push(request);
-        }
-        if previous == blocked && Some(status) != blocked {
-            let none_blocked = !self.task(task)?.panes.values().any(|s| Some(*s) == blocked);
-            self.close(event, "the agent left blocked", |r| {
-                r.kind == RequestKind::Answer
-                    && r.task == task
-                    && (r.pane.as_deref() == Some(pane) || (!r.automatic && none_blocked))
-            });
-        }
-        let unfinished = !self.task(task)?.complete;
-        let quiet = !self
-            .requests
-            .iter()
-            .any(|r| r.task == task && r.resolved.is_none());
-        if resting(Some(status)) && !resting(previous) && unfinished && quiet {
-            let request = self.request(
-                event,
-                task,
-                RequestKind::Decide,
-                &format!("agent in pane {pane} stopped with unverified criteria"),
-                "a new attempt starts or every criterion is VERIFIED",
-            );
-            self.requests.push(request);
         }
         Ok(())
     }
@@ -368,9 +324,9 @@ impl State {
                     outcome: None,
                 };
                 self.attempts.insert(event.id.clone(), attempt);
-                self.close(event, "a new attempt started", |r| {
-                    r.automatic && r.kind == RequestKind::Decide && r.task == task
-                });
+                if let Some(task) = self.tasks.get_mut(task) {
+                    task.acked = false;
+                }
             }
             _ => {}
         }
@@ -388,6 +344,7 @@ impl State {
             Body::WorktreeObserved { task, present } => {
                 known(task).is_none_or(|t| t.worktree_present != Some(*present))
             }
+            Body::Acked { task } => known(task).is_none_or(|t| !t.acked),
             _ => true,
         }
     }
@@ -411,118 +368,127 @@ impl State {
             .map(|(id, _)| id.as_str())
     }
 
-    fn verify_criterion(&mut self, event: &Event, task: &str, id: &str, reason: Option<&str>) {
-        let same = |r: &Request| r.automatic && r.criterion.as_deref() == Some(id);
-        let Some(reason) = reason else {
-            self.close(event, "the criterion was verified either way", same);
-            return;
+    fn verification_nodes(&self, target: &str, depth: usize) -> Vec<Node> {
+        let target_of = |v: &Verification| match &v.target {
+            Target::Hypothesis(t) | Target::Criterion(t) => t == target,
         };
-        if self
-            .requests
+        self.verifications
             .iter()
-            .any(|r| same(r) && r.resolved.is_none())
-        {
-            return;
-        }
-        let mut request = self.request(
-            event,
-            task,
-            RequestKind::Manual,
-            reason,
-            "the criterion gets VERIFIED or NOT VERIFIED",
-        );
-        request.criterion = Some(id.into());
-        self.requests.push(request);
+            .filter(|(_, v)| target_of(v))
+            .map(|(id, v)| {
+                let verdict = serde_json::to_value(v.verdict).expect("a verdict serializes");
+                let label = format!(
+                    "{} via {}: {}",
+                    verdict.as_str().unwrap_or_default(),
+                    v.method,
+                    v.evidence
+                );
+                let attrs = vec![
+                    "type:verification".into(),
+                    format!("recorded:{}", word(v.verdict)),
+                    format!("tier:{}", word(v.tier)),
+                ];
+                node(id, Some(target), depth, label, attrs)
+            })
+            .collect()
     }
 
-    fn settle(&mut self, event: &Event, id: &str) -> Result<(), String> {
-        let task = self.task_mut(id)?;
-        task.complete = task
-            .done_when
-            .iter()
-            .all(|c| c.verdict == Some(Verdict::Verified));
-        let complete = task.complete;
-        let landed = task.links.pr.is_none() || task.pr_state == Some(PrState::Merged);
-        let due = complete && landed && task.worktree_present == Some(true);
-        let was_due = std::mem::replace(&mut task.cleanup_due, due);
-        let ours = |r: &Request, kind| r.automatic && r.task == id && r.kind == kind;
-        if complete {
-            self.close(event, "every criterion is VERIFIED", |r| {
-                ours(r, RequestKind::Decide)
-            });
-        }
-        if due && !was_due {
-            let request = self.request(
-                event,
-                id,
-                RequestKind::Cleanup,
-                "remove the finished worktree",
-                "the worktree is removed",
-            );
-            self.requests.push(request);
-        } else if was_due && !due {
-            self.close(event, "nothing left to clean up", |r| {
-                ours(r, RequestKind::Cleanup)
-            });
-        }
-        Ok(())
-    }
-
-    fn request(
-        &self,
-        event: &Event,
-        task: &str,
-        kind: RequestKind,
-        ask: &str,
-        close_when: &str,
-    ) -> Request {
-        Request {
-            id: event.id.clone(),
-            task: task.into(),
-            kind,
-            ask: ask.into(),
-            close_when: close_when.into(),
-            pane: None,
-            criterion: None,
-            automatic: true,
-            opened: event.ts.clone(),
-            resolved: None,
-        }
-    }
-
-    fn close(&mut self, event: &Event, why: &str, which: impl Fn(&Request) -> bool) {
-        for request in &mut self.requests {
-            if request.resolved.is_none() && which(request) {
-                request.resolved = Some(Resolution {
-                    by: event.by,
-                    ts: event.ts.clone(),
-                    resolution: why.into(),
-                });
+    pub fn nodes(&self) -> Vec<Node> {
+        let mut nodes = vec![];
+        for (task_id, task) in &self.tasks {
+            let mut attrs = vec![
+                "type:task".into(),
+                format!("status:{}", status_word(&task.panes)),
+                format!(
+                    "criteria:{}",
+                    if task.complete {
+                        "verified"
+                    } else {
+                        "unverified"
+                    }
+                ),
+                format!("pr:{}", task.pr_state.map_or("none".into(), word)),
+            ];
+            if let Some(present) = task.worktree_present {
+                attrs.push(format!(
+                    "worktree:{}",
+                    if present { "present" } else { "absent" }
+                ));
             }
-        }
-    }
-
-    pub fn open_requests(&self) -> Vec<Request> {
-        let open = || self.requests.iter().filter(|r| r.resolved.is_none());
-        let waiting = |task: &str| {
-            open().any(|r| r.automatic && r.kind == RequestKind::Answer && r.task == task)
-        };
-        let mut listed: Vec<Request> = open()
-            .filter(|r| r.automatic || r.kind != RequestKind::Answer || !waiting(&r.task))
-            .cloned()
-            .collect();
-        for request in &mut listed {
-            if request.automatic && request.kind == RequestKind::Answer {
-                let written = open().rfind(|r| {
-                    !r.automatic && r.kind == RequestKind::Answer && r.task == request.task
-                });
-                if let Some(written) = written {
-                    request.ask = written.ask.clone();
+            attrs.extend(task.complete.then(|| "complete".into()));
+            attrs.extend(task.acked.then(|| "acked".into()));
+            nodes.push(node(task_id, None, 0, task.title.clone(), attrs));
+            for (id, ask) in self.asks.iter().filter(|(_, a)| a.task == *task_id) {
+                let state = if ask.answer.is_some() {
+                    "closed"
+                } else {
+                    "open"
+                };
+                let label = match &ask.answer {
+                    Some(answer) => format!("{} -> {answer}", ask.ask),
+                    None => ask.ask.clone(),
+                };
+                nodes.push(node(
+                    id,
+                    Some(task_id),
+                    1,
+                    label,
+                    vec!["type:ask".into(), state.into()],
+                ));
+            }
+            for criterion in &task.done_when {
+                let verdict = criterion.verdict.map_or("none".into(), word);
+                let attrs = vec!["type:criterion".into(), format!("verdict:{verdict}")];
+                nodes.push(node(
+                    &criterion.id,
+                    Some(task_id),
+                    1,
+                    criterion.text.clone(),
+                    attrs,
+                ));
+                nodes.extend(self.verification_nodes(&criterion.id, 2));
+            }
+            for (id, attempt) in self.attempts.iter().filter(|(_, a)| a.task == *task_id) {
+                let label = format!(
+                    "{} attempt by {} in {} from {}{}",
+                    word(attempt.cause),
+                    attempt.agent.as_deref().unwrap_or("an agent"),
+                    attempt.pane,
+                    attempt.started,
+                    attempt
+                        .outcome
+                        .as_ref()
+                        .map_or(String::new(), |o| format!(", ended {o}")),
+                );
+                let state = if attempt.ended.is_some() {
+                    "ended"
+                } else {
+                    "running"
+                };
+                let attrs = vec![
+                    "type:attempt".into(),
+                    format!("cause:{}", word(attempt.cause)),
+                    state.into(),
+                ];
+                nodes.push(node(id, Some(task_id), 1, label, attrs));
+                for (hid, h) in self.hypotheses.iter().filter(|(_, h)| h.attempt == *id) {
+                    let attrs = vec![
+                        "type:hypothesis".into(),
+                        format!("hypothesis:{}", word(h.status)),
+                    ];
+                    nodes.push(node(hid, Some(id), 2, h.statement.clone(), attrs));
+                    nodes.extend(self.verification_nodes(hid, 3));
                 }
             }
         }
-        listed.sort_by_key(|r| r.kind as u8);
-        listed
+        for node in nodes.iter_mut().filter(|n| n.depth == 0) {
+            node.refs = self.tasks[&node.id]
+                .deps
+                .iter()
+                .map(|d| self.tasks[d].title.clone())
+                .collect();
+        }
+        nodes
     }
 }
 

@@ -31,13 +31,6 @@ words!(Tier {
     Heuristic,
     Asserted
 });
-words!(RequestKind {
-    Answer,
-    Decide,
-    Manual,
-    Review,
-    Cleanup
-});
 words!(AgentStatus {
     Idle,
     Working,
@@ -115,15 +108,16 @@ pub enum Body {
         verdict: Verdict,
         reason: Option<String>,
     },
-    RequestOpened {
+    AskOpened {
         task: String,
-        request_kind: RequestKind,
         ask: String,
-        close_when: String,
     },
-    RequestResolved {
-        request: String,
-        resolution: String,
+    AskAnswered {
+        ask: String,
+        answer: String,
+    },
+    Acked {
+        task: String,
     },
     AgentStatusObserved {
         task: String,

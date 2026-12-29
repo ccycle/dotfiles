@@ -2,6 +2,7 @@ mod config;
 mod event;
 mod fold;
 mod ingest;
+mod query;
 mod store;
 
 use std::process::ExitCode;
@@ -15,7 +16,7 @@ use crate::store::{Store, database_path};
 #[derive(Parser)]
 #[command(
     name = "herdr-graphs",
-    about = "Record what agent sessions did and verified, and list what the human must do now"
+    about = "Record what agent sessions did and verified, and query the DAG for what the human must do now"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -46,11 +47,15 @@ enum Command {
         reason: Option<String>,
     },
     #[command(subcommand)]
-    Request(RequestCommand),
+    Ask(AskCommand),
+    #[command(about = "Record that the human saw a task and leaves it until its next attempt")]
+    Ack { task: String },
     #[command(subcommand)]
     Observe(ObserveCommand),
-    #[command(about = "List open human requests, most urgent first")]
-    Requests {
+    #[command(about = "Show the nodes matching a query, under their ancestors")]
+    Query {
+        #[arg(help = "key:value terms ANDed, -term, a | b, (groups), @saved (e.g. @human)")]
+        query: String,
         #[arg(long)]
         json: bool,
     },
@@ -105,22 +110,20 @@ enum HypothesisCommand {
 }
 
 #[derive(Subcommand)]
-enum RequestCommand {
+enum AskCommand {
+    #[command(about = "Ask the human something about a task; prints the ask id")]
     Open {
         #[arg(long)]
         task: String,
-        #[arg(long)]
-        kind: RequestKind,
-        #[arg(long)]
+        ask: String,
+    },
+    #[command(about = "Record the human's answer, which closes the ask")]
+    Answer {
         ask: String,
         #[arg(long)]
-        close_when: String,
-    },
-    #[command(about = "Close a request by hand, recorded as the human's decision")]
-    Resolve {
-        request: String,
+        by: By,
         #[arg(long)]
-        resolution: String,
+        answer: String,
     },
 }
 
@@ -216,30 +219,9 @@ fn event(command: Command) -> Result<(By, Body), String> {
                 reason,
             },
         ),
-        Command::Request(RequestCommand::Open {
-            task,
-            kind,
-            ask,
-            close_when,
-        }) => (
-            By::Agent,
-            RequestOpened {
-                task,
-                request_kind: kind,
-                ask,
-                close_when,
-            },
-        ),
-        Command::Request(RequestCommand::Resolve {
-            request,
-            resolution,
-        }) => (
-            By::Human,
-            RequestResolved {
-                request,
-                resolution,
-            },
-        ),
+        Command::Ask(AskCommand::Open { task, ask }) => (By::Agent, AskOpened { task, ask }),
+        Command::Ask(AskCommand::Answer { ask, by, answer }) => (by, AskAnswered { ask, answer }),
+        Command::Ack { task } => (By::Human, Acked { task }),
         Command::Observe(ObserveCommand::Status {
             task,
             pane,
@@ -260,7 +242,7 @@ fn event(command: Command) -> Result<(By, Body), String> {
         Command::Observe(ObserveCommand::Worktree { task, present }) => {
             (By::Ingest, WorktreeObserved { task, present })
         }
-        Command::Requests { .. } | Command::State | Command::Hook | Command::Reconcile => {
+        Command::Query { .. } | Command::State | Command::Hook | Command::Reconcile => {
             unreachable!("handled before an event is built")
         }
     })
@@ -270,13 +252,29 @@ fn run(command: Command) -> Result<(), String> {
     let mut store = Store::open(&database_path()?)?;
     let json = |value: serde_json::Result<String>| value.map_err(|e| e.to_string());
     match command {
-        Command::Requests { json: as_json } => {
-            let open = State::fold(&store.events()?)?.open_requests();
+        Command::Query {
+            query,
+            json: as_json,
+        } => {
+            let query = query::parse(&query)?;
+            let nodes = State::fold(&store.events()?)?.nodes();
+            let shown = query::filter(&nodes, &query);
             if as_json {
-                println!("{}", json(serde_json::to_string_pretty(&open))?);
+                let listed: Vec<_> = shown
+                    .iter()
+                    .map(|s| serde_json::json!({"node": s.node, "matched": s.matched}))
+                    .collect();
+                println!("{}", json(serde_json::to_string_pretty(&listed))?);
             } else {
-                for r in open {
-                    println!("{:?}\t{}\t{}\t{}", r.kind, r.id, r.task, r.ask);
+                for s in shown {
+                    let n = s.node;
+                    let mark = if s.matched { "*" } else { " " };
+                    let refs = match n.refs.as_slice() {
+                        [] => String::new(),
+                        refs => format!("  (after: {})", refs.join(", ")),
+                    };
+                    let indent = "  ".repeat(n.depth);
+                    println!("{mark} {indent}{}{refs}  [{}]", n.label, n.attrs.join(" "));
                 }
             }
         }

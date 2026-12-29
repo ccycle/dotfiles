@@ -21,11 +21,18 @@ impl Log {
         State::fold(&self.events).unwrap()
     }
 
-    fn open(&self) -> Vec<RequestKind> {
-        self.state()
-            .open_requests()
-            .iter()
-            .map(|r| r.kind)
+    fn attrs(&self, id: &str) -> Vec<String> {
+        let nodes = self.state().nodes();
+        nodes.into_iter().find(|n| n.id == id).unwrap().attrs
+    }
+
+    fn human(&self) -> Vec<String> {
+        let human = crate::query::parse("@human").unwrap();
+        let nodes = self.state().nodes();
+        nodes
+            .into_iter()
+            .filter(|n| human.matches(&n.attrs))
+            .map(|n| n.id)
             .collect()
     }
 
@@ -76,16 +83,14 @@ impl Log {
         );
     }
 
-    fn ask(&mut self, task: &str, kind: RequestKind, ask: &str) -> String {
-        self.add(
-            By::Agent,
-            Body::RequestOpened {
-                task: task.into(),
-                request_kind: kind,
-                ask: ask.into(),
-                close_when: "answered".into(),
-            },
-        )
+    fn pr(&mut self, task: &str, state: PrState) {
+        let task = task.into();
+        self.add(By::Ingest, Body::PrObserved { task, state });
+    }
+
+    fn worktree(&mut self, task: &str, present: bool) {
+        let task = task.into();
+        self.add(By::Ingest, Body::WorktreeObserved { task, present });
     }
 }
 
@@ -119,120 +124,147 @@ fn complete_only_when_every_criterion_is_verified() {
 }
 
 #[test]
-fn answer_opens_on_blocked_shows_the_agent_question_and_closes_on_leaving() {
+fn answer_is_a_blocked_task() {
     let (mut log, task) = Log::task(1, Links::default());
     log.status(&task, AgentStatus::Blocked);
-    assert_eq!(log.state().open_requests()[0].ask, "pane p1");
-    log.ask(&task, RequestKind::Answer, "which port?");
-    let open = log.state().open_requests();
-    assert_eq!((open.len(), open[0].ask.as_str()), (1, "which port?"));
+    assert!(log.attrs(&task).contains(&"status:blocked".into()));
+    assert_eq!(log.human(), [task.as_str()]);
     log.status(&task, AgentStatus::Working);
-    assert_eq!(log.open(), []);
+    assert_eq!(log.human(), Vec::<String>::new());
 }
 
 #[test]
-fn decide_opens_on_stop_and_closes_on_new_attempt_or_completion() {
+fn decide_is_a_resting_task_with_unverified_criteria() {
     for stop in [AgentStatus::Idle, AgentStatus::Done] {
         let (mut log, task) = Log::task(1, Links::default());
+        assert_eq!(log.human(), Vec::<String>::new());
         log.status(&task, AgentStatus::Working);
         log.status(&task, stop);
-        assert_eq!(log.open(), [RequestKind::Decide]);
-        log.status(&task, AgentStatus::Working);
-        assert_eq!(log.open(), []);
-        log.status(&task, AgentStatus::Working);
-        log.status(&task, stop);
+        assert!(log.attrs(&task).contains(&"status:resting".into()));
+        assert_eq!(log.human(), [task.as_str()]);
         log.verify(&task, 1, Verdict::Verified);
-        assert_eq!(log.open(), []);
+        assert!(log.attrs(&task).contains(&"criteria:verified".into()));
+        assert_eq!(log.human(), Vec::<String>::new());
     }
 }
 
 #[test]
-fn decide_stays_closed_when_dismissed_and_stays_shut_behind_other_requests() {
+fn an_ack_hides_decide_until_the_next_attempt_starts() {
     let (mut log, task) = Log::task(1, Links::default());
     log.status(&task, AgentStatus::Idle);
-    let request = log.state().open_requests()[0].id.clone();
-    log.add(
-        By::Human,
-        Body::RequestResolved {
-            request,
-            resolution: "dropped".into(),
-        },
-    );
+    log.add(By::Human, Body::Acked { task: task.clone() });
+    assert!(log.attrs(&task).contains(&"acked".into()));
     log.status(&task, AgentStatus::Done);
-    assert_eq!(log.open(), []);
-
-    log.ask(&task, RequestKind::Review, "look");
+    assert_eq!(log.human(), Vec::<String>::new());
     log.status(&task, AgentStatus::Working);
+    assert!(!log.attrs(&task).contains(&"acked".into()));
     log.status(&task, AgentStatus::Idle);
-    assert_eq!(log.open(), [RequestKind::Review]);
+    assert_eq!(log.human(), [task.as_str()]);
 }
 
 #[test]
-fn manual_opens_on_inconclusive_and_closes_on_a_conclusive_verdict() {
+fn manual_is_an_inconclusive_criterion() {
     for conclusive in [Verdict::Verified, Verdict::NotVerified] {
         let (mut log, task) = Log::task(2, Links::default());
+        let criterion = format!("{task}#1");
         log.verify(&task, 1, Verdict::Inconclusive);
-        log.verify(&task, 1, Verdict::Inconclusive);
-        assert_eq!(log.open(), [RequestKind::Manual]);
-        log.verify(&task, 2, conclusive);
-        assert_eq!(log.open(), [RequestKind::Manual]);
+        assert_eq!(log.attrs(&criterion)[1], "verdict:inconclusive");
+        assert_eq!(log.attrs(&format!("{task}#2"))[1], "verdict:none");
+        assert_eq!(log.human(), [criterion.as_str()]);
         log.verify(&task, 1, conclusive);
-        assert_eq!(log.open(), []);
+        assert_eq!(log.human(), Vec::<String>::new());
     }
 }
 
 #[test]
-fn cleanup_waits_for_completion_merge_and_worktree_and_closes_on_removal() {
-    let links = Links {
-        pr: Some("https://example/pr/1".into()),
-        ..Links::default()
-    };
-    let (mut log, task) = Log::task(1, links);
-    let present = |log: &mut Log, present| {
-        let task = task.clone();
-        log.add(By::Ingest, Body::WorktreeObserved { task, present });
-    };
-    present(&mut log, true);
+fn cleanup_is_a_complete_merged_task_whose_worktree_remains() {
+    let (mut log, task) = Log::task(1, Links::default());
+    log.worktree(&task, true);
     log.verify(&task, 1, Verdict::Verified);
-    assert_eq!(log.open(), []);
-    let state = PrState::Merged;
-    log.add(
-        By::Ingest,
-        Body::PrObserved {
+    assert_eq!(log.human(), Vec::<String>::new());
+    log.pr(&task, PrState::Merged);
+    assert!(log.attrs(&task).contains(&"complete".into()));
+    assert_eq!(log.human(), [task.as_str()]);
+    log.worktree(&task, false);
+    assert!(log.attrs(&task).contains(&"worktree:absent".into()));
+    assert_eq!(log.human(), Vec::<String>::new());
+}
+
+#[test]
+fn an_ask_is_open_until_answered() {
+    let (mut log, task) = Log::task(1, Links::default());
+    let ask = log.add(
+        By::Agent,
+        Body::AskOpened {
             task: task.clone(),
-            state,
+            ask: "which port?".into(),
         },
     );
-    assert_eq!(log.open(), [RequestKind::Cleanup]);
-    present(&mut log, false);
-    assert_eq!(log.open(), []);
+    assert_eq!(log.attrs(&ask), ["type:ask", "open"]);
+    assert_eq!(log.human(), [ask.as_str()]);
+    let answered = || Body::AskAnswered {
+        ask: ask.clone(),
+        answer: "8080".into(),
+    };
+    log.add(By::Human, answered());
+    assert_eq!(log.attrs(&ask), ["type:ask", "closed"]);
+    assert_eq!(log.human(), Vec::<String>::new());
+    let mut events = log.events.clone();
+    events.push(Event {
+        id: "again".into(),
+        ts: "again".into(),
+        by: By::Human,
+        body: answered(),
+    });
+    assert!(State::fold(&events).is_err());
 }
 
 #[test]
-fn cleanup_needs_no_pr_when_none_is_linked() {
+fn nodes_form_the_task_dag_with_titles_and_dep_refs() {
     let (mut log, task) = Log::task(1, Links::default());
-    log.verify(&task, 1, Verdict::Verified);
-    assert_eq!(log.open(), []);
-    log.add(
-        By::Ingest,
-        Body::WorktreeObserved {
-            task,
-            present: true,
+    let later = log.add(
+        By::Human,
+        Body::TaskCreated {
+            title: "later".into(),
+            deps: vec![task.clone()],
+            done_when: vec![Criterion {
+                text: "c".into(),
+                check: None,
+            }],
+            links: Links::default(),
         },
     );
-    assert_eq!(log.open(), [RequestKind::Cleanup]);
-}
-
-#[test]
-fn open_requests_are_listed_by_priority() {
-    let (mut log, task) = Log::task(1, Links::default());
-    log.ask(&task, RequestKind::Cleanup, "c");
-    log.ask(&task, RequestKind::Review, "r");
-    log.verify(&task, 1, Verdict::Inconclusive);
-    log.ask(&task, RequestKind::Decide, "d");
-    log.status(&task, AgentStatus::Blocked);
-    use RequestKind::*;
-    assert_eq!(log.open(), [Answer, Decide, Manual, Review, Cleanup]);
+    log.status(&task, AgentStatus::Working);
+    let attempt = log.state().attempts.into_keys().next().unwrap();
+    let hypothesis = log.add(
+        By::Agent,
+        Body::HypothesisStated {
+            attempt: attempt.clone(),
+            statement: "h".into(),
+        },
+    );
+    let nodes = log.state().nodes();
+    let shape: Vec<_> = nodes
+        .iter()
+        .map(|n| (n.id.as_str(), n.parent.as_deref(), n.depth))
+        .collect();
+    let criterion = format!("{task}#1");
+    let later_criterion = format!("{later}#1");
+    assert_eq!(
+        shape,
+        [
+            (task.as_str(), None, 0),
+            (criterion.as_str(), Some(task.as_str()), 1),
+            (attempt.as_str(), Some(task.as_str()), 1),
+            (hypothesis.as_str(), Some(attempt.as_str()), 2),
+            (later.as_str(), None, 0),
+            (later_criterion.as_str(), Some(later.as_str()), 1),
+        ]
+    );
+    assert_eq!(
+        (nodes[0].label.as_str(), nodes[4].refs.as_slice()),
+        ("t", &["t".to_string()][..])
+    );
 }
 
 #[test]

@@ -97,16 +97,15 @@ impl Sandbox {
         serde_json::from_str(&self.run(&["state"], None)).unwrap()
     }
 
-    fn requests(&self) -> Vec<(String, String)> {
-        let listed: Value = serde_json::from_str(&self.run(&["requests", "--json"], None)).unwrap();
+    fn blocked(&self) -> Vec<String> {
+        let listed: Value =
+            serde_json::from_str(&self.run(&["query", "status:blocked", "--json"], None)).unwrap();
         listed
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| {
-                let text = |key: &str| r[key].as_str().unwrap().to_string();
-                (text("kind"), text("task"))
-            })
+            .filter(|shown| shown["matched"] == true)
+            .map(|shown| shown["node"]["id"].as_str().unwrap().to_string())
             .collect()
     }
 
@@ -141,23 +140,23 @@ fn hook_records_events_of_linked_workspaces_and_ignores_the_rest() {
     assert_eq!(sandbox.event_count(), 1);
 
     sandbox.run(&["hook"], Some(&status("w1", "blocked")));
-    assert_eq!(sandbox.requests(), [("answer".into(), task.clone())]);
+    assert_eq!(sandbox.blocked(), [task.as_str()]);
 
     sandbox.run(&["hook"], Some(REMOVED));
     let state = sandbox.state();
     assert_eq!(state["tasks"][&task]["worktree_present"], false);
     assert_eq!(state["tasks"][&task]["panes"]["w1:p1"], "unknown");
-    assert_eq!(sandbox.requests(), []);
+    assert_eq!(sandbox.blocked(), Vec::<String>::new());
 }
 
 #[test]
-fn closing_a_pane_closes_its_answer_request() {
+fn closing_a_pane_unblocks_its_task() {
     let sandbox = Sandbox::new();
     sandbox.task();
     sandbox.run(&["hook"], Some(&status("w1", "blocked")));
     let closed = r#"{"event":"pane_closed","data":{"type":"pane_closed","pane_id":"w1:p1","workspace_id":"w1"}}"#;
     sandbox.run(&["hook"], Some(closed));
-    assert_eq!(sandbox.requests(), []);
+    assert_eq!(sandbox.blocked(), Vec::<String>::new());
 }
 
 #[test]

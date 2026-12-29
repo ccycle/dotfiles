@@ -13,6 +13,8 @@ use crate::fold::State;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
+const RETIRED_KINDS: [&str; 2] = ["request_opened", "request_resolved"];
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
     id TEXT PRIMARY KEY, ts TEXT NOT NULL, by TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL
@@ -71,15 +73,28 @@ fn read(connection: &Connection) -> Result<Vec<Event>, String> {
                 .collect::<Result<Vec<_>, _>>()
         })
         .map_err(sql)?;
-    rows.map(|row| {
-        let [id, ts, by, kind, body]: [String; 5] =
-            row.map_err(sql)?.try_into().expect("five columns");
+    rows.filter_map(|row| {
+        let [id, ts, by, kind, body]: [String; 5] = match row {
+            Ok(row) => row.try_into().expect("five columns"),
+            Err(e) => return Some(Err(sql(e))),
+        };
+        if RETIRED_KINDS.contains(&kind.as_str()) {
+            return None;
+        }
         let parse = |e: serde_json::Error| format!("event {id}: {e}");
-        let by: By = serde_json::from_value(Value::String(by)).map_err(parse)?;
-        let body: Value = serde_json::from_str(&body).map_err(parse)?;
-        let body: Body =
-            serde_json::from_value(json!({"kind": kind, "body": body})).map_err(parse)?;
-        Ok(Event { id, ts, by, body })
+        let event = || {
+            let by: By = serde_json::from_value(Value::String(by)).map_err(parse)?;
+            let body: Value = serde_json::from_str(&body).map_err(parse)?;
+            let body: Body =
+                serde_json::from_value(json!({"kind": kind, "body": body})).map_err(parse)?;
+            Ok(Event {
+                id: id.clone(),
+                ts,
+                by,
+                body,
+            })
+        };
+        Some(event())
     })
     .collect()
 }
@@ -179,6 +194,53 @@ mod tests {
             let error = store.0.execute(statement, []).unwrap_err().to_string();
             assert!(error.contains("append-only"), "{error}");
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stored_request_events_are_ignored() {
+        let dir = env::temp_dir().join(format!("herdr-graphs-retired-{}", ulid::Ulid::new()));
+        let path = dir.join("events.db");
+        let mut store = Store::open(&path).unwrap();
+        let task = store
+            .append(
+                By::Human,
+                Body::TaskCreated {
+                    title: "t".into(),
+                    deps: vec![],
+                    done_when: vec![Criterion {
+                        text: "c".into(),
+                        check: None,
+                    }],
+                    links: Links::default(),
+                },
+            )
+            .unwrap()
+            .unwrap();
+        let opened =
+            json!({"task": task, "request_kind": "review", "ask": "look", "close_when": "done"});
+        let resolved = json!({"request": "r1", "resolution": "dropped"});
+        for (id, kind, body) in [
+            ("r1", "request_opened", opened),
+            ("r2", "request_resolved", resolved),
+        ] {
+            store
+                .0
+                .execute(
+                    "INSERT INTO events VALUES (?1, 't', 'agent', ?2, ?3)",
+                    params![id, kind, body.to_string()],
+                )
+                .unwrap();
+        }
+        let events = store.events().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(State::fold(&events).unwrap().nodes().len() > 1);
+        assert!(
+            store
+                .append(By::Human, Body::Acked { task })
+                .unwrap()
+                .is_some()
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
