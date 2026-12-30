@@ -1,6 +1,6 @@
 ---
 name: ask-me-to-do
-description: "Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when a finished Herdr workspace or worktree needs removing or closing. Not for clearly needed next steps: take those."
+description: "Minimize user cognitive load when requesting a confirmation or human-only action (GUI clicks, physical steps, interactive auth, private dashboards), or when a finished Herdr workspace or worktree needs removing or closing. When the user invokes it, only ask: change nothing and offer pending next steps as options. When you consult it yourself, it is not for clearly needed next steps: take those."
 ---
 
 # Ask Me To Do
@@ -9,7 +9,21 @@ Whenever you need something from the user, never leave it as an open
 plain-text question when a narrower form is available. There are three
 distinct situations, and each has its own narrow form.
 
-None applies to a next step that is clearly needed (investigating a
+## When the user invoked it
+
+This applies when the user typed `/ask-me-to-do`, or a message says they invoked it.
+It overrides everything below and every "do it without asking" rule until the user answers.
+
+- Change nothing: no file edit, recorded data (workspace note, issue tracker, memory), new tab or worktree, dispatch, push, PR, merge, or deletion.
+  Run only read-only commands that fetch current state.
+- Then ask.
+  Every next step you would otherwise have taken is an option in a question, whether or not it is "Confirm first".
+  This includes removing a `SAFE` worktree (section 3): offer it instead of running it.
+- After the answer, carry out only what the user chose.
+
+## When you consult it yourself
+
+None of the sections below applies to a next step that is clearly needed (investigating a
 problem, following up approved work, opening a PR for an implied fix): do it
 and report, per "Proceed, then explain" in `~/.claude/rules/loop-engineering.md`.
 
@@ -124,4 +138,3 @@ Act on the answer:
 7. If the question tool is unavailable, fall back to a numbered
    plain-text question, still narrow and with the recommendation marked,
    and wait for the reply.
-8. Inside Herdr, when nothing else remains, follow section 3: remove a `SAFE` worktree without asking, and ask only when the classification is not `SAFE` or the workspace is not a linked worktree; outside Herdr, say in one line that nothing is needed.

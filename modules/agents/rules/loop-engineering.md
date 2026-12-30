@@ -121,7 +121,7 @@ A request is independent when it can be done and merged without any unmerged cha
 ## Worktree Removal
 
 Applies when the current worktree's work is finished: its PR is merged and nothing is pending (clean tree, nothing unpushed, no open follow-up in this session).
-Never end a report by telling the user to run `/cleanup-worktrees`, and never ask whether to remove a finished worktree.
+Never end a report by telling the user to run `/cleanup-worktrees`, and never ask whether to remove a finished worktree, unless the user invoked `/ask-me-to-do`.
 
 - Give the final report first, since the session ends with the removal: state that the PR is merged and what else the session found or dispatched.
 - Then run `~/.claude/skills/cleanup-worktrees/scripts/cleanup-worktree.sh --force` and relay its output verbatim.
