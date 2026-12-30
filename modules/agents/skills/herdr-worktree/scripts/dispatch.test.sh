@@ -18,8 +18,11 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/herdr" <<'SH'
 #!/bin/sh
 case "$1 $2" in
-"worktree list") echo '{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"},{"branch":"feat-ff","path":"/w/feat-ff"},{"branch":"feat-rb","path":"/w/feat-rb"},{"branch":"feat-new","path":"/w/feat-new"}]}}' ;;
-"agent list") echo '{"result":{"agents":[{"cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"},{"cwd":"/w/feat-ff","pane_id":"p3","agent_status":"idle"},{"cwd":"/w/feat-rb","pane_id":"p4","agent_status":"idle"},{"cwd":"/w/feat-new","pane_id":"p5","agent_status":"idle"}]}}' ;;
+"worktree list") sed "${DETACHED:+s|\"branch\":\"feat-a\"|\"is_detached\":true|}" <<'JSON'
+{"result":{"worktrees":[{"branch":"main","path":"/r"},{"branch":"feat-a","path":"/w/feat-a"},{"branch":"feat-b","path":"/w/feat-b"},{"branch":"feat-c","path":"/w/feat-c"},{"branch":"feat-ff","path":"/w/feat-ff"},{"branch":"feat-rb","path":"/w/feat-rb"},{"branch":"feat-new","path":"/w/feat-new"}]}}
+JSON
+  ;;
+"agent list") echo '{"result":{"agents":[{"name":"feat-a","cwd":"/w/feat-a","pane_id":"p1","agent_status":"idle"},{"cwd":"/w/feat-b","pane_id":"p2","agent_status":"working"},{"cwd":"/w/feat-ff","pane_id":"p3","agent_status":"idle"},{"cwd":"/w/feat-rb","pane_id":"p4","agent_status":"idle"},{"cwd":"/w/feat-new","pane_id":"p5","agent_status":"idle"}]}}' ;;
 "agent prompt")
   echo "$4" >>"$HERDR_LOG"
   echo "$1 $2 $3 $5 $6 $7" >>"$HERDR_LOG.args"
@@ -80,6 +83,8 @@ cd "$repo"
 
 check "idle agent in existing worktree receives the prompt" \
   bash -c "$here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null && grep -q . $tmp/log"
+check "--into finds a detached worktree by its agent" \
+  bash -c ": >$tmp/log && DETACHED=1 $here/dispatch.sh --into feat-a --prompt-file $tmp/prompt >/dev/null && grep -q 'do the thing' $tmp/log"
 check "working agent is refused" bash -c "! $here/dispatch.sh --into feat-b --prompt-file $tmp/prompt"
 check "worktree without agent is refused" bash -c "! $here/dispatch.sh --into feat-c --prompt-file $tmp/prompt"
 check "branch without worktree is refused" bash -c "! $here/dispatch.sh --into nope --prompt-file $tmp/prompt"
@@ -179,6 +184,9 @@ printf 'edit shared.nix please\nDone when:\n- it works\n' >"$tmp/overlap"
 check "prompt naming a file an open worktree changes is refused with the branch" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/overlap 2>$tmp/err >/dev/null &&
     grep -q 'feat-a: shared.nix' $tmp/err && grep -q -- --into $tmp/err && ! grep -q . $tmp/start"
+check "overlap check sees a detached worktree's changed files" \
+  bash -c "cd $repo && ! DETACHED=1 $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/overlap 2>$tmp/err >/dev/null &&
+    grep -q 'feat-a: shared.nix' $tmp/err"
 check "--allow-overlap dispatches despite the overlap" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --allow-overlap --prompt-file $tmp/overlap >/dev/null 2>&1"
 check "prompt naming no changed file prints no overlap warning" \

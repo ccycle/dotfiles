@@ -66,6 +66,7 @@
   On herdr 0.9.5 a pending `herdr agent wait` never returns once the agent's workspace closes, and a finished worktree agent removes its own worktree, so the common end of a task would leave the caller waiting forever.
 - **The worktree is identified by the agent's working directory, not by its branch.**
   An agent can leave its worktree on a detached HEAD while it works, and `herdr worktree list` then gives that entry no branch.
+  [dispatch.sh](scripts/dispatch.sh) starts from a branch name, so it gives such an entry the name of the agent working in it, which `dispatch.sh` set to the branch.
 - **It reports only a change after it started: a new finished turn (`completion_seq`) or a new question (`state_change_seq` while `blocked`).**
   A dispatched agent goes idle while it waits on CI or a reviewer, so a caller that re-arms on an idle or blocked agent must not be woken again at once by the state it has already seen; an `idle`/`done` flip with no new turn does not wake it.
 - **The dispatching top tab stays open.**

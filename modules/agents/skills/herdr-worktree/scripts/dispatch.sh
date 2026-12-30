@@ -145,11 +145,17 @@ branch_merged() {
   cherry=$(git cherry "origin/$default_branch" "$b" 2>/dev/null) && [ -n "$cherry" ] && ! grep -qv '^-' <<<"$cherry"
 }
 
+worktrees() {
+  local list agents
+  list=$(herdr worktree list) && agents=$(herdr agent list) || return 1
+  jq --argjson a "$agents" '.result.worktrees[] |= (.path as $p | .branch //= ([$a.result.agents[] | select(.cwd == $p) | .name // empty] | first))' <<<"$list"
+}
+
 if [ -n "$into" ]; then
   for v in name base kind model summary weight allow_overlap priority; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
-  path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
+  path=$(worktrees | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
     die "no worktree for branch: $into"
   fetch_default_branch
   ! branch_merged "$into" ||
@@ -190,7 +196,7 @@ while IFS= read -r b; do
   ! branch_merged "$b" || continue
   paths=$(git diff --name-only "$base...$b" 2>/dev/null | grep -oFf - "$prompt_file" | sort -u | paste -sd ' ' -) || continue
   overlaps+="  $b: $paths"$'\n'
-done < <(herdr worktree list | jq -r '.result.worktrees[].branch // empty')
+done < <(worktrees | jq -r '.result.worktrees[].branch // empty')
 if [ -n "$overlaps" ] && [ -z "$allow_overlap" ]; then
   printf 'dispatch: the prompt names files that open worktrees already change:\n%s' "$overlaps" >&2
   die "send it to that worktree with --into <branch>, or rerun with --allow-overlap if the work is unrelated"
