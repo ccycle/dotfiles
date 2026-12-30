@@ -7,10 +7,10 @@ set -euo pipefail
 branch=$1 interval=$2
 
 agent_state() {
-  herdr agent get "$branch" 2>/dev/null | jq -ce '.result.agent | {agent_status, completion_seq: (.completion_seq // 0), state_change_seq}'
+  herdr agent get "$branch" 2>/dev/null | jq -ce '.result.agent | {agent_status, completion_seq: (.completion_seq // 0), state_change_seq, cwd}'
 }
 worktree_exists() {
-  jq -e --arg b "$branch" 'any(.result.worktrees[]; .branch == $b)' <<<"$1" >/dev/null
+  jq -e --argjson s "$start" 'any(.result.worktrees[]; .path == $s.cwd)' <<<"$1" >/dev/null
 }
 
 start=$(agent_state) || {

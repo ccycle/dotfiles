@@ -20,7 +20,8 @@ cat >"$tmp/bin/herdr" <<'SH'
 case "$1 $2" in
 "worktree list")
   echo >>"$POLLS"
-  list=$(sed 's/.*/{"branch":"&"}/' "$BRANCHES" | paste -sd, -)
+  list=$(sed 's|.*|{"branch":"&","path":"/wt/&"}|' "$BRANCHES" | paste -sd, -)
+  [ ! -e "$DETACHED" ] || list=$(sed 's|.*|{"is_detached":true,"path":"/wt/&"}|' "$BRANCHES" | paste -sd, -)
   [ ! -e "$DOWN" ] || exit 1
   printf '{"result":{"worktrees":[%s]}}' "$list" ;;
 "agent get")
@@ -30,11 +31,11 @@ case "$1 $2" in
 esac
 SH
 chmod +x "$tmp/bin/herdr"
-export PATH="$tmp/bin:$PATH" BRANCHES="$tmp/branches" AGENT="$tmp/agent" DOWN="$tmp/down" POLLS="$tmp/polls"
+export PATH="$tmp/bin:$PATH" BRANCHES="$tmp/branches" AGENT="$tmp/agent" DOWN="$tmp/down" POLLS="$tmp/polls" DETACHED="$tmp/detached"
 b="feat-$$"
 
 state() {
-  printf '{"agent_status":"%s","completion_seq":%s,"state_change_seq":%s}' "$1" "$2" "$3" >"$AGENT.next"
+  printf '{"agent_status":"%s","completion_seq":%s,"state_change_seq":%s,"cwd":"/wt/%s"}' "$1" "$2" "$3" "$b" >"$AGENT.next"
   mv "$AGENT.next" "$AGENT"
 }
 await() {
@@ -78,6 +79,11 @@ state done 3 6
 check "reports the next finished turn after a question" eventually_prints done
 
 state working 3 7
+touch "$DETACHED"
+await
+check "keeps waiting on a detached worktree" pending
+rm "$DETACHED"
+
 await
 touch "$DOWN"
 printf 'main\n' >"$BRANCHES"
