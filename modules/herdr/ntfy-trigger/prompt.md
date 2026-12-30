@@ -1,3 +1,5 @@
+# Alert investigation
+
 Prometheus alerts reached the alerts ntfy topic and no human has acted on them yet.
 
 Alerts that fired, each with the host whose Prometheus raised it (`unknown` when the notification did not name a host this machine monitors):
@@ -16,3 +18,8 @@ Prometheus to query, each as a command that lists its alerts. Run it from the re
 4. If no repository change fixes it, report the cause and what the user must do.
 
 Never publish to the alerts ntfy topic or any other ntfy topic: a message there would start another agent.
+
+Done when:
+
+- Every listed Prometheus has been queried for the real alert state
+- Either no listed alert is firing, a verified fix PR is opened (not merged/deployed), or the root cause and user action are reported with command outputs

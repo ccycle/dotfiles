@@ -78,6 +78,31 @@
         color: var(--muted);
         font-size: 0.9rem;
       }
+      .choice {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+        flex-wrap: wrap;
+      }
+      .choice label {
+        color: var(--muted);
+        font-size: 0.85rem;
+        white-space: nowrap;
+      }
+      select {
+        font: inherit;
+        font-size: 0.9rem;
+        padding: 0.25rem 0.5rem;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        max-width: 100%;
+      }
+      select:disabled {
+        opacity: 0.5;
+      }
       .state {
         font-weight: 600;
         white-space: nowrap;
@@ -151,6 +176,12 @@
         return `${s} 秒ごと`;
       }
 
+      function setControlsDisabled(disabled) {
+        list.querySelectorAll("button, select").forEach((el) => {
+          el.disabled = disabled;
+        });
+      }
+
       function render(jobs) {
         list.replaceChildren(
           ...jobs.map((job) => {
@@ -164,13 +195,38 @@
             meta.className = "meta";
             meta.textContent = `${schedule(job)} · ${job.description}`;
             info.append(name, meta);
+            if (job.choice) {
+              const choiceRow = document.createElement("div");
+              choiceRow.className = "choice";
+              const selectId = `choice-${job.name}`;
+              const label = document.createElement("label");
+              label.htmlFor = selectId;
+              label.textContent = job.choice.label;
+              const select = document.createElement("select");
+              select.id = selectId;
+              for (const opt of job.choice.options) {
+                const el = document.createElement("option");
+                el.value = opt.value;
+                el.textContent = opt.label;
+                el.selected = opt.value === job.selected;
+                select.append(el);
+              }
+              select.addEventListener("change", () => {
+                setControlsDisabled(true);
+                call("PUT", `/api/jobs/${encodeURIComponent(job.name)}/choice`, {
+                  value: select.value,
+                });
+              });
+              choiceRow.append(label, select);
+              info.append(choiceRow);
+            }
             const state = document.createElement("span");
             state.className = `state ${job.enabled ? "on" : "off"}`;
             state.textContent = job.enabled ? "有効" : "無効";
             const button = document.createElement("button");
             button.textContent = job.enabled ? "無効にする" : "有効にする";
             button.addEventListener("click", () => {
-              list.querySelectorAll("button").forEach((b) => (b.disabled = true));
+              setControlsDisabled(true);
               call(job.enabled ? "DELETE" : "PUT", `/api/jobs/${encodeURIComponent(job.name)}`);
             });
             li.append(info, state, button);
@@ -179,15 +235,20 @@
         );
       }
 
-      async function call(method, path) {
+      async function call(method, path, payload) {
         errorEl.textContent = "";
         try {
-          const res = await fetch(path, { method, credentials: "same-origin" });
+          const opts = { method, credentials: "same-origin" };
+          if (payload !== undefined) {
+            opts.headers = { "Content-Type": "application/json" };
+            opts.body = JSON.stringify(payload);
+          }
+          const res = await fetch(path, opts);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           render(await res.json());
         } catch (e) {
           errorEl.textContent = `更新に失敗しました: ${e.message}`;
-          list.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          setControlsDisabled(false);
         }
       }
 

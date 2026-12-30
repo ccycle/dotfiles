@@ -42,6 +42,14 @@ let
           inherit (job) description trigger;
           calendar = sc.StartCalendarInterval or null;
           interval = sc.StartInterval or null;
+          choice =
+            if job.choice == null then
+              null
+            else
+              {
+                inherit (job.choice) label default;
+                options = map (o: { inherit (o) value label; }) job.choice.options;
+              };
         }
       ) cfg.jobs
     )
@@ -72,6 +80,47 @@ in
                 default = null;
                 description = "What starts a job that has no launchd schedule, shown in place of the schedule. Null for a scheduled job.";
               };
+              choice = mkOption {
+                default = null;
+                description = "Optional per-job single-choice setting persisted under flagDir and selectable from the web page.";
+                type = types.nullOr (
+                  types.submodule {
+                    options = {
+                      label = mkOption {
+                        type = types.str;
+                        description = "Short label shown for the selector.";
+                      };
+                      default = mkOption {
+                        type = types.str;
+                        description = "Default option value used when no state file exists or its value is no longer listed.";
+                      };
+                      options = mkOption {
+                        type = types.listOf (
+                          types.submodule {
+                            options = {
+                              value = mkOption {
+                                type = types.str;
+                                description = "Stable option identifier matching ^[a-z0-9-]+$.";
+                              };
+                              label = mkOption {
+                                type = types.str;
+                                description = "Human-readable label shown in the browser.";
+                              };
+                            };
+                          }
+                        );
+                        description = "Allow-listed selectable options.";
+                      };
+                      stateFile = mkOption {
+                        type = types.str;
+                        readOnly = true;
+                        default = "${flagDir}/${name}.choice";
+                        description = "File holding the selected option value.";
+                      };
+                    };
+                  }
+                );
+              };
               disabledFlag = mkOption {
                 type = types.str;
                 readOnly = true;
@@ -100,10 +149,36 @@ in
 
   config = mkMerge [
     {
-      assertions = mapAttrsToList (name: job: {
-        assertion = (job.trigger != null) != isScheduled (launchdScheduleOf name);
-        message = "services.scheduledJobs.jobs.${name}: set trigger only when no launchd.daemons, launchd.user.agents, or home-manager launchd.agents entry named ${name} has StartCalendarInterval or StartInterval, and set it when none does.";
-      }) cfg.jobs;
+      assertions = concatLists (
+        mapAttrsToList (
+          name: job:
+          [
+            {
+              assertion = (job.trigger != null) != isScheduled (launchdScheduleOf name);
+              message = "services.scheduledJobs.jobs.${name}: set trigger only when no launchd.daemons, launchd.user.agents, or home-manager launchd.agents entry named ${name} has StartCalendarInterval or StartInterval, and set it when none does.";
+            }
+          ]
+          ++ optionals (job.choice != null) (
+            let
+              values = map (o: o.value) job.choice.options;
+            in
+            [
+              {
+                assertion = elem job.choice.default values;
+                message = "services.scheduledJobs.jobs.${name}.choice.default (${job.choice.default}) must be one of choice.options values.";
+              }
+              {
+                assertion = all (v: builtins.match "[a-z0-9-]+" v != null) values;
+                message = "services.scheduledJobs.jobs.${name}.choice.options values must match ^[a-z0-9-]+$.";
+              }
+              {
+                assertion = length (unique values) == length values;
+                message = "services.scheduledJobs.jobs.${name}.choice.options values must be unique.";
+              }
+            ]
+          )
+        ) cfg.jobs
+      );
     }
 
     (mkIf cfg.web.enable {
@@ -111,6 +186,17 @@ in
         scheduled-jobs-oauth2-proxy = oauth2ProxyPort;
         scheduled-jobs-toggle = toggleHandlerPort;
       };
+
+      services.caddy.portalEntries = [
+        {
+          name = "Scheduled Jobs";
+          url = siteUrl;
+          descriptionJa = "定期実行ジョブの一時停止・再開・設定切り替え";
+          descriptionEn = "Pause, resume, and configure scheduled jobs";
+          logoSvg = builtins.readFile ./jobs-logo.svg;
+          alwaysOn = true;
+        }
+      ];
 
       launchd.user.agents.scheduled-jobs-toggle = {
         serviceConfig = {

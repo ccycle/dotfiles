@@ -1,4 +1,5 @@
-: "${DISABLED_FLAG:?}" "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}" "${LOCAL_HOST:?}"
+: "${DISABLED_FLAG:?}" "${CHOICE_FILE:?}" "${DEFAULT_CHOICE:?}" "${LOCAL_MODEL:?}" "${LOCAL_BASE_URL:?}"
+: "${EXPECTED_TOPIC:?}" "${DISPATCH:?}" "${REPO_DIR:?}" "${STATE_DIR:?}" "${DEDUPE_SECONDS:?}" "${PROMPT_TEMPLATE:?}" "${LOCAL_HOST:?}"
 : "${PEER_HOSTS?}"
 : "${NTFY_TOPIC:?}" "${NTFY_MESSAGE:?}"
 
@@ -41,6 +42,51 @@ while read -r host alert; do
 done < <(printf '%s\n' "${pairs[@]}" | sort -u)
 [ "${#new[@]}" -gt 0 ] || exit 0
 
+local_llm_ready() {
+  local models
+  models=$(curl -fsS --max-time 5 "${LOCAL_BASE_URL%/}/models" 2>/dev/null) || return 1
+  jq -e --arg m "$LOCAL_MODEL" 'any(.data[]?; .id == $m)' <<<"$models" >/dev/null
+}
+
+dispatch_args=()
+resolve_dispatch_args() {
+  case "$1" in
+  local-pi)
+    if local_llm_ready; then
+      dispatch_args=(--kind pi --model "$LOCAL_MODEL")
+    else
+      echo "$(date -u +%FT%TZ) herdr-ntfy-trigger: local LLM ($LOCAL_MODEL at $LOCAL_BASE_URL) unavailable; falling back to claude" >&2
+      dispatch_args=(--kind claude)
+    fi
+    ;;
+  local-pi-only)
+    dispatch_args=(--kind pi --model "$LOCAL_MODEL")
+    ;;
+  auto)
+    dispatch_args=(--weight light)
+    ;;
+  claude)
+    dispatch_args=(--kind claude)
+    ;;
+  *)
+    return 1
+    ;;
+  esac
+}
+
+choice=$DEFAULT_CHOICE
+if [ -r "$CHOICE_FILE" ]; then
+  saved=$(tr -d '[:space:]' <"$CHOICE_FILE")
+  [ -z "$saved" ] || choice=$saved
+fi
+if ! resolve_dispatch_args "$choice"; then
+  echo "$(date -u +%FT%TZ) herdr-ntfy-trigger: unknown choice '$choice' in $CHOICE_FILE; falling back to $DEFAULT_CHOICE" >&2
+  resolve_dispatch_args "$DEFAULT_CHOICE" || {
+    echo "$(date -u +%FT%TZ) herdr-ntfy-trigger: invalid DEFAULT_CHOICE '$DEFAULT_CHOICE'" >&2
+    exit 1
+  }
+fi
+
 stamps=()
 for entry in "${new[@]}"; do stamps+=("$STATE_DIR/${entry% *}.${entry#* }"); done
 touch "${stamps[@]}"
@@ -75,5 +121,5 @@ printf '%s\n' "${template//@PROMETHEUS@/$prometheus_lines}" >"$prompt"
 cd "$REPO_DIR"
 base=$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')
 summary_items=$(printf '%s, ' "${new[@]}")
-"$DISPATCH" --name "$branch" --prompt-file "$prompt" --base "$base" --kind claude --summary "Alert: ${summary_items%, }"
+"$DISPATCH" --name "$branch" --prompt-file "$prompt" --base "$base" "${dispatch_args[@]}" --summary "Alert: ${summary_items%, }"
 dispatched=1

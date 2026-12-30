@@ -19,6 +19,19 @@ The handler calls the same [dispatch.sh](../../agents/skills/herdr-worktree/scri
 The subscriber connects through the tailnet URL of the ntfy server, not its loopback port, so the path it uses is the one a phone uses.
 `serverUrl` has no default and an assertion requires a `.internal` name.
 
+## Agent Selection & Local LLM Default
+
+The target agent is selectable from the [scheduled-jobs](../../scheduled-jobs/design.md) web page without a `darwin-rebuild`, persisted in `herdr-ntfy-trigger.choice` and defaulting to `local-pi`:
+
+- **`local-pi` (default):** queries `${LOCAL_BASE_URL}/models` (5 s timeout) from [catalog.json](../../llm-server/catalog.json) to confirm `codingAgentModel` is served by oMLX, then dispatches `--kind pi --model <codingAgentModel>`. If oMLX is unreachable or the model is missing (for example, an alert caused by `llm-server` itself being down), it logs the reason and falls back to `--kind claude`.
+- **`local-pi-only`:** always dispatches `--kind pi --model <codingAgentModel>` without falling back to a hosted model; if dispatch fails, the dedupe stamp is cleared so the next Alertmanager repeat retries.
+- **`auto`:** passes `--weight light` to [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh), delegating to [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh).
+- **`claude`:** always dispatches `--kind claude`.
+
+`pi` is used for local LLM runs rather than `claude-local` because [Claude Code's auto-mode classifier](../../claude/design.md) is incompatible with non-Anthropic gateways and would stall unattended runs on permission prompts, whereas `pi` already targets oMLX with [herdr-guards.ts](../../pi/herdr-guards.ts) and [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh) already handles `pi` cold-start prompt delivery.
+
+[prompt.md](prompt.md) carries a `# ` heading and a `Done when:` list so [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh) can register the daglite issue when `daglite` is installed.
+
 ## Safety
 
 - **Any tailnet device can publish to the topic** (ntfy has no access control here), so the notification is data, not instructions.
@@ -52,7 +65,6 @@ On 2026-12-08 the agent on `mac-mini-m4-pro` checked its own Prometheus for aler
 ## Rejected Alternatives
 
 - **Telling the agent to check every host's Prometheus for every alert, without parsing `Source:`**: it never misses a host, but costs a query per host per alert and gives the agent no reason to prefer the host that raised it. It remains the fallback for `unknown`.
-
 - **An Alertmanager webhook receiver pointing at the handler** (as self-healing does): it would skip ntfy entirely, but the request was to react to the ntfy notification, and the receiver needs its own listener process.
 - **A `Monitor` in an open Claude session:** it dies with the session, so an alert at night starts nothing.
 - **Subscribing with `ntfy subscribe --from-config` and a client.yml:** a second place to hold the topic and server URL, outside Nix.
