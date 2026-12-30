@@ -41,12 +41,30 @@ enum Command {
     PanePreview { node: String },
     #[command(about = "Focus the herdr workspace of an issue")]
     Jump { issue: String },
+    #[command(about = "Safely remove the worktree of a completed issue")]
+    Cleanup { issue: String },
+    #[command(about = "Notify the configured coordinator about an issue update")]
+    NotifyCoordinator {
+        issue: String,
+        #[arg(long, default_value = "manual")]
+        reason: String,
+    },
 }
 
 fn run(command: Command) -> Result<(), String> {
     let store = || Store::open(&database_path()?);
     match command {
-        Command::Core(command) => cli::run(command, &ingest::requester),
+        Command::Core(command) => {
+            let approved_issue = match &command {
+                cli::Command::Approve { issue, .. } => Some(issue.clone()),
+                _ => None,
+            };
+            cli::run(command, &ingest::requester)?;
+            if let Some(issue) = approved_issue {
+                let _ = ingest::notify_coordinator(&mut store()?, &issue, "approved");
+            }
+            Ok(())
+        }
         Command::Hook => ingest::hook(&mut store()?),
         Command::Reconcile => ingest::reconcile(&mut store()?, None),
         Command::OpenPane => view::open(),
@@ -54,6 +72,10 @@ fn run(command: Command) -> Result<(), String> {
         Command::PaneLines { query } => view::print_lines(&store()?, &query),
         Command::PanePreview { node } => view::print_preview(&store()?, &node),
         Command::Jump { issue } => view::jump(&store()?, &issue),
+        Command::Cleanup { issue } => ingest::cleanup_worktree(&mut store()?, &issue).map(drop),
+        Command::NotifyCoordinator { issue, reason } => {
+            ingest::notify_coordinator(&mut store()?, &issue, &reason)
+        }
     }
 }
 

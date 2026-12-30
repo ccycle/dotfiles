@@ -214,9 +214,20 @@ pub enum Body {
     Nudged {
         attempt: String,
     },
+    SessionAttached {
+        issue: String,
+        agent: AgentRef,
+    },
+    IssueApproved {
+        issue: String,
+        note: Option<String>,
+    },
+    CoordinatorNotified {
+        event_id: String,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Event {
     pub id: String,
     pub ts: String,

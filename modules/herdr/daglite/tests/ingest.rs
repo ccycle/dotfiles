@@ -460,3 +460,144 @@ fn a_tree_of_sub_issues_shows_progress_and_state() {
         "{shown}"
     );
 }
+
+#[test]
+fn approving_a_plan_notifies_coordinator_with_newly_ready_issues_once() {
+    let sb = Sandbox::new();
+    fs::write(
+        sb.0.join("config.toml"),
+        "[forges.\"github.com\"]\ncli = \"gh\"\n\n[coordinator]\ntarget = \"coord:p1\"\n",
+    )
+    .unwrap();
+    let plan = sb
+        .run(
+            &[
+                "issue",
+                "add",
+                "--title",
+                "Plan feature",
+                "--criterion",
+                "human approves",
+            ],
+            None,
+        )
+        .trim()
+        .to_string();
+    let child = sb
+        .run(
+            &[
+                "issue",
+                "add",
+                "--title",
+                "Build feature",
+                "--criterion",
+                "tests pass",
+                "--check",
+                "1=true",
+                "--blocked-by",
+                &plan,
+                "--priority",
+                "p0",
+            ],
+            None,
+        )
+        .trim()
+        .to_string();
+
+    sb.run(&["approve", &plan], None);
+    let prompts = fs::read_to_string(sb.0.join("prompts")).unwrap();
+    assert!(prompts.starts_with("coord:p1 "), "{prompts}");
+    assert!(prompts.contains(&format!("ready=[{child}]")), "{prompts}");
+
+    // Calling notify-coordinator again on the same latest event is deduplicated
+    sb.run(&["notify-coordinator", &plan], None);
+    let prompts_after = fs::read_to_string(sb.0.join("prompts")).unwrap();
+    assert_eq!(prompts_after.lines().count(), 1, "{prompts_after}");
+}
+
+#[test]
+fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones() {
+    let sb = Sandbox::new();
+    let wt = sb.0.join("wt-clean");
+    fs::create_dir_all(&wt).unwrap();
+    let wt_str = wt.to_str().unwrap();
+
+    // Stub herdr to accept `worktree remove` and git to report clean vs dirty via marker file
+    let custom_herdr = STUB_HERDR.replace(
+        "*) exit 1 ;;",
+        "\"worktree remove\") echo \"removed $3\" >> \"@ROOT@/removed\" ;;\n*) exit 1 ;;",
+    );
+    fs::write(
+        sb.0.join("herdr"),
+        custom_herdr.replace("@ROOT@", sb.0.to_str().unwrap()),
+    )
+    .unwrap();
+    fs::set_permissions(sb.0.join("herdr"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let custom_git = format!(
+        "#!/bin/sh\nif [ \"$3\" = \"status\" ]; then\n  if [ -f \"{}/dirty\" ]; then echo \" M file.rs\"; fi\n  exit 0\nfi\nexit 0\n",
+        sb.0.to_str().unwrap()
+    );
+    fs::write(sb.0.join("git"), custom_git).unwrap();
+    fs::set_permissions(sb.0.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let issue = sb
+        .run(
+            &[
+                "issue",
+                "add",
+                "--title",
+                "Ship change",
+                "--criterion",
+                "tests pass",
+                "--worktree-path",
+                wt_str,
+                "--branch",
+                "feat",
+                "--pr",
+                "https://github.com/o/r/pull/1",
+            ],
+            None,
+        )
+        .trim()
+        .to_string();
+
+    // Incomplete issue must be refused
+    let err = sb.output(&["cleanup", &issue], None);
+    assert!(!err.status.success());
+
+    // Mark criterion verified + PR merged so issue is Done
+    sb.run(
+        &[
+            "verify",
+            "--criterion",
+            &format!("{issue}#1"),
+            "--method",
+            "cargo test",
+            "--evidence",
+            "exit:0",
+            "--tier",
+            "verified",
+            "--verdict",
+            "verified",
+        ],
+        None,
+    );
+    sb.run(&["observe", "pr", "--issue", &issue, "merged"], None);
+
+    // Dirty worktree must be refused
+    fs::write(sb.0.join("dirty"), "1").unwrap();
+    let dirty_err = sb.output(&["cleanup", &issue], None);
+    assert!(!dirty_err.status.success());
+    assert!(
+        String::from_utf8_lossy(&dirty_err.stderr).contains("uncommitted changes"),
+        "{}",
+        String::from_utf8_lossy(&dirty_err.stderr)
+    );
+
+    // Clean + merged worktree is removed and recorded as absent
+    fs::remove_file(sb.0.join("dirty")).unwrap();
+    sb.run(&["cleanup", &issue], None);
+    let removed = fs::read_to_string(sb.0.join("removed")).unwrap();
+    assert!(removed.contains("wt-clean"), "{removed}");
+}

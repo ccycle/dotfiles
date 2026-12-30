@@ -19,16 +19,29 @@ pub enum Command {
         hypothesis: Option<String>,
         #[arg(long, help = "<issue-id>#<n>")]
         criterion: Option<String>,
+        #[arg(
+            long,
+            help = "Execute the criterion's declared check command and record the verdict automatically"
+        )]
+        run: bool,
         #[arg(long, help = "Command that was run")]
-        method: String,
+        method: Option<String>,
         #[arg(long, help = "Commit, PR, file:line, or output file path")]
-        evidence: String,
+        evidence: Option<String>,
         #[arg(long)]
-        tier: Tier,
+        tier: Option<Tier>,
         #[arg(long)]
-        verdict: Verdict,
+        verdict: Option<Verdict>,
         #[arg(long)]
         reason: Option<String>,
+    },
+    #[command(subcommand)]
+    Session(SessionCommand),
+    #[command(about = "Human-approve an issue (verifies manual criteria and closes open asks)")]
+    Approve {
+        issue: String,
+        #[arg(long)]
+        note: Option<String>,
     },
     #[command(subcommand)]
     Ask(AskCommand),
@@ -36,6 +49,18 @@ pub enum Command {
     Ack { issue: String },
     #[command(subcommand)]
     Observe(ObserveCommand),
+    #[command(about = "List unblocked todo issues ordered by priority")]
+    Ready {
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "List stored events for pull-based consumers")]
+    Events {
+        #[arg(long, help = "Return only events strictly after this event id")]
+        since: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     #[command(about = "Show the nodes matching a query, under their ancestors")]
     Query {
         #[arg(help = "key:value terms ANDed, -term, a | b, (groups), @saved (e.g. @human)")]
@@ -45,6 +70,21 @@ pub enum Command {
     },
     #[command(about = "Print the folded state as JSON")]
     State,
+}
+
+#[derive(Subcommand)]
+pub enum SessionCommand {
+    #[command(about = "Attach an agent session (harness + session id) to an issue")]
+    Attach {
+        #[arg(long)]
+        issue: String,
+        #[arg(long)]
+        harness: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        session: String,
+    },
 }
 
 #[derive(clap::Args)]
@@ -264,6 +304,7 @@ fn event(
         Command::Verify {
             hypothesis,
             criterion,
+            run: false,
             method,
             evidence,
             tier,
@@ -276,13 +317,30 @@ fn event(
                     .map(Target::Hypothesis)
                     .or(criterion.map(Target::Criterion))
                     .ok_or("--hypothesis or --criterion is required")?,
-                method,
-                evidence,
-                tier,
-                verdict,
+                method: method.ok_or("--method is required unless --run is passed")?,
+                evidence: evidence.ok_or("--evidence is required unless --run is passed")?,
+                tier: tier.ok_or("--tier is required unless --run is passed")?,
+                verdict: verdict.ok_or("--verdict is required unless --run is passed")?,
                 reason,
             },
         ),
+        Command::Session(SessionCommand::Attach {
+            issue,
+            harness,
+            model,
+            session,
+        }) => (
+            requester()?.0,
+            SessionAttached {
+                issue,
+                agent: AgentRef {
+                    harness,
+                    model,
+                    session: Some(session),
+                },
+            },
+        ),
+        Command::Approve { issue, note } => (By::Human, IssueApproved { issue, note }),
         Command::Ask(AskCommand::Open { issue, ask }) => (By::Agent, AskOpened { issue, ask }),
         Command::Ask(AskCommand::Answer { ask, by, answer }) => (by, AskAnswered { ask, answer }),
         Command::Ack { issue } => (By::Human, Acked { issue }),
@@ -306,7 +364,12 @@ fn event(
         Command::Observe(ObserveCommand::Worktree { issue, present }) => {
             (By::Ingest, WorktreeObserved { issue, present })
         }
-        Command::Issue(IssueCommand::Check { .. }) | Command::Query { .. } | Command::State => {
+        Command::Issue(IssueCommand::Check { .. })
+        | Command::Verify { run: true, .. }
+        | Command::Ready { .. }
+        | Command::Events { .. }
+        | Command::Query { .. }
+        | Command::State => {
             unreachable!("handled before an event is built")
         }
     })
@@ -342,6 +405,114 @@ pub fn run(
             } else {
                 for s in shown {
                     println!("{}", query::line(&s));
+                }
+            }
+        }
+        Command::Verify {
+            criterion,
+            run: true,
+            ..
+        } => {
+            let criterion_id = criterion
+                .ok_or("--run requires --criterion <issue-id>#<n>")?;
+            let state = State::fold(&store.events()?)?;
+            let issue_id = criterion_id
+                .split_once('#')
+                .map(|(i, _)| i)
+                .ok_or(format!("invalid criterion id {criterion_id}; expected <issue-id>#<n>"))?;
+            let issue = state
+                .issues
+                .get(issue_id)
+                .ok_or(format!("unknown issue {issue_id}"))?;
+            let found = issue
+                .completion_criteria
+                .iter()
+                .find(|c| c.id == criterion_id)
+                .ok_or(format!("unknown criterion {criterion_id}"))?;
+            let check_cmd = found
+                .check
+                .clone()
+                .ok_or(format!("criterion {criterion_id} has no declared check command; use `daglite approve {issue_id}` for manual gates"))?;
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-lc", &check_cmd]);
+            if let Some(dir) = &issue.worktree_path {
+                cmd.current_dir(dir);
+            }
+            let status = cmd
+                .status()
+                .map_err(|e| format!("failed to run check command {check_cmd:?}: {e}"))?;
+            let code = status.code().unwrap_or(1);
+            let verdict = if status.success() {
+                Verdict::Verified
+            } else {
+                Verdict::NotVerified
+            };
+            let body = Body::VerificationRecorded {
+                target: Target::Criterion(criterion_id),
+                method: check_cmd,
+                evidence: format!("exit:{code}"),
+                tier: Tier::Verified,
+                verdict,
+                reason: None,
+            };
+            if let Some(id) = store.append(By::Agent, body)? {
+                println!("{id}");
+            }
+            if !status.success() {
+                return Err(format!("check command exited with status {code}"));
+            }
+        }
+        Command::Ready { json: as_json } => {
+            let state = State::fold(&store.events()?)?;
+            let ready = state.ready_issues();
+            if as_json {
+                let items: Vec<_> = ready
+                    .iter()
+                    .map(|id| {
+                        let issue = &state.issues[*id];
+                        serde_json::json!({
+                            "id": id,
+                            "title": issue.title,
+                            "priority": issue.priority,
+                            "parent": issue.parent,
+                        })
+                    })
+                    .collect();
+                println!("{}", json(serde_json::to_string_pretty(&items))?);
+            } else {
+                for id in ready {
+                    let issue = &state.issues[id];
+                    println!(
+                        "{id}	{}	{}",
+                        crate::fold::word(issue.priority),
+                        issue.title
+                    );
+                }
+            }
+        }
+        Command::Events {
+            since,
+            json: as_json,
+        } => {
+            let all = store.events()?;
+            let slice: &[Event] = match since.as_deref() {
+                Some(cursor) => match all.iter().position(|e| e.id == cursor) {
+                    Some(pos) => &all[pos + 1..],
+                    None => return Err(format!("unknown event cursor {cursor}")),
+                },
+                None => &all[..],
+            };
+            if as_json {
+                println!("{}", json(serde_json::to_string_pretty(&slice))?);
+            } else {
+                for e in slice {
+                    let tagged = serde_json::to_value(&e.body).map_err(|err| err.to_string())?;
+                    println!(
+                        "{}	{}	{}",
+                        e.id,
+                        e.ts,
+                        tagged["kind"].as_str().unwrap_or("unknown")
+                    );
                 }
             }
         }

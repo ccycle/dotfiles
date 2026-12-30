@@ -8,8 +8,22 @@ use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CoordinatorConfig {
+    pub target: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CleanupConfig {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     pub forges: BTreeMap<String, ForgeConfig>,
+    pub coordinator: Option<CoordinatorConfig>,
+    pub cleanup: Option<CleanupConfig>,
 }
 
 fn path() -> Result<PathBuf, String> {

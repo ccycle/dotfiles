@@ -31,6 +31,7 @@ pub struct Issue {
     pub pr_state: Option<PrState>,
     pub worktree_present: Option<bool>,
     pub panes: BTreeMap<String, AgentStatus>,
+    pub sessions: Vec<AgentRef>,
     pub acked: bool,
 }
 
@@ -99,6 +100,7 @@ pub struct State {
     pub hypotheses: BTreeMap<String, Hypothesis>,
     pub verifications: BTreeMap<String, Verification>,
     pub asks: BTreeMap<String, Ask>,
+    pub coordinator_notified: Vec<String>,
 }
 
 pub fn word(value: impl Serialize) -> String {
@@ -250,6 +252,7 @@ impl State {
                     pr_state: None,
                     worktree_present: None,
                     panes: BTreeMap::new(),
+                    sessions: vec![],
                     acked: false,
                 };
                 self.issues.insert(event.id.clone(), issue);
@@ -370,6 +373,31 @@ impl State {
                     .ok_or(format!("unknown attempt {attempt}"))?
                     .nudged = true
             }
+            Body::SessionAttached { issue, agent } => {
+                let target = self.issue_mut(issue)?;
+                if !target.sessions.contains(agent) {
+                    target.sessions.push(agent.clone());
+                }
+            }
+            Body::IssueApproved { issue, note } => {
+                let target = self.issue_mut(issue)?;
+                for c in &mut target.completion_criteria {
+                    if c.check.is_none() && c.verdict != Some(Verdict::Verified) {
+                        c.verdict = Some(Verdict::Verified);
+                    }
+                }
+                let answer = note.clone().unwrap_or_else(|| "approved".into());
+                for ask in self.asks.values_mut() {
+                    if ask.issue == *issue && ask.answer.is_none() {
+                        ask.answer = Some(answer.clone());
+                    }
+                }
+            }
+            Body::CoordinatorNotified { event_id } => {
+                if !self.coordinator_notified.contains(event_id) {
+                    self.coordinator_notified.push(event_id.clone());
+                }
+            }
         }
         Ok(())
     }
@@ -442,6 +470,12 @@ impl State {
             Body::IssueClosed { issue } => known(issue).is_none_or(|i| !i.closed),
             Body::Acked { issue } => known(issue).is_none_or(|i| !i.acked),
             Body::Nudged { attempt } => self.attempts.get(attempt).is_none_or(|a| !a.nudged),
+            Body::SessionAttached { issue, agent } => {
+                known(issue).is_none_or(|i| !i.sessions.contains(agent))
+            }
+            Body::CoordinatorNotified { event_id } => {
+                !self.coordinator_notified.contains(event_id)
+            }
             _ => true,
         }
     }
@@ -568,6 +602,31 @@ impl State {
             .filter(|(_, c)| c.parent.as_deref() == Some(issue_id))
             .map(|(id, _)| id.as_str())
             .collect()
+    }
+
+    pub fn is_unblocked(&self, id: &str) -> bool {
+        self.issues.get(id).is_some_and(|issue| {
+            issue
+                .blocked_by
+                .iter()
+                .all(|b| self.issue_state(b) == IssueState::Done)
+        })
+    }
+
+    pub fn ready_issues(&self) -> Vec<&str> {
+        let mut ready: Vec<(&str, Priority)> = self
+            .issues
+            .iter()
+            .filter(|(id, issue)| {
+                self.issue_state(id) == IssueState::Todo
+                    && !issue.started
+                    && !issue.closed
+                    && self.is_unblocked(id)
+            })
+            .map(|(id, issue)| (id.as_str(), issue.priority))
+            .collect();
+        ready.sort_by_key(|(_, p)| *p as u8);
+        ready.into_iter().map(|(id, _)| id).collect()
     }
 
     pub fn progress(&self, issue_id: &str) -> Option<(usize, usize)> {

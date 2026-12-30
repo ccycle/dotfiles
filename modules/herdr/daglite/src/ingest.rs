@@ -11,7 +11,7 @@ use crate::config;
 use daglite_core::event::{
     AgentRef, AgentStatus, Body, By, IssueFields, Links, PrState, Requester,
 };
-use daglite_core::fold::{Issue, State};
+use daglite_core::fold::{Issue, IssueState, State, word};
 use daglite_core::store::Store;
 
 #[derive(Deserialize)]
@@ -338,7 +338,22 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
                 status: agent_status,
             };
             observe(store, body)?;
-            nudge(store, &issue, &pane_id)
+            let nudged = nudge(store, &issue, &pane_id);
+            let after = state(store)?;
+            let st = after.issue_state(&issue);
+            if matches!(st, IssueState::WaitingHuman | IssueState::Done) {
+                let _ =
+                    notify_coordinator(store, &issue, &format!("state:{:?}", st).to_lowercase());
+            }
+            if st == IssueState::Done
+                && config::load()
+                    .ok()
+                    .and_then(|c| c.cleanup)
+                    .is_some_and(|c| c.enabled)
+            {
+                let _ = cleanup_worktree(store, &issue);
+            }
+            nudged
         }
         HerdrEvent::PaneClosed { pane_id } | HerdrEvent::PaneExited { pane_id } => {
             gone(store, |_, pane| pane == pane_id)
@@ -480,4 +495,130 @@ fn reconcile_issue(
         observe_pr(store, id, url, dir, forges)?;
     }
     Ok(())
+}
+
+pub fn notify_coordinator(store: &mut Store, issue: &str, reason: &str) -> Result<(), String> {
+    let Some(coord) = config::load()?.coordinator else {
+        return Ok(());
+    };
+    let events = store.events()?;
+    let Some(last) = events
+        .iter()
+        .rev()
+        .find(|e| !matches!(e.body, Body::CoordinatorNotified { .. }))
+    else {
+        return Ok(());
+    };
+    let event_id = last.id.clone();
+    let current = State::fold(&events)?;
+    let Some(item) = current.issues.get(issue) else {
+        return Ok(());
+    };
+    if store
+        .append(By::Ingest, Body::CoordinatorNotified { event_id })?
+        .is_none()
+    {
+        return Ok(());
+    }
+    let st = word(current.issue_state(issue));
+    let ready = current.ready_issues();
+    let ready_hint = if ready.is_empty() {
+        String::new()
+    } else {
+        format!("; ready=[{}]", ready.join(","))
+    };
+    let text = format!(
+        "daglite: issue {issue} ({title:?}) -> {st} ({reason}){ready_hint}. Inspect with `daglite ready` or `daglite query '@human'`.",
+        title = item.title
+    );
+    let args = ["agent", "prompt", coord.target.as_str(), &text];
+    match run_cmd(&herdr_bin(), &args, None, 5) {
+        Some(output) if output.success() => Ok(()),
+        Some(output) => Err(format!(
+            "herdr agent prompt {}: {}{}",
+            coord.target, output.stdout, output.stderr
+        )),
+        None => Err(format!("herdr agent prompt {}: did not run", coord.target)),
+    }
+}
+
+pub fn cleanup_worktree(store: &mut Store, issue: &str) -> Result<bool, String> {
+    let current = state(store)?;
+    let item = current
+        .issues
+        .get(issue)
+        .ok_or(format!("unknown issue {issue}"))?;
+    if current.issue_state(issue) != IssueState::Done {
+        return Err(format!(
+            "refusing to cleanup worktree for {issue}: issue state is {}, not done",
+            word(current.issue_state(issue))
+        ));
+    }
+    let Some(path) = item.worktree_path.as_deref() else {
+        return Ok(false);
+    };
+    if !Path::new(path).exists() {
+        observe(
+            store,
+            Body::WorktreeObserved {
+                issue: issue.into(),
+                present: false,
+            },
+        )?;
+        return Ok(false);
+    }
+    // Safety guard 1: worktree must have no uncommitted changes.
+    let status = run_cmd("git", &["-C", path, "status", "--porcelain"], None, 5)
+        .ok_or(format!("git status failed in {path}"))?;
+    if !status.success() {
+        return Err(format!("git status failed in {path}: {}", status.stderr));
+    }
+    if !status.stdout.trim().is_empty() {
+        return Err(format!(
+            "refusing to cleanup worktree {path}: uncommitted changes exist"
+        ));
+    }
+    // Safety guard 2: PR must be merged, or current HEAD must be pushed to origin/<branch>.
+    if item.pr_state != Some(PrState::Merged) {
+        let Some(branch) = item.links.branch.as_deref() else {
+            return Err(format!(
+                "refusing to cleanup worktree {path}: no linked branch or merged PR"
+            ));
+        };
+        let remote_ref = format!("refs/remotes/origin/{branch}");
+        let unpushed = run_cmd(
+            "git",
+            &[
+                "-C",
+                path,
+                "rev-list",
+                "--count",
+                &format!("{remote_ref}..HEAD"),
+            ],
+            None,
+            5,
+        )
+        .ok_or(format!("git rev-list failed in {path}"))?;
+        if !unpushed.success() || unpushed.stdout.trim() != "0" {
+            return Err(format!(
+                "refusing to cleanup worktree {path}: commits are not pushed to origin/{branch}"
+            ));
+        }
+    }
+    let removed = run_cmd(&herdr_bin(), &["worktree", "remove", path], None, 10)
+        .ok_or(format!("herdr worktree remove {path}: did not run"))?;
+    if !removed.success() {
+        return Err(format!(
+            "herdr worktree remove {path}: {}{}",
+            removed.stdout, removed.stderr
+        ));
+    }
+    observe(
+        store,
+        Body::WorktreeObserved {
+            issue: issue.into(),
+            present: false,
+        },
+    )?;
+    Ok(true)
 }
