@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 const STUB_HERDR: &str = r#"#!/bin/sh
+echo "$1 $2" >> "@ROOT@/herdr-calls"
 case "$1 $2" in
 "workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/feat"}},{"workspace_id":"w2","worktree":{"repo_key":"/r/.git","repo_root":"@ROOT@","checkout_path":"/w/loose"}}]}}' ;;
 "worktree list") echo '{"result":{"worktrees":[{"path":"/w/feat","branch":"feat"},{"path":"/w/loose","branch":"loose"}]}}' ;;
@@ -204,11 +205,11 @@ fn a_workspace_whose_checkout_cannot_be_listed_does_not_stop_reconcile() {
         .unwrap()
         .replace(
             r#""workspaces":["#,
-            r#""workspaces":[{"workspace_id":"w0","worktree":{"repo_key":"/r/.git","repo_root":"/r","checkout_path":"/w/dead"}},"#,
+            r#""workspaces":[{"workspace_id":"w0","worktree":{"repo_key":"/dead/.git","repo_root":"/dead","checkout_path":"/dead"}},"#,
         )
         .replace(
             r#""worktree list") "#,
-            r#""worktree list") [ "$4" = /w/dead ] && { echo not_git_worktree >&2; exit 1; }; "#,
+            r#""worktree list") [ "$4" = /dead ] && { echo not_git_worktree >&2; exit 1; }; "#,
         );
     fs::write(&stub, script).unwrap();
 
@@ -220,6 +221,31 @@ fn a_workspace_whose_checkout_cannot_be_listed_does_not_stop_reconcile() {
     let state = sandbox.state();
     assert_eq!(state["issues"][&issue]["panes"]["w1:p1"], "blocked");
     assert_eq!(state["issues"][&issue]["pr_state"], "merged");
+}
+
+#[test]
+fn reconcile_lists_the_worktrees_of_a_repository_once() {
+    let sandbox = Sandbox::new();
+    sandbox.issue();
+    let args = [
+        "issue",
+        "add",
+        "--title",
+        "u",
+        "--criterion",
+        "c",
+        "--repo",
+        "/r/.git",
+        "--branch",
+        "loose",
+        "--workspace",
+        "w2",
+    ];
+    sandbox.run(&args, None);
+    sandbox.run(&["reconcile"], None);
+    let calls = fs::read_to_string(sandbox.0.join("herdr-calls")).unwrap();
+    let listed = calls.lines().filter(|c| *c == "worktree list").count();
+    assert_eq!(listed, 1, "{calls}");
 }
 
 #[test]

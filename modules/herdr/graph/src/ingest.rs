@@ -92,23 +92,37 @@ fn herdr<T: DeserializeOwned>(args: &[&str], field: &str) -> Result<T, String> {
     serde_json::from_value(reply["result"][field].take()).map_err(|e| format!("{command}: {e}"))
 }
 
-fn worktrees(directory: &str) -> Result<Vec<Worktree>, String> {
-    herdr(&["worktree", "list", "--cwd", directory], "worktrees")
+#[derive(Default)]
+pub(crate) struct WorktreesByRoot(BTreeMap<String, Vec<Worktree>>);
+
+impl WorktreesByRoot {
+    fn of(&mut self, root: &str) -> Result<&[Worktree], String> {
+        if !self.0.contains_key(root) {
+            let listed = herdr(&["worktree", "list", "--cwd", root], "worktrees")?;
+            self.0.insert(root.into(), listed);
+        }
+        Ok(&self.0[root])
+    }
 }
 
 pub(crate) fn workspaces() -> Result<Vec<Workspace>, String> {
     herdr(&["workspace", "list"], "workspaces")
 }
 
-pub(crate) fn owner(state: &State, workspace: &Workspace) -> Result<Option<String>, String> {
+pub(crate) fn owner(
+    state: &State,
+    workspace: &Workspace,
+    listed: &mut WorktreesByRoot,
+) -> Result<Option<String>, String> {
     let id = Some(workspace.workspace_id.as_str());
     let Some(checkout) = &workspace.worktree else {
         return Ok(state.issue_for(None, None, id).map(Into::into));
     };
-    let branch = worktrees(&checkout.checkout_path)?
-        .into_iter()
+    let branch = listed
+        .of(&checkout.repo_root)?
+        .iter()
         .find(|w| w.path == checkout.checkout_path)
-        .and_then(|w| w.branch);
+        .and_then(|w| w.branch.clone());
     Ok(state
         .issue_for(Some(&checkout.repo_key), branch.as_deref(), id)
         .map(Into::into))
@@ -311,7 +325,8 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             else {
                 return Ok(());
             };
-            let Some(issue) = owner(&state(store)?, &workspace)? else {
+            let Some(issue) = owner(&state(store)?, &workspace, &mut WorktreesByRoot::default())?
+            else {
                 return Ok(());
             };
             let body = Body::AgentStatusObserved {
@@ -354,11 +369,12 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
     }
     let mut owners = BTreeMap::new();
     let mut failures = Vec::new();
+    let mut listed = WorktreesByRoot::default();
     for workspace in workspaces()? {
         if only_workspace.is_some_and(|id| id != workspace.workspace_id) {
             continue;
         }
-        match owner(&before, &workspace) {
+        match owner(&before, &workspace, &mut listed) {
             Ok(Some(issue)) => {
                 owners.insert(workspace.workspace_id, (issue, workspace.worktree));
             }
@@ -393,9 +409,17 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
             .filter(|(_, (owner, _))| owner == issue)
             .map(|(id, (_, checkout))| (id.as_str(), checkout.as_ref()))
             .collect();
-        reconcile_issue(store, &before, issue, &workspaces, &agents, &forges)
-            .err()
-            .map(|e| format!("issue {issue}: {e}"))
+        reconcile_issue(
+            store,
+            &before,
+            issue,
+            &workspaces,
+            &agents,
+            &forges,
+            &mut listed,
+        )
+        .err()
+        .map(|e| format!("issue {issue}: {e}"))
     }));
     joined(failures)
 }
@@ -415,6 +439,7 @@ fn reconcile_issue(
     workspaces: &BTreeMap<&str, Option<&Checkout>>,
     agents: &[Agent],
     forges: &BTreeMap<String, ForgeConfig>,
+    listed: &mut WorktreesByRoot,
 ) -> Result<(), String> {
     let issue = &before.issues[id];
     let live: Vec<&Agent> = agents
@@ -437,7 +462,8 @@ fn reconcile_issue(
     let mut pr = Ok(issue.links.pr.clone());
     if let (Some(repo), Some(branch)) = (&issue.links.repo, &issue.links.branch) {
         let root = repo_root(repo, checkout.copied());
-        let present = worktrees(root)?
+        let present = listed
+            .of(root)?
             .iter()
             .any(|w| w.branch.as_ref() == Some(branch));
         if present && issue.links.pr.is_none() {
