@@ -1,9 +1,9 @@
-# herdr-graphs Design
+# herdr-graph Design
 
 ## Purpose
 
 With many herdr worktree sessions running in parallel, the user loses track of what each session is doing and, above all, of what the human must do now.
-herdr-graphs gives one DAG of what agents did and verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
+herdr-graph gives one DAG of what agents did and verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
 The [herdr-next](../../agents/skills/herdr-next/design.md) skill cannot answer this: it sees only the herdr agent status and a branch dependency file, so closed and `unknown` workspaces all look ready.
 Its classification moves into the view layer, and it is retired once this tool works; it is not fixed in parallel.
 
@@ -19,7 +19,7 @@ Three layers, each with one responsibility.
 
 1. **Data:** an append-only event table in SQLite (WAL) under the XDG state directory, outside every worktree. Current state is a fold over events, so history is never lost and concurrent sessions never rewrite each other. Evidence is a pointer (commit, PR, `file:line`, output path), never prose.
 2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles when it opens.
-3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graphs query` and re-renders on every edit. Enter focuses the selected line's task workspace, found the way ingest finds a task's owner; the ack key records `ack` for it. `herdr-graphs query` stays the view for agents and shells.
+3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graph query` and re-renders on every edit. Enter focuses the selected line's task workspace, found the way ingest finds a task's owner; the ack key records `ack` for it. `herdr-graph query` stays the view for agents and shells.
 
 - **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
 - **No `events.subscribe` in the pane.** Hooks write to the store while the pane is open, and every edit or ack re-reads the store, so a subscription would only refresh a list nobody is editing.
@@ -60,14 +60,14 @@ Three layers, each with one responsibility.
 - **Tasks are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where a task's completion criteria are written down. A prompt without them is refused, because a task with no criterion can never complete. `--into` adds no task: it continues the work of an existing one.
 - **A closed pane or workspace is recorded as status `unknown`,** which is neither blocked nor resting. A removed worktree does the same for every pane of its task.
 - **PR state is read on workspace focus, for that workspace's task only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While a task has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the task's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or a task with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the task's; `task link --pr` still sets it by hand.
-- **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so herdr-graphs does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
+- **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so herdr-graph does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
 - **Hooks can arrive out of order,** since herdr runs each as its own process. The next status change or `reconcile` corrects the state.
 
 ## Nudge
 
 Agents did not call `verify` on their own: on 2026-12-29 the store held 6 tasks, 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
 
-- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of a task turns resting with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graphs verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
+- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of a task turns resting with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graph verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
 - **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left to `@human`, where a resting task with unverified criteria already shows; repeating the prompt would loop an agent that cannot judge a criterion.
 - **No `--wait`, one line.** The hook returns while the agent works. The text is a single line, so no agent submits half of it at an embedded newline.
 - **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no task has no criteria.

@@ -169,8 +169,8 @@ command = "herdr-attachments.sync-all"
 [[keys.command]]
 key = "prefix+ctrl+g"
 type = "plugin_action"
-description = "session graphs: what needs the human"
-command = "herdr-graphs.open-view"
+description = "session graph: what needs the human"
+command = "herdr-graph.open-view"
 
 [[keys.command]]
 key = "prefix+ctrl+d"

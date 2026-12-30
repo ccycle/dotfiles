@@ -9,7 +9,7 @@
 }:
 
 rustPlatform.buildRustPackage {
-  pname = "herdr-graphs";
+  pname = "herdr-graph";
   version = "0.1.0";
 
   src = lib.fileset.toSource {
@@ -33,7 +33,7 @@ rustPlatform.buildRustPackage {
   buildInputs = lib.optionals stdenv.isDarwin [ libiconv ];
 
   postInstall = ''
-    wrapProgram $out/bin/herdr-graphs \
+    wrapProgram $out/bin/herdr-graph \
       --suffix PATH : ${
         lib.makeBinPath [
           herdrPackage

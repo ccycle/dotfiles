@@ -1,5 +1,5 @@
-id = "herdr-graphs"
-name = "Session Graphs"
+id = "herdr-graph"
+name = "Session Graph"
 description = "Record what agent sessions do, so the human knows what to do now"
 version = "0.1.0"
 min_herdr_version = "0.9.5"
@@ -7,46 +7,46 @@ platforms = ["macos", "linux"]
 
 [[events]]
 on = "pane.agent_status_changed"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "pane.closed"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "pane.exited"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "workspace.closed"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "workspace.focused"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "worktree.created"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "worktree.opened"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[events]]
 on = "worktree.removed"
-command = ["./bin/herdr-graphs", "hook"]
+command = ["./bin/herdr-graph", "hook"]
 
 [[panes]]
 id = "view"
-title = "Session graphs query"
+title = "Session graph query"
 placement = "popup"
 width = "90%"
 height = "80%"
-command = ["./bin/herdr-graphs", "pane"]
+command = ["./bin/herdr-graph", "pane"]
 
 [[actions]]
 id = "open-view"
-title = "Session graphs: what needs the human"
+title = "Session graph: what needs the human"
 contexts = ["workspace", "global"]
-command = ["./bin/herdr-graphs", "open-pane"]
+command = ["./bin/herdr-graph", "open-pane"]

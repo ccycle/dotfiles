@@ -36,10 +36,10 @@ from them.
                    open, unmerged worktree's branch changes since --base. Without it,
                    that overlap refuses the dispatch and names the branches.
 
-When herdr-graphs is installed, a new worktree is also registered as a task, so
+When herdr-graph is installed, a new worktree is also registered as a task, so
 the prompt needs a line `Done when:` followed by a list; without one the
 dispatch is refused before anything is created. The same holds for a first
-"# " heading longer than herdr-graphs allows for a task title.
+"# " heading longer than herdr-graph allows for a task title.
 EOF
 }
 
@@ -192,16 +192,16 @@ if [ -n "$overlaps" ] && [ -z "$allow_overlap" ]; then
 fi
 
 criteria=()
-if command -v herdr-graphs >/dev/null 2>&1; then
+if command -v herdr-graph >/dev/null 2>&1; then
   while IFS= read -r item; do
     criteria+=(--done-when "$item")
   done < <(done_when_items)
   [ ${#criteria[@]} -gt 0 ] ||
-    die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graphs can register the task"
+    die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graph can register the task"
   title=$(sed -n 's/^# //p' "$prompt_file" | head -n 1)
   title=${title:-$name}
-  herdr-graphs task check-title "$title" ||
-    die "herdr-graphs refused the task title (the first \"# \" heading), nothing was created; if it does not know check-title, the installed herdr-graphs is older than this script: rebuild"
+  herdr-graph task check-title "$title" ||
+    die "herdr-graph refused the task title (the first \"# \" heading), nothing was created; if it does not know check-title, the installed herdr-graph is older than this script: rebuild"
 fi
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -217,10 +217,10 @@ ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 if [ ${#criteria[@]} -gt 0 ]; then
   [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the task of $name is not registered"
   repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
-  task=$(herdr-graphs task add --by agent --title "$title" "${criteria[@]}" \
+  task=$(herdr-graph task add --by agent --title "$title" "${criteria[@]}" \
     --repo "$repo_key" --branch "$name" --workspace "$ws_id") &&
-    herdr-graphs observe worktree --task "$task" true >/dev/null ||
-    die "herdr-graphs could not register the task of $name; its worktree exists in pane $pane_id but no agent was started"
+    herdr-graph observe worktree --task "$task" true >/dev/null ||
+    die "herdr-graph could not register the task of $name; its worktree exists in pane $pane_id but no agent was started"
 fi
 
 if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then

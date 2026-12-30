@@ -1,8 +1,8 @@
 start 120 30
-run_line 'eval "$(modules/herdr/graphs/tests/view/setup.sh)" && echo SETUP-"DONE"'
+run_line 'eval "$(modules/herdr/graph/tests/view/setup.sh)" && echo SETUP-"DONE"'
 wait_screen SETUP-DONE 300
 start_herdr
-run_line 'herdr plugin link "$GRAPHS_DEMO_ROOT/plugin" >/dev/null && herdr worktree create --cwd "$GRAPHS_DEMO_REPO" --branch demo-blocked --path "$GRAPHS_DEMO_ROOT/demo-blocked" --label demo-blocked --no-focus --trust-repository >/dev/null && clear'
+run_line 'herdr plugin link "$GRAPH_DEMO_ROOT/plugin" >/dev/null && herdr worktree create --cwd "$GRAPH_DEMO_REPO" --branch demo-blocked --path "$GRAPH_DEMO_ROOT/demo-blocked" --label demo-blocked --no-focus --trust-repository >/dev/null && clear'
 settle
 prefix
 keys ctrl+g

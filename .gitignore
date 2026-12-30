@@ -3,7 +3,7 @@ node_modules/
 .herdr/
 modules/herdr/gemini-mcp/target/
 modules/herdr/attachments/target/
-modules/herdr/graphs/target/
+modules/herdr/graph/target/
 settings.local.json
 result
 __pycache__/

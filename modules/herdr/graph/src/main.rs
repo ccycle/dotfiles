@@ -16,7 +16,7 @@ use crate::store::{Store, database_path};
 
 #[derive(Parser)]
 #[command(
-    name = "herdr-graphs",
+    name = "herdr-graph",
     about = "Record what agent sessions did and verified, and query the DAG for what the human must do now"
 )]
 struct Cli {
@@ -322,7 +322,7 @@ fn main() -> ExitCode {
     match run(Cli::parse().command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("herdr-graphs: {error}");
+            eprintln!("herdr-graph: {error}");
             ExitCode::FAILURE
         }
     }

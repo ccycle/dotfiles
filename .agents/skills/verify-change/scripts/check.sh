@@ -186,7 +186,7 @@ function check_recipients() {
   echo ""
 }
 
-SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^modules/herdr/(attachments|graphs|pr-state)/|^modules/herdr/config\.toml$|^\.forgejo/workflows/script-tests\.yaml$'
+SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^modules/herdr/(attachments|graph|pr-state)/|^modules/herdr/config\.toml$|^\.forgejo/workflows/script-tests\.yaml$'
 
 HERDR_TAPES_GATE_REGEX='^modules/herdr/|^tests/cli-shortcut-snapshot/|^\.agents/skills/cli-shortcut-snapshot/scripts/(run|rewrite-config)\.sh$'
 

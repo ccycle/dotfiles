@@ -34,7 +34,7 @@ struct Sandbox(PathBuf);
 
 impl Sandbox {
     fn new() -> Sandbox {
-        let dir = std::env::temp_dir().join(format!("herdr-graphs-it-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("herdr-graph-it-{}", ulid::Ulid::new()));
         fs::create_dir_all(&dir).unwrap();
         let root = dir.to_str().unwrap();
         for (name, script) in [("herdr", STUB_HERDR), ("gh", STUB_GH), ("git", STUB_GIT)] {
@@ -60,7 +60,7 @@ impl Sandbox {
     }
 
     fn output(&self, args: &[&str], event: Option<&str>) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-graphs"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_herdr-graph"));
         command
             .args(args)
             .env("XDG_STATE_HOME", &self.0)
@@ -115,7 +115,7 @@ impl Sandbox {
     }
 
     fn event_count(&self) -> usize {
-        let db = rusqlite::Connection::open(self.0.join("herdr-graphs/events.db")).unwrap();
+        let db = rusqlite::Connection::open(self.0.join("herdr-graph/events.db")).unwrap();
         db.query_row("SELECT count(*) FROM events", [], |row| row.get(0))
             .unwrap()
     }
@@ -254,12 +254,12 @@ fn a_resting_agent_with_unverified_criteria_is_nudged_once_per_attempt() {
     let criterion = format!("{task}#1");
     assert!(prompts[0].starts_with("w1:p1 "), "{}", prompts[0]);
     assert!(
-        prompts[0].contains(&format!("herdr-graphs verify --criterion {criterion} ")),
+        prompts[0].contains(&format!("herdr-graph verify --criterion {criterion} ")),
         "{}",
         prompts[0]
     );
     assert!(
-        prompts[0].contains("herdr-graphs ask open"),
+        prompts[0].contains("herdr-graph ask open"),
         "{}",
         prompts[0]
     );

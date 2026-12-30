@@ -82,7 +82,7 @@ pub fn open() -> Result<(), String> {
 
 pub fn pane(store: &mut Store) -> Result<(), String> {
     if let Err(error) = ingest::reconcile(store, None) {
-        eprintln!("herdr-graphs: reconcile: {error}");
+        eprintln!("herdr-graph: reconcile: {error}");
     }
     let me = env::current_exe().map_err(|e| e.to_string())?;
     let me = shell_quote(&me.to_string_lossy());
@@ -111,7 +111,7 @@ pub fn pane(store: &mut Store) -> Result<(), String> {
         return Ok(());
     };
     if let Err(error) = jump(store, task) {
-        eprintln!("herdr-graphs: {error}\npress enter to close");
+        eprintln!("herdr-graph: {error}\npress enter to close");
         let _ = io::stdout().flush();
         let _ = io::stdin().lock().read_line(&mut String::new());
     }
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_store_the_fold_cannot_read_shows_its_error_as_a_line() {
-        let dir = env::temp_dir().join(format!("herdr-graphs-view-{}", ulid::Ulid::new()));
+        let dir = env::temp_dir().join(format!("herdr-graph-view-{}", ulid::Ulid::new()));
         let path = dir.join("events.db");
         let store = Store::open(&path).unwrap();
         rusqlite::Connection::open(&path)

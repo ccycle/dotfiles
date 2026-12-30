@@ -37,8 +37,8 @@ printf "#!/bin/sh\n" >"$tmp/bin/sleep"
 chmod +x "$tmp/bin/sleep"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-attachments"
 chmod +x "$tmp/bin/herdr-attachments"
-printf '#!/bin/sh\nif [ "$2" = check-title ]; then [ ${#3} -le 64 ] || { echo "title is ${#3} characters, the limit is 64" >&2; exit 2; }; elif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRAPHS_LOG"; echo T1; else echo "$*" >>"$GRAPHS_LOG"; fi\n' >"$tmp/bin/herdr-graphs"
-chmod +x "$tmp/bin/herdr-graphs"
+printf '#!/bin/sh\nif [ "$2" = check-title ]; then [ ${#3} -le 64 ] || { echo "title is ${#3} characters, the limit is 64" >&2; exit 2; }; elif [ "$1 $2" = "task add" ]; then printf "%%s\\n" "$@" >"$GRAPH_LOG"; echo T1; else echo "$*" >>"$GRAPH_LOG"; fi\n' >"$tmp/bin/herdr-graph"
+chmod +x "$tmp/bin/herdr-graph"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
 case "${ALL_LIMITED-}$*" in
@@ -49,7 +49,7 @@ case "${ALL_LIMITED-}$*" in
 esac
 SH
 chmod +x "$tmp/bin/curl"
-export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" GRAPHS_LOG="$tmp/graphs" IDLE='{"agent_status":"idle"}'
+export PATH="$tmp/bin:$PATH" HERDR_ENV=1 HERDR_LOG="$tmp/log" SUMMARY_LOG="$tmp/summary" START_LOG="$tmp/start" NOTE_LOG="$tmp/note" GRAPH_LOG="$tmp/graph" IDLE='{"agent_status":"idle"}'
 printf 'do the thing\nDone when:\n- it works\n' >"$tmp/prompt"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 repo="$tmp/repo"
@@ -124,13 +124,13 @@ printf '# Do it\n\nDone when:\n\n- first item\n  continued here\n- second item\n
 check "dispatch registers the task with the prompt's criteria, branch and workspace" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/criteria >/dev/null &&
     diff <(printf '%s\n' task add --by agent --title 'Do it' --done-when 'first item continued here' --done-when 'second item' \
-      --repo \$(git rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9 'observe worktree --task T1 true') $tmp/graphs"
+      --repo \$(git rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9 'observe worktree --task T1 true') $tmp/graph"
 echo "no criteria here" >"$tmp/no-criteria"
 check "a prompt without a Done when: list is refused before anything is created" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/no-criteria 2>$tmp/err >/dev/null &&
     grep -q 'no \"Done when:\" list' $tmp/err && ! grep -q . $tmp/start"
 printf '# %065d\nDone when:\n- it works\n' 0 >"$tmp/long-title"
-check "a too-long heading is refused with the herdr-graphs error before anything is created" \
+check "a too-long heading is refused with the herdr-graph error before anything is created" \
   bash -c "cd $repo && rm -f $tmp/start.create && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/long-title 2>$tmp/err >/dev/null &&
     grep -q 'title is 65 characters, the limit is 64' $tmp/err && [ ! -e $tmp/start.create ]"
 check "--into needs no Done when: list" \

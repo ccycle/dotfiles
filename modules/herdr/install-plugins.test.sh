@@ -14,23 +14,23 @@ check() {
   fi
 }
 
-mkdir -p "$tmp/bin" "$tmp/home/.config/herdr/attachments-plugin" "$tmp/home/.config/herdr/graphs-plugin"
+mkdir -p "$tmp/bin" "$tmp/home/.config/herdr/attachments-plugin" "$tmp/home/.config/herdr/graph-plugin"
 : >"$tmp/home/.config/herdr/attachments-plugin/herdr-plugin.toml"
-: >"$tmp/home/.config/herdr/graphs-plugin/herdr-plugin.toml"
+: >"$tmp/home/.config/herdr/graph-plugin/herdr-plugin.toml"
 cat >"$tmp/bin/herdr" <<'EOF'
 #!/bin/sh
 echo "$*${RUSTUP_TOOLCHAIN:+ [toolchain $RUSTUP_TOOLCHAIN]}" >>"$CALLS"
 case "$1 $2" in
-"plugin list") printf '%s\n' $INSTALLED | jq -Rn '{result: {plugins: [inputs | {plugin_id: ., source: {kind: "remote"}, plugin_root: ("/plugins/" + .)}]}}' ;;
+"plugin list") printf '%s\n' $INSTALLED | jq -Rn --arg gone "$UNLINKED" '{result: {plugins: [inputs | {plugin_id: ., source: {kind: (if . == $gone then "local" else "remote" end)}, manifest_path: "/nonexistent/herdr-plugin.toml", plugin_root: ("/plugins/" + .)}]}}' ;;
 "plugin install") [ "$FAIL_INSTALL" = 1 ] && exit 1 ;;
 esac
 exit 0
 EOF
 chmod +x "$tmp/bin/herdr"
 unset RUSTUP_TOOLCHAIN
-export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls"
+export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls" UNLINKED=""
 
-all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-context herdr-attachments herdr-graphs herdr-dagr"
+all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-context herdr-attachments herdr-graph herdr-dagr"
 
 activate() {
   export INSTALLED="$1" FAIL_INSTALL="$2"
@@ -45,6 +45,12 @@ check "activation never installs or updates a registered plugin: that would make
 
 check "the skill and binary links follow the installed dagr checkout, so their revision cannot drift from the plugin's" \
   [ "$(readlink "$HOME/.local/share/herdr-dagr")" = /plugins/herdr-dagr ]
+
+UNLINKED=renamed-local-plugin
+activate "$all_ids $UNLINKED" 0
+check "a local plugin whose id is no longer declared and whose manifest is gone is uninstalled, so a renamed plugin does not stay registered beside its successor" \
+  grep -qx "plugin uninstall $UNLINKED" "$CALLS"
+UNLINKED=""
 
 activate "" 1
 check "activation exits 0 when an install fails, so a GitHub outage cannot abort the deploy" [ "$status" -eq 0 ]

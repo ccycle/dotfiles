@@ -234,14 +234,14 @@ fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
         .iter()
         .map(|c| {
             format!(
-                "{id} {text:?}: herdr-graphs verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
+                "{id} {text:?}: herdr-graph verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
                 id = c.id,
                 text = c.text
             )
         })
         .collect();
     let text = format!(
-        "herdr-graphs: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graphs ask open --task {task} '<question>' and stop.",
+        "herdr-graph: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graph ask open --task {task} '<question>' and stop.",
         commands.join("; ")
     );
     let body = Body::Nudged {
