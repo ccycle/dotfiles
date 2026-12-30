@@ -957,7 +957,7 @@ impl HerdrTools {
     }
 
     #[tool(
-        description = "Run an allow-listed mutating `fj` command against the workspace's Forgejo origin (pr edit/comment/assign/unassign/close, issue create/edit/comment/assign/unassign/close). Never merges PRs or deletes repositories. Runs outside the shell sandbox so Forgejo credentials work without exposing them to shell scripts.",
+        description = "Run an allow-listed mutating `fj` command against the workspace's Forgejo origin (pr edit/comment/assign/unassign/close, issue create/edit/comment/assign/unassign/close, repo create). Never merges PRs or deletes repositories. Runs outside the shell sandbox so Forgejo credentials work without exposing them to shell scripts.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
     async fn run_fj(
@@ -1027,6 +1027,7 @@ fn validate_fj_args(mode: FjMode, args: &[String]) -> Result<(), McpError> {
                     "create" | "edit" | "comment" | "assign" | "unassign" | "close",
                     ..
                 ]
+                | ["repo", "create", ..]
         ),
     };
     if !allowed {
@@ -1034,6 +1035,27 @@ fn validate_fj_args(mode: FjMode, args: &[String]) -> Result<(), McpError> {
             format!("fj subcommand is not allowed for {mode:?}: {args:?}"),
             None,
         ));
+    }
+    if matches!(sub.as_slice(), ["repo", "create", ..]) {
+        for arg in &args[2..flags_end] {
+            let is_disallowed_long = matches!(arg.as_str(), "--push" | "--ssh")
+                || arg.starts_with("--push=")
+                || arg.starts_with("--ssh=");
+            let is_disallowed_short = arg.starts_with('-')
+                && !arg.starts_with("--")
+                && arg[1..]
+                    .chars()
+                    .take_while(|&ch| ch != 'd')
+                    .any(|ch| matches!(ch, 'p' | 'S'));
+            if is_disallowed_long || is_disallowed_short {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "flag {arg:?} is not allowed for `repo create`: pushing or adding remotes from the workspace is disabled"
+                    ),
+                    None,
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -2472,6 +2494,9 @@ mod tests {
             &["issue", "edit", "12", "title", "fixed"],
             &["issue", "comment", "12", "note"],
             &["issue", "close", "12"],
+            &["repo", "create", "scheelite"],
+            &["repo", "create", "--private", "-d", "prototype", "scheelite"],
+            &["repo", "create", "-P", "-dprototype", "scheelite"],
         ] {
             assert!(
                 validate_fj_args(FjMode::Mutating, &s(ok)).is_ok(),
@@ -2486,7 +2511,6 @@ mod tests {
             &["pr", "checkout", "600"],
             &["pr", "browse", "600"],
             &["repo", "delete", "dotfiles"],
-            &["repo", "create", "x"],
             &["repo", "edit"],
             &["auth", "add-key"],
             &["actions", "secrets", "list"],
@@ -2501,6 +2525,13 @@ mod tests {
             &["pr", "edit", "600", "-R", "upstream", "title", "x"],
             &["pr", "edit", "600", "--repo=other/repo", "title", "x"],
             &["pr", "edit", "600", "-rother/repo", "title", "x"],
+            &["repo", "create", "-p", "x"],
+            &["repo", "create", "--push", "x"],
+            &["repo", "create", "-Pp", "x"],
+            &["repo", "create", "-S", "x"],
+            &["repo", "create", "--ssh=true", "x"],
+            &["repo", "create", "-r", "origin", "x"],
+            &["repo", "create", "--remote=origin", "x"],
         ] {
             assert!(
                 validate_fj_args(FjMode::Mutating, &s(bad)).is_err(),
@@ -2514,6 +2545,7 @@ mod tests {
 
         // Mutating subcommands are rejected in ReadOnly mode, and vice versa
         assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "edit", "600", "title", "x"])).is_err());
+        assert!(validate_fj_args(FjMode::ReadOnly, &s(&["repo", "create", "x"])).is_err());
         assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "review", "600"])).is_err());
         assert!(validate_fj_args(FjMode::Mutating, &s(&["pr", "view", "600"])).is_err());
     }
