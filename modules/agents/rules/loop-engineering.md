@@ -135,7 +135,7 @@ Silent stretches are indistinguishable from a hang. The user should never have t
 
 - Before starting a command expected to take more than ~30 seconds (builds, downloads, e2e tests, rebuilds), say what you are running and why.
 - Prefer running long commands in the background, then poll and report intermediate status instead of blocking silently.
-- When blocked on something only the user can do (sudo password, `rbw unlock`, GUI click, passkey touch, interactive auth), stop and say so explicitly: name the exact command or action, then watch for its effect and continue by yourself (see section 2 of the `ask-me-to-do` skill). Never ask whether it has been done, and never wait silently for input.
+- When blocked on something only the user can do (sudo password, `rbw unlock`, GUI click, passkey touch, interactive auth), stop and say so explicitly: name the exact command or action, then watch for its effect and continue by yourself (see section 2 of the `ask-me-to-do` skill). Never ask whether it has been done, and never wait silently for input. When `HERDR_ENV=1`, prepare the command with the `herdr-tab-handoff` skill instead of suggesting `!`.
 - Before concluding a sudo command needs a password, run that exact command with `sudo -n`.
   Hand it to the user only if it fails with "a password is required".
   Never infer from a different command such as `sudo -n true`.

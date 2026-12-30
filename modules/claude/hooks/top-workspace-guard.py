@@ -37,7 +37,9 @@ UNKNOWN_DIR = "/unknown-directory"
 DENY_REASON = (
     "This session runs in the herdr top workspace, which only dispatches work: it must not change "
     "files outside a temporary directory. Hand the change to its own herdr worktree with the "
-    "/herdr-worktree skill. Write dispatch prompt files under an absolute /tmp path."
+    "/herdr-worktree skill. Write dispatch prompt files under an absolute /tmp path. "
+    "For a change the user already approved that cannot go to a worktree (deleting a state file, a sudo "
+    "command), prepare the command with the /herdr-tab-handoff skill instead of suggesting `!`."
 )
 
 
