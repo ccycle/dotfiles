@@ -4,10 +4,10 @@
  ┌Session graph query───────────────────────────────────────────────────────────────────────────────────────┐
  │╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
  ││ query> @human │ │
- ││ 2/2 ─────────────────────────────────────────────────────────────────────────────────────────────── │ │
- ││ enter: jump to workspace ctrl-x: ack task esc: close │ │
- ││ ▌ Fix the login redirect [type:task status:unknown criteria:unverified pr:none] │ │
- ││ ▌ * Which callback URL should prod use? [type:ask open] │ │
+ ││ 1/1 ─────────────────────────────────────────────────────────────────────────────────────────────── │ │
+ ││ enter: jump to workspace ctrl-x: ack issue esc: close │ │
+ ││ ▌ * Fix the login redirect [type:issue state:waiting_human pr:none priority:p2] │ │
+ ││ │ │
  ││ │ │
  ││ │ │
  ││ │ │

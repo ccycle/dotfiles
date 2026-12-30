@@ -3,7 +3,7 @@
 ## Purpose
 
 With many herdr worktree sessions running in parallel, the user loses track of what each session is doing and, above all, of what the human must do now.
-herdr-graph gives one DAG of what agents did and verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
+herdr-graph gives one tree of issues: which issue each agent works on, who asked for it, how far it has got, and what was verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
 The [herdr-next](../../agents/skills/herdr-next/design.md) skill cannot answer this: it sees only the herdr agent status and a branch dependency file, so closed and `unknown` workspaces all look ready.
 Its classification moves into the view layer, and it is retired once this tool works; it is not fixed in parallel.
 
@@ -19,58 +19,58 @@ Three layers, each with one responsibility.
 
 1. **Data:** an append-only event table in SQLite (WAL) under the XDG state directory, outside every worktree. Current state is a fold over events, so history is never lost and concurrent sessions never rewrite each other. Evidence is a pointer (commit, PR, `file:line`, output path), never prose.
 2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles when it opens.
-3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graph query` and re-renders on every edit. Enter focuses the selected line's task workspace, found the way ingest finds a task's owner; the ack key records `ack` for it. `herdr-graph query` stays the view for agents and shells.
+3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graph query` and re-renders on every edit. Enter focuses the workspace of the selected line's top-level issue, found the way ingest finds an issue's owner; the ack key records `ack` for it. `herdr-graph query` stays the view for agents and shells.
 
 - **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
 - **No `events.subscribe` in the pane.** Hooks write to the store while the pane is open, and every edit or ack re-reads the store, so a subscription would only refresh a list nobody is editing.
 
 - **Ingest records observations; the fold derives attributes.** Agent status, PR state, and worktree presence are events. The fold turns them into level-triggered attributes on nodes, each a pure function of the events, so the rules are testable without herdr and a corrected rule applies to past events too.
-- **Attributes, not requests.** An earlier version opened and closed edge-triggered requests in the fold. Their open/close rules took most of the fold and its tests, and the listing could only be ranked, not narrowed. An attribute states what is true now, and a query picks the combination that needs the human:
-
-  | Was                        | Now                                              |
-  | -------------------------- | ------------------------------------------------ |
-  | answer                     | task `status:blocked`                            |
-  | decide                     | task `status:resting criteria:unverified -acked` |
-  | manual                     | criterion `verdict:inconclusive`                 |
-  | cleanup                    | task `complete pr:merged worktree:present`       |
-  | agent question, review ask | `type:ask open`                                  |
-
-  `idle` and `done` are one `status:resting` because herdr moves between them when a pane is looked at. A task's status is the most urgent of its panes: blocked, then working, then resting, else unknown. A task with no linked PR never reaches `pr:merged`, so it does not show as cleanup until a PR is linked and merged.
-
-- **An ack replaces "a dismissed request does not reappear".** Level-triggered attributes would show a resting task with unverified criteria on every query until it changes. `ack` records that the human saw the task and leaves it; it is void once the next attempt starts, so a later stop shows again. The cost: an acked task stays hidden while its agent rests, however long that is.
+- **Attributes, not requests.** An earlier version opened and closed edge-triggered requests in the fold. Their open/close rules took most of the fold and its tests, and the listing could only be ranked, not narrowed. An attribute states what is true now, and a query picks the combination that needs the human.
+- **One `state:` per issue, not four overlapping attributes.** Agent status, worktree presence, criteria, and a completion flag were separate attributes whose combinations had to be spelled out in every query, and the completion flag equalled "every criterion verified" by construction. One state that the fold derives from all observations is what a person reads first, and `@human` is a single term, `state:waiting_human -acked`. The order of the rules is the order of urgency: a finished issue is done whatever else holds; a question for the human outranks a PR in review; a running agent is in progress; a worktree and agent that are gone make an unfinished issue stale.
+- **A resting agent keeps its issue in progress.** A stopped agent with unrecorded verdicts is nudged (see Nudge), and a criterion it cannot judge becomes INCONCLUSIVE, which waits on the human. Showing every resting agent to the human would list each pause between two prompts.
+- **An ack replaces "a dismissed request does not reappear".** A waiting issue would show on every query until it changes. `ack` records that the human saw the issue and leaves it; it is void once the next attempt starts, so a later stop shows again. The cost: an acked issue stays hidden while its agent rests, however long that is.
 - **Only the criterion carries `verdict:`.** A verification node records `recorded:<verdict>`, so a superseded INCONCLUSIVE verification does not keep a settled criterion in `@human`.
 - **Agents ask, humans answer.** An `ask` node is opened by an agent and closed by recording the human's answer. The status event carries no message, so a blocked agent writes its question as an ask.
-- **Retired request events are skipped on read.** Stored `request_opened` and `request_resolved` rows stay in the append-only table; the store does not hand them to the fold.
+- **A schema change starts a new store file, with no migration.** The store moved to `issues.db` when tasks became issues; the old `events.db` is never read, so the fold carries no code for retired event kinds. The cost: history from before the change is not shown.
+- **"Today" is an argument of the view, not read by the fold.** `overdue` depends on the date, and the fold stays a pure function of the events so its rules are testable with a fixed date.
 - **Attempts are derived, not recorded.** An attempt starts when a pane turns `working` or `blocked` and ends when it leaves both. Recording attempts in ingest would need the hook to read the state before deciding what to write, and a corrected rule would not reach past attempts. The session id is not part of an attempt because herdr's status event does not carry it.
 - **An event is stored only when it changes something.** The check runs inside the append transaction, so concurrent hooks and a repeated `reconcile` cannot duplicate an observation.
 
 ## Query
 
-- **The DAG is the data's own edges, never re-wired.** A task owns its asks, criteria, and attempts; an attempt owns its hypotheses; a verification hangs under the hypothesis or criterion it judges. Task dependencies are shown as references on the task line, not as edges, so a task appears once.
-- **A filtered view shows matches and their ancestors up to the task,** with ancestors marked as context, so every match is read in place. Descendants of a match are not shown; the query says what to see.
+- **The tree is the data's own edges, never re-wired.** An issue owns its sub-issues, asks, criteria, and attempts; an attempt owns its hypotheses; a verification hangs under the hypothesis or criterion it judges. `blocked_by` issues are shown as references on the issue line, not as edges, so an issue appears once. An issue line with sub-issues shows `progress:<done>/<total>` of its direct children.
+- **A filtered view shows matches and their ancestors up to the top-level issue,** with ancestors marked as context, so every match is read in place. Descendants of a match are not shown; the query says what to see.
 - **The language is only what a query box needs:** whitespace-separated `key:value` terms ANDed, `-` negates, `|` separates OR groups, parentheses group, and `@name` expands a saved query. Matching is exact string comparison against precomputed attributes, so the parser holds no knowledge of attributes and a new attribute needs no parser change.
 - **An empty query shows the whole DAG.** Empty or whitespace-only text matches every node, so clearing the query box is the overview. The cost: that list is long, and clearing the box no longer signals a missing query.
 - **Saved queries are built in.** Only `@human` exists; a user-defined table waits for a second query worth naming.
 - **Titles, not ids, in the text output.** Ids are in `--json` for agents.
 
+## Issues
+
+- **Sub-issues, because one issue per worktree hid the work inside it.** With an issue only per dispatched worktree, the steps an agent took inside it were never recorded and the tree was one level deep. A dispatched agent first splits its work into sub-issues and marks each started and closed, so progress is visible while it works. Sub-issues are mandatory for dispatched agents: the dispatch prompt asks for them, because an agent that is not asked does not record them.
+- **A sub-issue is done when closed; a top-level issue when its criteria are verified and its PR merged.** A sub-issue has no worktree, PR, or agent of its own to observe, so explicit `start` and `close` events are its only signals. It needs no completion criterion; a top-level issue does, since nothing else could complete it. A sub-issue inherits its parent's worktree path when it names none.
+- **The requester is read, not claimed.** `issue add` records the agent of the pane in `HERDR_PANE_ID` (harness, model when herdr knows it, session id), or the human when the pane runs no agent or the variable is unset. A flag would let any caller name anyone, and an agent asked to fill it in would be guessing. The assignee is set by flags, because only the dispatcher knows which agent it started.
+- **Worktree paths are stored canonical.** `/tmp` and `/private/tmp` name one directory on macOS, so comparing paths as given mismatches the same checkout.
+- **Requester fields are last-write-wins per field.** `issue edit` sets only the fields it names, so a later edit of one field never clears another.
+
 ## Ingest
 
-- **A task is matched by repository and branch, not workspace id.** Herdr gives a reopened worktree a new workspace id (see [herdr-attachments](../attachments/design.md)). The workspace id is used only for a task with no branch. When several tasks link one branch, the newest one owns it, so a reused branch name does not revive an old task.
-- **Events of a workspace with no task are ignored.** Sessions nobody dispatched have no completion criteria to judge them by.
-- **Tasks are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where a task's completion criteria are written down. A prompt without them is refused, because a task with no criterion can never complete. `--into` adds no task: it continues the work of an existing one.
-- **A closed pane or workspace is recorded as status `unknown`,** which is neither blocked nor resting. A removed worktree does the same for every pane of its task.
-- **PR state is read on workspace focus, for that workspace's task only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While a task has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the task's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or a task with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the task's; `task link --pr` still sets it by hand.
+- **An issue is matched by repository and branch, not workspace id.** Herdr gives a reopened worktree a new workspace id (see [herdr-attachments](../attachments/design.md)). The workspace id is used only for an issue with no branch. When several issues link one branch, the newest one owns it, so a reused branch name does not revive an old issue. Sub-issues link nothing, so observations land on the top-level issue.
+- **Events of a workspace with no issue are ignored.** Sessions nobody dispatched have no completion criteria to judge them by.
+- **Top-level issues are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where an issue's completion criteria are written down. A prompt without them is refused, because an issue with no criterion can never complete. `--into` adds no issue: it continues the work of an existing one.
+- **A closed pane or workspace is recorded as status `unknown`,** which is neither blocked nor working. A removed worktree does the same for every pane of its issue.
+- **PR state is read on workspace focus, for that workspace's issue only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While an issue has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the issue's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or an issue with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the issue's; `issue edit --pr` still sets it by hand.
 - **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so herdr-graph does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
 - **Hooks can arrive out of order,** since herdr runs each as its own process. The next status change or `reconcile` corrects the state.
 
 ## Nudge
 
-Agents did not call `verify` on their own: on 2026-12-29 the store held 6 tasks, 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
+Agents did not call `verify` on their own: on 2026-12-29 the store held 6 issues (then called tasks), 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
 
-- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of a task turns resting with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graph verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
-- **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left to `@human`, where a resting task with unverified criteria already shows; repeating the prompt would loop an agent that cannot judge a criterion.
+- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of an issue turns idle or done with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graph verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
+- **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left as it is; repeating the prompt would loop an agent that cannot judge a criterion.
 - **No `--wait`, one line.** The hook returns while the agent works. The text is a single line, so no agent submits half of it at an embedded newline.
-- **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no task has no criteria.
+- **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no issue has no criteria.
 
 ## Rejected Alternatives
 

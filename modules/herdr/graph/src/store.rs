@@ -13,8 +13,6 @@ use crate::fold::State;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
-const RETIRED_KINDS: [&str; 2] = ["request_opened", "request_resolved"];
-
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
     id TEXT PRIMARY KEY, ts TEXT NOT NULL, by TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL
@@ -37,7 +35,7 @@ pub fn database_path() -> Result<PathBuf, String> {
             .ok_or("neither XDG_STATE_HOME nor HOME is set")?
             .join(".local/state"),
     };
-    Ok(base.join("herdr-graph/events.db"))
+    Ok(base.join("herdr-graph/issues.db"))
 }
 
 pub struct Store(Connection);
@@ -73,28 +71,20 @@ fn read(connection: &Connection) -> Result<Vec<Event>, String> {
                 .collect::<Result<Vec<_>, _>>()
         })
         .map_err(sql)?;
-    rows.filter_map(|row| {
-        let [id, ts, by, kind, body]: [String; 5] = match row {
-            Ok(row) => row.try_into().expect("five columns"),
-            Err(e) => return Some(Err(sql(e))),
-        };
-        if RETIRED_KINDS.contains(&kind.as_str()) {
-            return None;
-        }
+    rows.map(|row| {
+        let [id, ts, by, kind, body]: [String; 5] =
+            row.map_err(sql)?.try_into().expect("five columns");
         let parse = |e: serde_json::Error| format!("event {id}: {e}");
-        let event = || {
-            let by: By = serde_json::from_value(Value::String(by)).map_err(parse)?;
-            let body: Value = serde_json::from_str(&body).map_err(parse)?;
-            let body: Body =
-                serde_json::from_value(json!({"kind": kind, "body": body})).map_err(parse)?;
-            Ok(Event {
-                id: id.clone(),
-                ts,
-                by,
-                body,
-            })
-        };
-        Some(event())
+        let by: By = serde_json::from_value(Value::String(by)).map_err(parse)?;
+        let body: Value = serde_json::from_str(&body).map_err(parse)?;
+        let body: Body =
+            serde_json::from_value(json!({"kind": kind, "body": body})).map_err(parse)?;
+        Ok(Event {
+            id: id.clone(),
+            ts,
+            by,
+            body,
+        })
     })
     .collect()
 }
@@ -153,94 +143,49 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{Criterion, Links};
+    use crate::event::{Criterion, IssueFields, Requester};
 
     #[test]
     fn appends_persist_reject_bad_references_and_cannot_be_rewritten() {
         let dir = env::temp_dir().join(format!("herdr-graph-test-{}", ulid::Ulid::new()));
         let path = dir.join("events.db");
         let mut store = Store::open(&path).unwrap();
-        let task = store
+        let issue = store
             .append(
                 By::Human,
-                Body::TaskCreated {
-                    title: "t".into(),
-                    deps: vec![],
-                    done_when: vec![Criterion {
+                Body::IssueCreated {
+                    requested_by: Requester::Human,
+                    completion_criteria: vec![Criterion {
                         text: "c".into(),
                         check: None,
                     }],
-                    links: Links::default(),
+                    fields: IssueFields {
+                        title: Some("t".into()),
+                        ..IssueFields::default()
+                    },
                 },
             )
             .unwrap()
             .unwrap();
         let present = || Body::WorktreeObserved {
-            task: task.clone(),
+            issue: issue.clone(),
             present: true,
         };
         assert!(store.append(By::Ingest, present()).unwrap().is_some());
         assert!(store.append(By::Ingest, present()).unwrap().is_none());
         let unknown = Body::WorktreeObserved {
-            task: "nope".into(),
+            issue: "nope".into(),
             present: true,
         };
         assert!(store.append(By::Ingest, unknown).is_err());
 
         let events = Store::open(&path).unwrap().events().unwrap();
         assert_eq!(events.len(), 2);
-        assert_eq!(events[0].id, task);
+        assert_eq!(events[0].id, issue);
         for statement in ["UPDATE events SET by = 'agent'", "DELETE FROM events"] {
             let error = store.0.execute(statement, []).unwrap_err().to_string();
             assert!(error.contains("append-only"), "{error}");
         }
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn stored_request_events_are_ignored() {
-        let dir = env::temp_dir().join(format!("herdr-graph-retired-{}", ulid::Ulid::new()));
-        let path = dir.join("events.db");
-        let mut store = Store::open(&path).unwrap();
-        let task = store
-            .append(
-                By::Human,
-                Body::TaskCreated {
-                    title: "t".into(),
-                    deps: vec![],
-                    done_when: vec![Criterion {
-                        text: "c".into(),
-                        check: None,
-                    }],
-                    links: Links::default(),
-                },
-            )
-            .unwrap()
-            .unwrap();
-        let opened =
-            json!({"task": task, "request_kind": "review", "ask": "look", "close_when": "done"});
-        let resolved = json!({"request": "r1", "resolution": "dropped"});
-        for (id, kind, body) in [
-            ("r1", "request_opened", opened),
-            ("r2", "request_resolved", resolved),
-        ] {
-            store
-                .0
-                .execute(
-                    "INSERT INTO events VALUES (?1, 't', 'agent', ?2, ?3)",
-                    params![id, kind, body.to_string()],
-                )
-                .unwrap();
-        }
-        let events = store.events().unwrap();
-        assert_eq!(events.len(), 1);
-        assert!(State::fold(&events).unwrap().nodes().len() > 1);
-        assert!(
-            store
-                .append(By::Human, Body::Acked { task })
-                .unwrap()
-                .is_some()
-        );
         fs::remove_dir_all(dir).unwrap();
     }
 

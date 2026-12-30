@@ -4,10 +4,7 @@ use std::vec::IntoIter;
 
 use crate::fold::Node;
 
-pub const SAVED: &[(&str, &str)] = &[(
-    "human",
-    "status:blocked | (status:resting criteria:unverified -acked) | verdict:inconclusive | (complete pr:merged worktree:present) | (type:ask open)",
-)];
+pub const SAVED: &[(&str, &str)] = &[("human", "state:waiting_human -acked")];
 
 #[derive(Debug, PartialEq)]
 pub enum Query {
@@ -204,16 +201,19 @@ mod tests {
     fn an_empty_query_matches_every_node() {
         for empty in ["", " \t "] {
             let query = parse(empty).unwrap();
-            assert!(query.matches(&attrs("type:task status:working")), "{empty:?}");
+            assert!(
+                query.matches(&attrs("type:issue state:in_progress")),
+                "{empty:?}"
+            );
             assert!(query.matches(&[]), "{empty:?}");
         }
     }
 
     #[test]
     fn matches_attributes() {
-        let query = parse("status:resting criteria:unverified -acked | type:ask open").unwrap();
-        assert!(query.matches(&attrs("status:resting criteria:unverified")));
-        assert!(!query.matches(&attrs("status:resting criteria:unverified acked")));
+        let query = parse("state:review priority:p0 -acked | type:ask open").unwrap();
+        assert!(query.matches(&attrs("state:review priority:p0")));
+        assert!(!query.matches(&attrs("state:review priority:p0 acked")));
         assert!(query.matches(&attrs("type:ask open")));
         assert!(!query.matches(&attrs("type:ask closed")));
     }
@@ -221,9 +221,9 @@ mod tests {
     #[test]
     fn saved_human_query_expands() {
         let human = parse("@human").unwrap();
-        assert!(human.matches(&attrs("type:task status:blocked")));
-        assert!(human.matches(&attrs("type:criterion verdict:inconclusive")));
-        assert!(!human.matches(&attrs("type:task status:working criteria:unverified")));
+        assert!(human.matches(&attrs("type:issue state:waiting_human")));
+        assert!(!human.matches(&attrs("type:issue state:waiting_human acked")));
+        assert!(!human.matches(&attrs("type:issue state:in_progress")));
         assert!(parse("@human -type:ask").is_ok());
     }
 
@@ -238,11 +238,11 @@ mod tests {
             attrs: attrs(a),
         };
         let nodes = [
-            node("t", None, "type:task"),
+            node("t", None, "type:issue"),
             node("a", Some("t"), "type:attempt"),
             node("h", Some("a"), "hit"),
             node("c", Some("t"), "type:criterion"),
-            node("u", None, "type:task"),
+            node("u", None, "type:issue"),
         ];
         let shown: Vec<_> = filter(&nodes, &term("hit"))
             .iter()

@@ -6,6 +6,7 @@ mod query;
 mod store;
 mod view;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{ArgGroup, Parser, Subcommand};
@@ -27,14 +28,14 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     #[command(subcommand)]
-    Task(TaskCommand),
+    Issue(IssueCommand),
     #[command(subcommand)]
     Hypothesis(HypothesisCommand),
     #[command(group(ArgGroup::new("target").required(true).args(["hypothesis", "criterion"])))]
     Verify {
         #[arg(long)]
         hypothesis: Option<String>,
-        #[arg(long, help = "<task-id>#<n>")]
+        #[arg(long, help = "<issue-id>#<n>")]
         criterion: Option<String>,
         #[arg(long, help = "Command that was run")]
         method: String,
@@ -49,8 +50,8 @@ enum Command {
     },
     #[command(subcommand)]
     Ask(AskCommand),
-    #[command(about = "Record that the human saw a task and leaves it until its next attempt")]
-    Ack { task: String },
+    #[command(about = "Record that the human saw an issue and leaves it until its next attempt")]
+    Ack { issue: String },
     #[command(subcommand)]
     Observe(ObserveCommand),
     #[command(about = "Show the nodes matching a query, under their ancestors")]
@@ -72,41 +73,97 @@ enum Command {
     Pane,
     #[command(hide = true)]
     PaneLines { query: String },
-    #[command(about = "Focus the herdr workspace of a task")]
-    Jump { task: String },
+    #[command(about = "Focus the herdr workspace of an issue")]
+    Jump { issue: String },
+}
+
+#[derive(clap::Args)]
+struct IssueArgs {
+    #[arg(long, value_parser = parse_description)]
+    description: Option<String>,
+    #[arg(long, help = "Parent issue id: makes this a sub-issue")]
+    parent: Option<String>,
+    #[arg(long)]
+    blocked_by: Vec<String>,
+    #[arg(long, help = "Assigned agent harness, e.g. claude")]
+    assignee: Option<String>,
+    #[arg(long, requires = "assignee")]
+    assignee_model: Option<String>,
+    #[arg(long, requires = "assignee", help = "Agent session id")]
+    assignee_session: Option<String>,
+    #[arg(long, help = "Worktree checkout; stored as its canonical real path")]
+    worktree_path: Option<PathBuf>,
+    #[arg(long)]
+    priority: Option<Priority>,
+    #[arg(long, value_parser = parse_date, help = "YYYY-MM-DD")]
+    due_date: Option<String>,
+    #[command(flatten)]
+    links: Links,
+}
+
+impl IssueArgs {
+    fn fields(self, title: Option<String>) -> Result<IssueFields, String> {
+        let worktree_path = self
+            .worktree_path
+            .map(|p| {
+                std::fs::canonicalize(&p)
+                    .map(|real| real.to_string_lossy().into_owned())
+                    .map_err(|e| format!("--worktree-path {}: {e}", p.display()))
+            })
+            .transpose()?;
+        Ok(IssueFields {
+            title,
+            description: self.description,
+            parent: self.parent,
+            blocked_by: (!self.blocked_by.is_empty()).then_some(self.blocked_by),
+            assignee: self.assignee.map(|harness| AgentRef {
+                harness,
+                model: self.assignee_model,
+                session: self.assignee_session,
+            }),
+            worktree_path,
+            priority: self.priority,
+            due_date: self.due_date,
+            links: self.links,
+        })
+    }
 }
 
 #[derive(Subcommand)]
-enum TaskCommand {
+enum IssueCommand {
+    #[command(about = "Create an issue; prints its id. The requester is read from HERDR_PANE_ID")]
     Add {
-        #[arg(long)]
-        by: By,
         #[arg(long, value_parser = parse_title)]
         title: String,
-        #[arg(long)]
-        dep: Vec<String>,
-        #[arg(long, required = true)]
-        done_when: Vec<String>,
+        #[arg(long, help = "Completion criterion; a sub-issue may have none")]
+        criterion: Vec<String>,
         #[arg(
             long,
             value_name = "N=COMMAND",
-            help = "Check command for the Nth --done-when"
+            help = "Check command for the Nth --criterion"
         )]
         check: Vec<String>,
         #[command(flatten)]
-        links: Links,
+        fields: Box<IssueArgs>,
     },
-    #[command(about = "Fail if `task add` would reject this title; writes nothing")]
-    CheckTitle {
-        #[arg(value_parser = parse_title)]
-        title: String,
-    },
-    Link {
-        task: String,
-        #[arg(long)]
-        by: By,
+    #[command(about = "Change the given fields of an issue; the others keep their values")]
+    Edit {
+        issue: String,
+        #[arg(long, value_parser = parse_title)]
+        title: Option<String>,
         #[command(flatten)]
-        links: Links,
+        fields: Box<IssueArgs>,
+    },
+    #[command(about = "Mark an issue as being worked on")]
+    Start { issue: String },
+    #[command(about = "Mark an issue as done")]
+    Close { issue: String },
+    #[command(about = "Fail if `issue add` would reject this title or description; writes nothing")]
+    Check {
+        #[arg(long, value_parser = parse_title)]
+        title: Option<String>,
+        #[arg(long, value_parser = parse_description)]
+        description: Option<String>,
     },
 }
 
@@ -125,10 +182,10 @@ enum HypothesisCommand {
 
 #[derive(Subcommand)]
 enum AskCommand {
-    #[command(about = "Ask the human something about a task; prints the ask id")]
+    #[command(about = "Ask the human something about an issue; prints the ask id")]
     Open {
         #[arg(long)]
-        task: String,
+        issue: String,
         ask: String,
     },
     #[command(about = "Record the human's answer, which closes the ask")]
@@ -145,7 +202,7 @@ enum AskCommand {
 enum ObserveCommand {
     Status {
         #[arg(long)]
-        task: String,
+        issue: String,
         #[arg(long)]
         pane: String,
         #[arg(long)]
@@ -154,12 +211,12 @@ enum ObserveCommand {
     },
     Pr {
         #[arg(long)]
-        task: String,
+        issue: String,
         state: PrState,
     },
     Worktree {
         #[arg(long)]
-        task: String,
+        issue: String,
         #[arg(action = clap::ArgAction::Set)]
         present: bool,
     },
@@ -179,7 +236,7 @@ fn criteria(texts: Vec<String>, checks: Vec<String>) -> Result<Vec<Criterion>, S
             .ok()
             .and_then(|n| n.checked_sub(1))
             .and_then(|i| criteria.get_mut(i))
-            .ok_or(format!("--check {check}: no --done-when number {n}"))?;
+            .ok_or(format!("--check {check}: no --criterion number {n}"))?;
         criterion.check = Some(command.into());
     }
     Ok(criteria)
@@ -187,24 +244,44 @@ fn criteria(texts: Vec<String>, checks: Vec<String>) -> Result<Vec<Criterion>, S
 
 fn event(command: Command) -> Result<(By, Body), String> {
     use Body::*;
+    let requester = || {
+        let requested_by = ingest::requester()?;
+        let by = match requested_by {
+            Requester::Human => By::Human,
+            Requester::Agent(_) => By::Agent,
+        };
+        Ok::<_, String>((by, requested_by))
+    };
     Ok(match command {
-        Command::Task(TaskCommand::Add {
-            by,
+        Command::Issue(IssueCommand::Add {
             title,
-            dep,
-            done_when,
+            criterion,
             check,
-            links,
+            fields,
+        }) => {
+            let (by, requested_by) = requester()?;
+            (
+                by,
+                IssueCreated {
+                    requested_by,
+                    completion_criteria: criteria(criterion, check)?,
+                    fields: (*fields).fields(Some(title))?,
+                },
+            )
+        }
+        Command::Issue(IssueCommand::Edit {
+            issue,
+            title,
+            fields,
         }) => (
-            by,
-            TaskCreated {
-                title,
-                deps: dep,
-                done_when: criteria(done_when, check)?,
-                links,
+            requester()?.0,
+            IssueEdited {
+                issue,
+                fields: (*fields).fields(title)?,
             },
         ),
-        Command::Task(TaskCommand::Link { task, by, links }) => (by, TaskLinked { task, links }),
+        Command::Issue(IssueCommand::Start { issue }) => (requester()?.0, IssueStarted { issue }),
+        Command::Issue(IssueCommand::Close { issue }) => (requester()?.0, IssueClosed { issue }),
         Command::Hypothesis(HypothesisCommand::Add { statement, attempt }) => {
             (By::Agent, HypothesisStated { attempt, statement })
         }
@@ -233,30 +310,30 @@ fn event(command: Command) -> Result<(By, Body), String> {
                 reason,
             },
         ),
-        Command::Ask(AskCommand::Open { task, ask }) => (By::Agent, AskOpened { task, ask }),
+        Command::Ask(AskCommand::Open { issue, ask }) => (By::Agent, AskOpened { issue, ask }),
         Command::Ask(AskCommand::Answer { ask, by, answer }) => (by, AskAnswered { ask, answer }),
-        Command::Ack { task } => (By::Human, Acked { task }),
+        Command::Ack { issue } => (By::Human, Acked { issue }),
         Command::Observe(ObserveCommand::Status {
-            task,
+            issue,
             pane,
             agent,
             status,
         }) => (
             By::Ingest,
             AgentStatusObserved {
-                task,
+                issue,
                 pane,
                 agent,
                 status,
             },
         ),
-        Command::Observe(ObserveCommand::Pr { task, state }) => {
-            (By::Ingest, PrObserved { task, state })
+        Command::Observe(ObserveCommand::Pr { issue, state }) => {
+            (By::Ingest, PrObserved { issue, state })
         }
-        Command::Observe(ObserveCommand::Worktree { task, present }) => {
-            (By::Ingest, WorktreeObserved { task, present })
+        Command::Observe(ObserveCommand::Worktree { issue, present }) => {
+            (By::Ingest, WorktreeObserved { issue, present })
         }
-        Command::Task(TaskCommand::CheckTitle { .. })
+        Command::Issue(IssueCommand::Check { .. })
         | Command::Query { .. }
         | Command::State
         | Command::Hook
@@ -274,7 +351,7 @@ fn run(command: Command) -> Result<(), String> {
     if let Command::OpenPane = command {
         return view::open();
     }
-    if let Command::Task(TaskCommand::CheckTitle { .. }) = command {
+    if let Command::Issue(IssueCommand::Check { .. }) = command {
         return Ok(());
     }
     let mut store = Store::open(&database_path()?)?;
@@ -285,7 +362,7 @@ fn run(command: Command) -> Result<(), String> {
             json: as_json,
         } => {
             let query = query::parse(&query)?;
-            let nodes = State::fold(&store.events()?)?.nodes();
+            let nodes = State::fold(&store.events()?)?.nodes(view::today());
             let shown = query::filter(&nodes, &query);
             if as_json {
                 let listed: Vec<_> = shown
@@ -307,7 +384,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Reconcile => ingest::reconcile(&mut store, None)?,
         Command::Pane => view::pane(&mut store)?,
         Command::PaneLines { query } => view::print_lines(&store, &query),
-        Command::Jump { task } => view::jump(&store, &task)?,
+        Command::Jump { issue } => view::jump(&store, &issue)?,
         write => {
             let (by, body) = event(write)?;
             if let Some(id) = store.append(by, body)? {

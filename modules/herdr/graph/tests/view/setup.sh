@@ -18,11 +18,11 @@ git init -q -b main "$root/repo"
 git -C "$root/repo" -c user.name=demo -c user.email=demo@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init
 
 export XDG_STATE_HOME="$root/state"
-blocked="$("$bin" task add --by agent --title "Fix the login redirect" --done-when "login e2e passes" --branch demo-blocked)"
-"$bin" ask open --task "$blocked" "Which callback URL should prod use?" >/dev/null
-"$bin" observe status --task "$blocked" --pane w99:p1 blocked >/dev/null
-working="$("$bin" task add --by agent --title "Bump flake inputs" --done-when "all profiles build" --branch demo-working)"
-"$bin" observe status --task "$working" --pane w98:p1 working >/dev/null
+blocked="$(env -u HERDR_PANE_ID "$bin" issue add --title "Fix the login redirect" --criterion "login e2e passes" --branch demo-blocked)"
+"$bin" ask open --issue "$blocked" "Which callback URL should prod use?" >/dev/null
+"$bin" observe status --issue "$blocked" --pane w99:p1 blocked >/dev/null
+working="$(env -u HERDR_PANE_ID "$bin" issue add --title "Bump flake inputs" --criterion "all profiles build" --branch demo-working)"
+"$bin" observe status --issue "$working" --pane w98:p1 working >/dev/null
 
 printf 'export GRAPH_DEMO_ROOT=%q\n' "$root"
 printf 'export GRAPH_DEMO_REPO=%q\n' "$root/repo"

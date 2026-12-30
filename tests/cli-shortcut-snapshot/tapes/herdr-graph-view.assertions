@@ -1,4 +1,3 @@
 query> @human
-enter: jump to workspace  ctrl-x: ack task
-  Fix the login redirect  \[type:task
-\*   Which callback URL should prod use\?
+enter: jump to workspace  ctrl-x: ack issue
+\* Fix the login redirect  \[type:issue state:waiting_human

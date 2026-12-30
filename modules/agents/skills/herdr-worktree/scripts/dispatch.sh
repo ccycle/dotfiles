@@ -3,8 +3,8 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--summary <text>] [--allow-overlap]
-       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--summary <text>] [--allow-overlap]
+Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--priority p0..p3] [--summary <text>] [--allow-overlap]
+       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--priority p0..p3] [--summary <text>] [--allow-overlap]
        dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
@@ -31,15 +31,19 @@ from them.
   --weight <w>     Instead of --kind and --model, let route.sh pick both from
                    the remaining agent quota in the local Prometheus; prints
                    each candidate's quota to stderr.
+  --priority <p>   herdr-graph issue priority (p0..p3); herdr-graph's default when omitted.
   --summary <text> Optional one-line summary recorded in herdr-attachments.
   --allow-overlap  Create the worktree even when the prompt names a file another
                    open, unmerged worktree's branch changes since --base. Without it,
                    that overlap refuses the dispatch and names the branches.
 
-When herdr-graph is installed, a new worktree is also registered as a task, so
-the prompt needs a line `Done when:` followed by a list; without one the
+When herdr-graph is installed, a new worktree is also registered as an issue,
+so the prompt needs a line `Done when:` followed by a list; without one the
 dispatch is refused before anything is created. The same holds for a first
-"# " heading longer than herdr-graph allows for a task title.
+"# " heading longer than herdr-graph allows for an issue title, or a first
+paragraph after it longer than it allows for a description. The issue is
+assigned to the started agent, and the prompt tells the agent its issue id and
+to split its work into sub-issues.
 EOF
 }
 
@@ -48,7 +52,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model='' into='' summary='' weight='' allow_overlap=''
+name='' prompt_file='' base='' kind='' model='' into='' summary='' weight='' allow_overlap='' priority=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -59,6 +63,7 @@ while [ $# -gt 0 ]; do
   --into) into=${2:?--into needs a value} ;;
   --summary) summary=${2:?--summary needs a value} ;;
   --weight) weight=${2:?--weight needs a value} ;;
+  --priority) priority=${2:?--priority needs a value} ;;
   --allow-overlap)
     allow_overlap=1
     shift
@@ -141,7 +146,7 @@ branch_merged() {
 }
 
 if [ -n "$into" ]; then
-  for v in name base kind model summary weight allow_overlap; do
+  for v in name base kind model summary weight allow_overlap priority; do
     [ -z "${!v}" ] || die "--into cannot be combined with --${v}"
   done
   path=$(herdr worktree list | jq -er --arg b "$into" '[.result.worktrees[] | select(.branch == $b) | .path] | first // empty') ||
@@ -191,17 +196,26 @@ if [ -n "$overlaps" ] && [ -z "$allow_overlap" ]; then
   die "send it to that worktree with --into <branch>, or rerun with --allow-overlap if the work is unrelated"
 fi
 
-criteria=()
+first_paragraph() {
+  awk '!heading && /^# / { heading = 1; next } heading && NF { text = text (text == "" ? "" : " ") $0; next } heading && text != "" { exit } END { print text }' "$prompt_file"
+}
+
+issue_args=()
 if command -v herdr-graph >/dev/null 2>&1; then
   while IFS= read -r item; do
-    criteria+=(--done-when "$item")
+    issue_args+=(--criterion "$item")
   done < <(done_when_items)
-  [ ${#criteria[@]} -gt 0 ] ||
-    die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graph can register the task"
+  [ ${#issue_args[@]} -gt 0 ] ||
+    die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so herdr-graph can register the issue"
   title=$(sed -n 's/^# //p' "$prompt_file" | head -n 1)
-  title=${title:-$name}
-  herdr-graph task check-title "$title" ||
-    die "herdr-graph refused the task title (the first \"# \" heading), nothing was created; if it does not know check-title, the installed herdr-graph is older than this script: rebuild"
+  issue_args+=(--title "${title:-$name}")
+  description=$(first_paragraph)
+  [ -z "$description" ] || issue_args+=(--description "$description")
+  [ -z "$priority" ] || issue_args+=(--priority "$priority")
+  herdr-graph issue check --title "${title:-$name}" ${description:+--description "$description"} ||
+    die "herdr-graph refused the issue title (the first \"# \" heading) or description (the paragraph after it), nothing was created; if it does not know \"issue check\", the installed herdr-graph is older than this script: rebuild"
+elif [ -n "$priority" ]; then
+  die "--priority needs herdr-graph, which is not installed"
 fi
 
 main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
@@ -214,13 +228,17 @@ created_json=$(herdr worktree create --cwd "$main_checkout" --base "$base" \
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
 ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 
-if [ ${#criteria[@]} -gt 0 ]; then
-  [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the task of $name is not registered"
+issue=''
+if [ ${#issue_args[@]} -gt 0 ]; then
+  [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the issue of $name is not registered"
+  worktree_path=$(jq -er '.result.worktree.path' <<<"$created_json") ||
+    die "herdr worktree create returned no worktree path; the issue of $name is not registered"
   repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
-  task=$(herdr-graph task add --by agent --title "$title" "${criteria[@]}" \
+  issue=$(herdr-graph issue add "${issue_args[@]}" --worktree-path "$worktree_path" \
     --repo "$repo_key" --branch "$name" --workspace "$ws_id") &&
-    herdr-graph observe worktree --task "$task" true >/dev/null ||
-    die "herdr-graph could not register the task of $name; its worktree exists in pane $pane_id but no agent was started"
+    herdr-graph observe worktree --issue "$issue" true >/dev/null ||
+    die "herdr-graph could not register the issue of $name; its worktree exists in pane $pane_id but no agent was started"
+  prompt+=$(printf '\n\nYour herdr-graph issue is %s. Before you start, split your work into sub-issues, one per step, with `herdr-graph issue add --parent %s --title <step>`; mark each with `herdr-graph issue start <id>` when you begin it and `herdr-graph issue close <id>` when it is finished.' "$issue" "$issue")
 fi
 
 if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then
@@ -241,7 +259,14 @@ fi
 agent_args=()
 [ "$kind" != opencode ] || agent_args+=(--auto)
 [ -z "$model" ] || agent_args+=(--model "$model")
-herdr agent start "$name" --kind "$kind" --pane "$pane_id" ${agent_args[@]+-- "${agent_args[@]}"}
+started_json=$(herdr agent start "$name" --kind "$kind" --pane "$pane_id" ${agent_args[@]+-- "${agent_args[@]}"})
+if [ -n "$issue" ]; then
+  harness=$(jq -er '.result.agent.agent' <<<"$started_json") ||
+    die "herdr agent start returned no agent kind for $name; its issue $issue has no assignee"
+  session=$(jq -r '.result.agent.agent_session.value // empty' <<<"$started_json")
+  herdr-graph issue edit "$issue" --assignee "$harness" ${model:+--assignee-model "$model"} ${session:+--assignee-session "$session"} >/dev/null ||
+    die "herdr-graph could not assign issue $issue to agent $name"
+fi
 
 deliver "$name" "$prompt" ||
   die "agent $name (kind $kind) in pane $pane_id did not receive the prompt; inspect it with: herdr agent read $name"

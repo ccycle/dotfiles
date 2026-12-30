@@ -43,6 +43,15 @@ words!(PrState {
     Merged,
     Closed
 });
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    P0,
+    P1,
+    #[default]
+    P2,
+    P3,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 pub enum Verdict {
@@ -80,29 +89,86 @@ pub enum Target {
 }
 
 pub const MAX_TITLE_CHARS: usize = 64;
+pub const MAX_DESCRIPTION_CHARS: usize = 1024;
 
-pub fn parse_title(title: &str) -> Result<String, String> {
-    let length = title.chars().count();
-    if length > MAX_TITLE_CHARS {
+fn limited(what: &str, text: &str, limit: usize, hint: &str) -> Result<String, String> {
+    let length = text.chars().count();
+    if length > limit {
         return Err(format!(
-            "title is {length} characters, the limit is {MAX_TITLE_CHARS}; shorten the title and put details in the prompt body or the completion criteria"
+            "{what} is {length} characters, the limit is {limit}; {hint}"
         ));
     }
-    Ok(title.into())
+    Ok(text.into())
+}
+
+pub fn parse_title(title: &str) -> Result<String, String> {
+    limited(
+        "title",
+        title,
+        MAX_TITLE_CHARS,
+        "shorten the title and put details in the description or the completion criteria",
+    )
+}
+
+pub fn parse_description(description: &str) -> Result<String, String> {
+    limited(
+        "description",
+        description,
+        MAX_DESCRIPTION_CHARS,
+        "shorten the description and put details in sub-issues or the completion criteria",
+    )
+}
+
+pub fn parse_date(date: &str) -> Result<String, String> {
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map(|_| date.into())
+        .map_err(|e| format!("{date}: expected an ISO date YYYY-MM-DD ({e})"))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentRef {
+    pub harness: String,
+    pub model: Option<String>,
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Requester {
+    Human,
+    Agent(AgentRef),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IssueFields {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub parent: Option<String>,
+    pub blocked_by: Option<Vec<String>>,
+    pub assignee: Option<AgentRef>,
+    pub worktree_path: Option<String>,
+    pub priority: Option<Priority>,
+    pub due_date: Option<String>,
+    pub links: Links,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "body", rename_all = "snake_case")]
 pub enum Body {
-    TaskCreated {
-        title: String,
-        deps: Vec<String>,
-        done_when: Vec<Criterion>,
-        links: Links,
+    IssueCreated {
+        requested_by: Requester,
+        completion_criteria: Vec<Criterion>,
+        fields: IssueFields,
     },
-    TaskLinked {
-        task: String,
-        links: Links,
+    IssueEdited {
+        issue: String,
+        fields: IssueFields,
+    },
+    IssueStarted {
+        issue: String,
+    },
+    IssueClosed {
+        issue: String,
     },
     HypothesisStated {
         attempt: String,
@@ -121,7 +187,7 @@ pub enum Body {
         reason: Option<String>,
     },
     AskOpened {
-        task: String,
+        issue: String,
         ask: String,
     },
     AskAnswered {
@@ -129,20 +195,20 @@ pub enum Body {
         answer: String,
     },
     Acked {
-        task: String,
+        issue: String,
     },
     AgentStatusObserved {
-        task: String,
+        issue: String,
         pane: String,
         agent: Option<String>,
         status: AgentStatus,
     },
     PrObserved {
-        task: String,
+        issue: String,
         state: PrState,
     },
     WorktreeObserved {
-        task: String,
+        issue: String,
         present: bool,
     },
     Nudged {

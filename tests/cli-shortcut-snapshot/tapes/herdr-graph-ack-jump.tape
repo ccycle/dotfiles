@@ -6,9 +6,9 @@ run_line 'herdr plugin link "$GRAPH_DEMO_ROOT/plugin" >/dev/null && herdr worktr
 settle
 prefix
 keys ctrl+g
-wait_screen 'Which callback URL' 30
+wait_screen 'Fix the login redirect' 30
 keys ctrl+u
-type_text 'type:task'
+type_text 'type:issue'
 wait_screen 'Bump flake inputs' 15
 keys ctrl+x
 keys ctrl+u

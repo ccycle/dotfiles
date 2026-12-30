@@ -45,8 +45,10 @@ For each task:
 The prompt file should:
 
 - Include the full task description
-- Keep the first `# ` heading at most 64 characters: it becomes the task title, and `dispatch.sh` refuses a longer one where `herdr-graph` is installed
-- End with a line `Done when:` followed by one `- ` item per checkable completion criterion; `dispatch.sh` registers them as the task's criteria and refuses a prompt without them where `herdr-graph` is installed
+- Keep the first `# ` heading at most 64 characters: it becomes the herdr-graph issue title, and `dispatch.sh` refuses a longer one where `herdr-graph` is installed
+- Follow the heading with a one-paragraph problem statement of at most 1024 characters: it becomes the issue description, and `dispatch.sh` refuses a longer one
+- End with a line `Done when:` followed by one `- ` item per checkable completion criterion; `dispatch.sh` registers them as the issue's completion criteria and refuses a prompt without them where `herdr-graph` is installed
+- Do not write sub-issues into the prompt: `dispatch.sh` assigns the issue to the started agent and tells it its issue id, to split its work into sub-issues with `herdr-graph issue add --parent <id>`, and to mark each with `herdr-graph issue start` and `herdr-graph issue close`
 - Use RELATIVE paths only (never absolute paths, since each worktree has its own
   root directory)
 - Be specific about what the agent should accomplish
@@ -147,10 +149,11 @@ For each task, after writing the prompt file, run from the current directory:
 
 ```bash
 ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <worktree-name> --prompt-file "$tmpfile" \
-  --base <base> (--kind <kind> [--model <id>] | --weight light|heavy)
+  --base <base> (--kind <kind> [--model <id>] | --weight light|heavy) [--priority p0|p1|p2|p3]
 ```
 
 `<base>` is the ref chosen in "Choosing the base".
+Pass `--priority` only when the user stated an urgency; herdr-graph defaults to `p2`.
 
 When the user gave `--kind` (and optionally `--model`), pass them.
 Otherwise pass `--weight` and let `dispatch.sh` pick the agent and model from the remaining quota (`route.sh --help` has the rules):

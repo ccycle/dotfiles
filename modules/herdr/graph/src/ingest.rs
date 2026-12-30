@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config;
-use crate::event::{AgentStatus, Body, By, Links, PrState};
-use crate::fold::{State, Task};
+use crate::event::{AgentRef, AgentStatus, Body, By, IssueFields, Links, PrState, Requester};
+use crate::fold::{Issue, State};
 use crate::store::Store;
 
 #[derive(Deserialize)]
@@ -37,6 +37,13 @@ struct Agent {
     workspace_id: String,
     agent: Option<String>,
     agent_status: AgentStatus,
+    model: Option<String>,
+    agent_session: Option<Session>,
+}
+
+#[derive(Deserialize)]
+struct Session {
+    value: String,
 }
 
 #[derive(Deserialize)]
@@ -96,14 +103,14 @@ pub(crate) fn workspaces() -> Result<Vec<Workspace>, String> {
 pub(crate) fn owner(state: &State, workspace: &Workspace) -> Result<Option<String>, String> {
     let id = Some(workspace.workspace_id.as_str());
     let Some(checkout) = &workspace.worktree else {
-        return Ok(state.task_for(None, None, id).map(Into::into));
+        return Ok(state.issue_for(None, None, id).map(Into::into));
     };
     let branch = worktrees(&checkout.checkout_path)?
         .into_iter()
         .find(|w| w.path == checkout.checkout_path)
         .and_then(|w| w.branch);
     Ok(state
-        .task_for(Some(&checkout.repo_key), branch.as_deref(), id)
+        .issue_for(Some(&checkout.repo_key), branch.as_deref(), id)
         .map(Into::into))
 }
 
@@ -117,16 +124,16 @@ fn observe(store: &mut Store, body: Body) -> Result<(), String> {
 
 fn gone(store: &mut Store, which: impl Fn(&str, &str) -> bool) -> Result<(), String> {
     let lost: Vec<(String, String)> = state(store)?
-        .tasks
+        .issues
         .iter()
-        .flat_map(|(id, task)| task.panes.keys().map(move |pane| (id, pane)))
+        .flat_map(|(id, issue)| issue.panes.keys().map(move |pane| (id, pane)))
         .filter(|(id, pane)| which(id, pane))
         .map(|(id, pane)| (id.clone(), pane.clone()))
         .collect();
-    for (task, pane) in lost {
+    for (issue, pane) in lost {
         let status = AgentStatus::Unknown;
         let body = Body::AgentStatusObserved {
-            task,
+            issue,
             pane,
             agent: None,
             status,
@@ -145,31 +152,31 @@ fn worktree_event(
     let state = state(store)?;
     let repo = workspace.worktree.as_ref().map(|c| c.repo_key.as_str());
     let id = Some(workspace.workspace_id.as_str());
-    let Some(task) = state.task_for(repo, worktree.branch.as_deref(), id) else {
+    let Some(issue) = state.issue_for(repo, worktree.branch.as_deref(), id) else {
         return Ok(());
     };
-    let task = task.to_string();
+    let issue = issue.to_string();
     let mut linked = Ok(());
     if !present {
-        gone(store, |owner, _| owner == task)?;
+        gone(store, |owner, _| owner == issue)?;
         linked = link_removed(
             store,
-            &task,
-            &state.tasks[&task],
+            &issue,
+            &state.issues[&issue],
             workspace.worktree.as_ref(),
         );
     }
-    observe(store, Body::WorktreeObserved { task, present })?;
+    observe(store, Body::WorktreeObserved { issue, present })?;
     linked
 }
 
 fn link_removed(
     store: &mut Store,
     id: &str,
-    task: &Task,
+    issue: &Issue,
     checkout: Option<&Checkout>,
 ) -> Result<(), String> {
-    let links = &task.links;
+    let links = &issue.links;
     let (None, Some(repo), Some(branch)) = (&links.pr, &links.repo, &links.branch) else {
         return Ok(());
     };
@@ -201,8 +208,12 @@ fn link_pr(
             pr: Some(url.clone()),
             ..Links::default()
         };
-        let task = id.into();
-        observe(store, Body::TaskLinked { task, links })?;
+        let issue = id.into();
+        let fields = IssueFields {
+            links,
+            ..IssueFields::default()
+        };
+        observe(store, Body::IssueEdited { issue, fields })?;
     }
     Ok(found)
 }
@@ -221,13 +232,13 @@ fn observe_pr(
         herdr_pr_state::PrState::Merged => PrState::Merged,
         herdr_pr_state::PrState::Closed => PrState::Closed,
     };
-    let task = id.into();
-    observe(store, Body::PrObserved { task, state })
+    let issue = id.into();
+    observe(store, Body::PrObserved { issue, state })
 }
 
-fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
+fn nudge(store: &mut Store, issue: &str, pane: &str) -> Result<(), String> {
     let state = state(store)?;
-    let Some((attempt, unverified)) = state.nudge(task, pane) else {
+    let Some((attempt, unverified)) = state.nudge(issue, pane) else {
         return Ok(());
     };
     let commands: Vec<String> = unverified
@@ -241,7 +252,7 @@ fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
         })
         .collect();
     let text = format!(
-        "herdr-graph: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graph ask open --task {task} '<question>' and stop.",
+        "herdr-graph: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graph ask open --issue {issue} '<question>' and stop.",
         commands.join("; ")
     );
     let body = Body::Nudged {
@@ -259,6 +270,26 @@ fn nudge(store: &mut Store, task: &str, pane: &str) -> Result<(), String> {
         )),
         None => Err(format!("herdr agent prompt {pane}: did not run")),
     }
+}
+
+pub fn requester() -> Result<Requester, String> {
+    let Some(pane) = env::var("HERDR_PANE_ID").ok().filter(|p| !p.is_empty()) else {
+        return Ok(Requester::Human);
+    };
+    let agents: Vec<Agent> = herdr(&["agent", "list"], "agents")?;
+    Ok(match agents.into_iter().find(|a| a.pane_id == pane) {
+        Some(Agent {
+            agent: Some(harness),
+            model,
+            agent_session,
+            ..
+        }) => Requester::Agent(AgentRef {
+            harness,
+            model,
+            session: agent_session.map(|s| s.value),
+        }),
+        _ => Requester::Human,
+    })
 }
 
 pub fn hook(store: &mut Store) -> Result<(), String> {
@@ -280,17 +311,17 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             else {
                 return Ok(());
             };
-            let Some(task) = owner(&state(store)?, &workspace)? else {
+            let Some(issue) = owner(&state(store)?, &workspace)? else {
                 return Ok(());
             };
             let body = Body::AgentStatusObserved {
-                task: task.clone(),
+                issue: issue.clone(),
                 pane: pane_id.clone(),
                 agent,
                 status: agent_status,
             };
             observe(store, body)?;
-            nudge(store, &task, &pane_id)
+            nudge(store, &issue, &pane_id)
         }
         HerdrEvent::PaneClosed { pane_id } | HerdrEvent::PaneExited { pane_id } => {
             gone(store, |_, pane| pane == pane_id)
@@ -318,7 +349,7 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
 pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), String> {
     let forges = config::load()?.forges;
     let before = state(store)?;
-    if before.tasks.is_empty() {
+    if before.issues.is_empty() {
         return Ok(());
     }
     let mut owners = BTreeMap::new();
@@ -328,21 +359,21 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
             continue;
         }
         match owner(&before, &workspace) {
-            Ok(Some(task)) => {
-                owners.insert(workspace.workspace_id, (task, workspace.worktree));
+            Ok(Some(issue)) => {
+                owners.insert(workspace.workspace_id, (issue, workspace.worktree));
             }
             Ok(None) => {}
             Err(e) => failures.push(format!("workspace {}: {e}", workspace.workspace_id)),
         }
     }
     let selected: BTreeSet<String> = match only_workspace {
-        Some(_) => owners.values().map(|(task, _)| task.clone()).collect(),
+        Some(_) => owners.values().map(|(issue, _)| issue.clone()).collect(),
         None => before
-            .tasks
+            .issues
             .iter()
             .filter(|(id, t)| {
                 let links = &t.links;
-                let current = before.task_for(
+                let current = before.issue_for(
                     links.repo.as_deref(),
                     links.branch.as_deref(),
                     links.workspace.as_deref(),
@@ -356,15 +387,15 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
         return joined(failures);
     }
     let agents: Vec<Agent> = herdr(&["agent", "list"], "agents")?;
-    failures.extend(selected.iter().filter_map(|task| {
+    failures.extend(selected.iter().filter_map(|issue| {
         let workspaces: BTreeMap<&str, Option<&Checkout>> = owners
             .iter()
-            .filter(|(_, (owner, _))| owner == task)
+            .filter(|(_, (owner, _))| owner == issue)
             .map(|(id, (_, checkout))| (id.as_str(), checkout.as_ref()))
             .collect();
-        reconcile_task(store, &before, task, &workspaces, &agents, &forges)
+        reconcile_issue(store, &before, issue, &workspaces, &agents, &forges)
             .err()
-            .map(|e| format!("task {task}: {e}"))
+            .map(|e| format!("issue {issue}: {e}"))
     }));
     joined(failures)
 }
@@ -377,7 +408,7 @@ fn joined(failures: Vec<String>) -> Result<(), String> {
     }
 }
 
-fn reconcile_task(
+fn reconcile_issue(
     store: &mut Store,
     before: &State,
     id: &str,
@@ -385,14 +416,14 @@ fn reconcile_task(
     agents: &[Agent],
     forges: &BTreeMap<String, ForgeConfig>,
 ) -> Result<(), String> {
-    let task = &before.tasks[id];
+    let issue = &before.issues[id];
     let live: Vec<&Agent> = agents
         .iter()
         .filter(|a| workspaces.contains_key(a.workspace_id.as_str()))
         .collect();
     for agent in &live {
         let body = Body::AgentStatusObserved {
-            task: id.into(),
+            issue: id.into(),
             pane: agent.pane_id.clone(),
             agent: agent.agent.clone(),
             status: agent.agent_status,
@@ -403,19 +434,19 @@ fn reconcile_task(
         owner == id && !agents.iter().any(|a| a.pane_id == pane)
     })?;
     let checkout = workspaces.values().flatten().next();
-    let mut pr = Ok(task.links.pr.clone());
-    if let (Some(repo), Some(branch)) = (&task.links.repo, &task.links.branch) {
+    let mut pr = Ok(issue.links.pr.clone());
+    if let (Some(repo), Some(branch)) = (&issue.links.repo, &issue.links.branch) {
         let root = repo_root(repo, checkout.copied());
         let present = worktrees(root)?
             .iter()
             .any(|w| w.branch.as_ref() == Some(branch));
-        if present && task.links.pr.is_none() {
+        if present && issue.links.pr.is_none() {
             pr = link_pr(store, id, root, branch, forges);
         }
-        let task = id.into();
-        observe(store, Body::WorktreeObserved { task, present })?;
+        let issue = id.into();
+        observe(store, Body::WorktreeObserved { issue, present })?;
     }
-    let landed = matches!(task.pr_state, Some(PrState::Merged | PrState::Closed));
+    let landed = matches!(issue.pr_state, Some(PrState::Merged | PrState::Closed));
     if let Some(url) = pr?.as_deref().filter(|_| !landed) {
         let dir = checkout.map(|c| Path::new(&c.checkout_path));
         observe_pr(store, id, url, dir, forges)?;

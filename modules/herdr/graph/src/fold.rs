@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use chrono::NaiveDate;
 use serde::Serialize;
 
 use crate::event::*;
@@ -13,21 +14,40 @@ pub struct CriterionState {
 }
 
 #[derive(Debug, Serialize)]
-pub struct Task {
+pub struct Issue {
     pub title: String,
-    pub deps: Vec<String>,
-    pub done_when: Vec<CriterionState>,
+    pub description: Option<String>,
+    pub requested_by: Requester,
+    pub completion_criteria: Vec<CriterionState>,
+    pub parent: Option<String>,
+    pub blocked_by: Vec<String>,
+    pub assignee: Option<AgentRef>,
+    pub worktree_path: Option<String>,
+    pub priority: Priority,
+    pub due_date: Option<String>,
     pub links: Links,
-    pub complete: bool,
+    pub started: bool,
+    pub closed: bool,
     pub pr_state: Option<PrState>,
     pub worktree_present: Option<bool>,
     pub panes: BTreeMap<String, AgentStatus>,
     pub acked: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueState {
+    Todo,
+    InProgress,
+    WaitingHuman,
+    Review,
+    Done,
+    Stale,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Attempt {
-    pub task: String,
+    pub issue: String,
     pub agent: Option<String>,
     pub pane: String,
     pub cause: Cause,
@@ -39,7 +59,7 @@ pub struct Attempt {
 
 #[derive(Debug, Serialize)]
 pub struct Hypothesis {
-    pub task: String,
+    pub issue: String,
     pub attempt: String,
     pub statement: String,
     pub status: HypothesisStatus,
@@ -57,7 +77,7 @@ pub struct Verification {
 
 #[derive(Debug, Serialize)]
 pub struct Ask {
-    pub task: String,
+    pub issue: String,
     pub ask: String,
     pub answer: Option<String>,
 }
@@ -74,7 +94,7 @@ pub struct Node {
 
 #[derive(Debug, Default, Serialize)]
 pub struct State {
-    pub tasks: BTreeMap<String, Task>,
+    pub issues: BTreeMap<String, Issue>,
     pub attempts: BTreeMap<String, Attempt>,
     pub hypotheses: BTreeMap<String, Hypothesis>,
     pub verifications: BTreeMap<String, Verification>,
@@ -99,21 +119,8 @@ fn node(id: &str, parent: Option<&str>, depth: usize, label: String, attrs: Vec<
     }
 }
 
-fn status_word(panes: &BTreeMap<String, AgentStatus>) -> &'static str {
-    let any = |wanted: &[AgentStatus]| panes.values().any(|s| wanted.contains(s));
-    if any(&[AgentStatus::Blocked]) {
-        "blocked"
-    } else if any(&[AgentStatus::Working]) {
-        "working"
-    } else if any(&[AgentStatus::Idle, AgentStatus::Done]) {
-        "resting"
-    } else {
-        "unknown"
-    }
-}
-
-fn criterion_task(id: &str) -> &str {
-    id.split_once('#').map_or(id, |(task, _)| task)
+fn criterion_issue(id: &str) -> &str {
+    id.split_once('#').map_or(id, |(issue, _)| issue)
 }
 
 impl State {
@@ -127,29 +134,96 @@ impl State {
         Ok(state)
     }
 
-    fn task(&self, id: &str) -> Result<&Task, String> {
-        self.tasks.get(id).ok_or(format!("unknown task {id}"))
+    fn issue(&self, id: &str) -> Result<&Issue, String> {
+        self.issues.get(id).ok_or(format!("unknown issue {id}"))
     }
 
-    fn task_mut(&mut self, id: &str) -> Result<&mut Task, String> {
-        self.tasks.get_mut(id).ok_or(format!("unknown task {id}"))
+    fn issue_mut(&mut self, id: &str) -> Result<&mut Issue, String> {
+        self.issues.get_mut(id).ok_or(format!("unknown issue {id}"))
+    }
+
+    fn reaches(&self, from: &str, to: &str, next: fn(&Issue) -> Vec<&str>) -> bool {
+        let mut seen = vec![];
+        let mut queue = vec![from];
+        while let Some(id) = queue.pop() {
+            if id == to {
+                return true;
+            }
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            queue.extend(self.issues.get(id).map_or(vec![], next));
+        }
+        false
+    }
+
+    fn edit(&mut self, id: &str, fields: &IssueFields) -> Result<(), String> {
+        if let Some(parent) = &fields.parent {
+            self.issue(parent)?;
+            if self.reaches(parent, id, |i| i.parent.as_deref().into_iter().collect()) {
+                return Err(format!("parent {parent} would make {id} its own ancestor"));
+            }
+        }
+        for blocker in fields.blocked_by.iter().flatten() {
+            self.issue(blocker)?;
+            if self.reaches(blocker, id, |i| {
+                i.blocked_by.iter().map(String::as_str).collect()
+            }) {
+                return Err(format!("{blocker} blocking {id} would form a cycle"));
+            }
+        }
+        let inherited = fields
+            .parent
+            .as_ref()
+            .and_then(|p| self.issues[p].worktree_path.clone());
+        let issue = self.issue_mut(id)?;
+        let set = |old: &mut Option<String>, new: &Option<String>| {
+            if new.is_some() {
+                old.clone_from(new);
+            }
+        };
+        if let Some(title) = &fields.title {
+            issue.title.clone_from(title);
+        }
+        set(&mut issue.description, &fields.description);
+        set(&mut issue.parent, &fields.parent);
+        set(&mut issue.worktree_path, &fields.worktree_path);
+        if issue.worktree_path.is_none() {
+            issue.worktree_path = inherited;
+        }
+        set(&mut issue.due_date, &fields.due_date);
+        if let Some(blocked_by) = &fields.blocked_by {
+            issue.blocked_by.clone_from(blocked_by);
+        }
+        if let Some(assignee) = &fields.assignee {
+            issue.assignee = Some(assignee.clone());
+        }
+        if let Some(priority) = fields.priority {
+            issue.priority = priority;
+        }
+        let (old, new) = (&mut issue.links, &fields.links);
+        set(&mut old.repo, &new.repo);
+        set(&mut old.branch, &new.branch);
+        set(&mut old.pr, &new.pr);
+        set(&mut old.workspace, &new.workspace);
+        Ok(())
     }
 
     pub fn apply(&mut self, event: &Event) -> Result<(), String> {
         match &event.body {
-            Body::TaskCreated {
-                title,
-                deps,
-                done_when,
-                links,
+            Body::IssueCreated {
+                requested_by,
+                completion_criteria,
+                fields,
             } => {
-                if done_when.is_empty() {
-                    return Err("a task needs at least one completion criterion".into());
+                let title = fields.title.clone().ok_or("an issue needs a title")?;
+                if fields.parent.is_none() && completion_criteria.is_empty() {
+                    return Err(
+                        "an issue without a parent needs at least one completion criterion".into(),
+                    );
                 }
-                for dep in deps {
-                    self.task(dep)?;
-                }
-                let done_when = done_when
+                let completion_criteria = completion_criteria
                     .iter()
                     .enumerate()
                     .map(|(n, c)| CriterionState {
@@ -159,35 +233,48 @@ impl State {
                         verdict: None,
                     })
                     .collect();
-                let task = Task {
-                    title: title.clone(),
-                    deps: deps.clone(),
-                    done_when,
-                    links: links.clone(),
-                    complete: false,
+                let issue = Issue {
+                    title,
+                    description: None,
+                    requested_by: requested_by.clone(),
+                    completion_criteria,
+                    parent: None,
+                    blocked_by: vec![],
+                    assignee: None,
+                    worktree_path: None,
+                    priority: Priority::default(),
+                    due_date: None,
+                    links: Links::default(),
+                    started: false,
+                    closed: false,
                     pr_state: None,
                     worktree_present: None,
                     panes: BTreeMap::new(),
                     acked: false,
                 };
-                self.tasks.insert(event.id.clone(), task);
+                self.issues.insert(event.id.clone(), issue);
+                let edited = self.edit(&event.id, fields);
+                if edited.is_err() {
+                    self.issues.remove(&event.id);
+                }
+                edited?;
             }
-            Body::TaskLinked { task, links } => {
-                let old = &mut self.task_mut(task)?.links;
-                old.repo = links.repo.clone().or(old.repo.take());
-                old.branch = links.branch.clone().or(old.branch.take());
-                old.pr = links.pr.clone().or(old.pr.take());
-                old.workspace = links.workspace.clone().or(old.workspace.take());
+            Body::IssueEdited { issue, fields } => self.edit(issue, fields)?,
+            Body::IssueStarted { issue } => {
+                let issue = self.issue_mut(issue)?;
+                issue.started = true;
+                issue.closed = false;
             }
+            Body::IssueClosed { issue } => self.issue_mut(issue)?.closed = true,
             Body::HypothesisStated { attempt, statement } => {
-                let task = self
+                let issue = self
                     .attempts
                     .get(attempt)
                     .ok_or(format!("unknown attempt {attempt}"))?
-                    .task
+                    .issue
                     .clone();
                 let hypothesis = Hypothesis {
-                    task: task.clone(),
+                    issue,
                     attempt: attempt.clone(),
                     statement: statement.clone(),
                     status: HypothesisStatus::Open,
@@ -225,16 +312,12 @@ impl State {
                             .ok_or(format!("unknown hypothesis {id}"))?;
                     }
                     Target::Criterion(id) => {
-                        let task = self.task_mut(criterion_task(id))?;
-                        task.done_when
+                        self.issue_mut(criterion_issue(id))?
+                            .completion_criteria
                             .iter_mut()
                             .find(|c| c.id == *id)
                             .ok_or(format!("unknown criterion {id}"))?
                             .verdict = Some(*verdict);
-                        task.complete = task
-                            .done_when
-                            .iter()
-                            .all(|c| c.verdict == Some(Verdict::Verified));
                     }
                 }
                 let verification = Verification {
@@ -247,13 +330,13 @@ impl State {
                 };
                 self.verifications.insert(event.id.clone(), verification);
             }
-            Body::AskOpened { task, ask } => {
-                self.task(task)?;
+            Body::AskOpened { issue, ask } => {
+                self.issue(issue)?;
                 if ask.trim().is_empty() {
                     return Err("an ask must not be empty".into());
                 }
                 let ask = Ask {
-                    task: task.clone(),
+                    issue: issue.clone(),
                     ask: ask.clone(),
                     answer: None,
                 };
@@ -267,19 +350,19 @@ impl State {
                     .ok_or(format!("no open ask {ask}"))?;
                 found.answer = Some(answer.clone());
             }
-            Body::Acked { task } => self.task_mut(task)?.acked = true,
+            Body::Acked { issue } => self.issue_mut(issue)?.acked = true,
             Body::AgentStatusObserved {
-                task,
+                issue,
                 pane,
                 agent,
                 status,
             } => {
-                self.task_mut(task)?.panes.insert(pane.clone(), *status);
-                self.track_attempt(event, task, pane, agent.as_deref(), *status);
+                self.issue_mut(issue)?.panes.insert(pane.clone(), *status);
+                self.track_attempt(event, issue, pane, agent.as_deref(), *status);
             }
-            Body::PrObserved { task, state } => self.task_mut(task)?.pr_state = Some(*state),
-            Body::WorktreeObserved { task, present } => {
-                self.task_mut(task)?.worktree_present = Some(*present)
+            Body::PrObserved { issue, state } => self.issue_mut(issue)?.pr_state = Some(*state),
+            Body::WorktreeObserved { issue, present } => {
+                self.issue_mut(issue)?.worktree_present = Some(*present)
             }
             Body::Nudged { attempt } => {
                 self.attempts
@@ -294,7 +377,7 @@ impl State {
     fn track_attempt(
         &mut self,
         event: &Event,
-        task: &str,
+        issue: &str,
         pane: &str,
         agent: Option<&str>,
         status: AgentStatus,
@@ -302,7 +385,7 @@ impl State {
         let open = self
             .attempts
             .values_mut()
-            .find(|a| a.task == task && a.pane == pane && a.ended.is_none());
+            .find(|a| a.issue == issue && a.pane == pane && a.ended.is_none());
         let busy = matches!(status, AgentStatus::Working | AgentStatus::Blocked);
         match open {
             Some(attempt) if !busy => {
@@ -310,11 +393,11 @@ impl State {
                 attempt.outcome = Some(format!("{status:?}").to_lowercase());
             }
             None if busy => {
-                let sent_back = self.tasks[task]
-                    .done_when
+                let sent_back = self.issues[issue]
+                    .completion_criteria
                     .iter()
                     .any(|c| c.verdict == Some(Verdict::NotVerified));
-                let cause = if !self.attempts.values().any(|a| a.task == task) {
+                let cause = if !self.attempts.values().any(|a| a.issue == issue) {
                     Cause::New
                 } else if sent_back {
                     Cause::SentBack
@@ -322,7 +405,7 @@ impl State {
                     Cause::Followup
                 };
                 let attempt = Attempt {
-                    task: task.into(),
+                    issue: issue.into(),
                     agent: agent.map(Into::into),
                     pane: pane.into(),
                     cause,
@@ -332,8 +415,8 @@ impl State {
                     nudged: false,
                 };
                 self.attempts.insert(event.id.clone(), attempt);
-                if let Some(task) = self.tasks.get_mut(task) {
-                    task.acked = false;
+                if let Some(issue) = self.issues.get_mut(issue) {
+                    issue.acked = false;
                 }
             }
             _ => {}
@@ -341,25 +424,30 @@ impl State {
     }
 
     pub fn is_news(&self, body: &Body) -> bool {
-        let known = |task: &str| self.tasks.get(task);
+        let known = |issue: &str| self.issues.get(issue);
         match body {
             Body::AgentStatusObserved {
-                task, pane, status, ..
-            } => known(task).is_none_or(|t| t.panes.get(pane) != Some(status)),
-            Body::PrObserved { task, state } => {
-                known(task).is_none_or(|t| t.pr_state != Some(*state))
+                issue,
+                pane,
+                status,
+                ..
+            } => known(issue).is_none_or(|i| i.panes.get(pane) != Some(status)),
+            Body::PrObserved { issue, state } => {
+                known(issue).is_none_or(|i| i.pr_state != Some(*state))
             }
-            Body::WorktreeObserved { task, present } => {
-                known(task).is_none_or(|t| t.worktree_present != Some(*present))
+            Body::WorktreeObserved { issue, present } => {
+                known(issue).is_none_or(|i| i.worktree_present != Some(*present))
             }
-            Body::Acked { task } => known(task).is_none_or(|t| !t.acked),
+            Body::IssueStarted { issue } => known(issue).is_none_or(|i| !i.started || i.closed),
+            Body::IssueClosed { issue } => known(issue).is_none_or(|i| !i.closed),
+            Body::Acked { issue } => known(issue).is_none_or(|i| !i.acked),
             Body::Nudged { attempt } => self.attempts.get(attempt).is_none_or(|a| !a.nudged),
             _ => true,
         }
     }
 
-    pub fn nudge(&self, task: &str, pane: &str) -> Option<(&str, Vec<&CriterionState>)> {
-        let found = self.tasks.get(task)?;
+    pub fn nudge(&self, issue: &str, pane: &str) -> Option<(&str, Vec<&CriterionState>)> {
+        let found = self.issues.get(issue)?;
         if !matches!(
             found.panes.get(pane),
             Some(AgentStatus::Idle | AgentStatus::Done)
@@ -370,16 +458,16 @@ impl State {
             .attempts
             .iter()
             .rev()
-            .find(|(_, a)| a.task == task && a.pane == pane)?;
+            .find(|(_, a)| a.issue == issue && a.pane == pane)?;
         let unverified: Vec<_> = found
-            .done_when
+            .completion_criteria
             .iter()
             .filter(|c| c.verdict.is_none())
             .collect();
         (last.ended.is_some() && !unverified.is_empty()).then_some((attempt.as_str(), unverified))
     }
 
-    pub fn task_for(
+    pub fn issue_for(
         &self,
         repo: Option<&str>,
         branch: Option<&str>,
@@ -391,11 +479,62 @@ impl State {
             }
             None => links.workspace.is_some() && links.workspace.as_deref() == workspace,
         };
-        self.tasks
+        self.issues
             .iter()
             .rev()
-            .find(|(_, task)| linked(&task.links))
+            .find(|(_, issue)| linked(&issue.links))
             .map(|(id, _)| id.as_str())
+    }
+
+    fn root(&self, id: &str) -> &Issue {
+        let issue = &self.issues[id];
+        issue.parent.as_deref().map_or(issue, |p| self.root(p))
+    }
+
+    pub fn issue_state(&self, id: &str) -> IssueState {
+        let issue = &self.issues[id];
+        let pane = |s: AgentStatus| issue.panes.values().any(|p| *p == s);
+        let criteria = |v: Verdict| {
+            issue
+                .completion_criteria
+                .iter()
+                .map(move |c| c.verdict == Some(v))
+        };
+        let pr_landed = match (&issue.links.pr, issue.pr_state) {
+            (None, None) => true,
+            (_, state) => state == Some(PrState::Merged),
+        };
+        let open_ask = self
+            .asks
+            .values()
+            .any(|a| a.issue == id && a.answer.is_none());
+        let root = self.root(id);
+        let gone = root.worktree_present == Some(false)
+            && root.panes.values().all(|p| *p == AgentStatus::Unknown);
+        let blocked = issue
+            .blocked_by
+            .iter()
+            .any(|b| self.issue_state(b) != IssueState::Done);
+        if issue.closed
+            || (issue.parent.is_none() && criteria(Verdict::Verified).all(|v| v) && pr_landed)
+        {
+            IssueState::Done
+        } else if pane(AgentStatus::Blocked)
+            || open_ask
+            || criteria(Verdict::Inconclusive).any(|v| v)
+        {
+            IssueState::WaitingHuman
+        } else if issue.pr_state == Some(PrState::Open) {
+            IssueState::Review
+        } else if gone {
+            IssueState::Stale
+        } else if pane(AgentStatus::Working) || issue.started {
+            IssueState::InProgress
+        } else if issue.parent.is_some() || issue.assignee.is_none() || blocked {
+            IssueState::Todo
+        } else {
+            IssueState::InProgress
+        }
     }
 
     fn verification_nodes(&self, target: &str, depth: usize) -> Vec<Node> {
@@ -423,102 +562,108 @@ impl State {
             .collect()
     }
 
-    pub fn nodes(&self) -> Vec<Node> {
+    pub fn nodes(&self, today: NaiveDate) -> Vec<Node> {
         let mut nodes = vec![];
-        for (task_id, task) in &self.tasks {
-            let mut attrs = vec![
-                "type:task".into(),
-                format!("status:{}", status_word(&task.panes)),
-                format!(
-                    "criteria:{}",
-                    if task.complete {
-                        "verified"
-                    } else {
-                        "unverified"
-                    }
-                ),
-                format!("pr:{}", task.pr_state.map_or("none".into(), word)),
-            ];
-            if let Some(present) = task.worktree_present {
-                attrs.push(format!(
-                    "worktree:{}",
-                    if present { "present" } else { "absent" }
-                ));
-            }
-            attrs.extend(task.complete.then(|| "complete".into()));
-            attrs.extend(task.acked.then(|| "acked".into()));
-            nodes.push(node(task_id, None, 0, task.title.clone(), attrs));
-            for (id, ask) in self.asks.iter().filter(|(_, a)| a.task == *task_id) {
-                let state = if ask.answer.is_some() {
-                    "closed"
-                } else {
-                    "open"
-                };
-                let label = match &ask.answer {
-                    Some(answer) => format!("{} -> {answer}", ask.ask),
-                    None => ask.ask.clone(),
-                };
-                nodes.push(node(
-                    id,
-                    Some(task_id),
-                    1,
-                    label,
-                    vec!["type:ask".into(), state.into()],
-                ));
-            }
-            for criterion in &task.done_when {
-                let verdict = criterion.verdict.map_or("none".into(), word);
-                let attrs = vec!["type:criterion".into(), format!("verdict:{verdict}")];
-                nodes.push(node(
-                    &criterion.id,
-                    Some(task_id),
-                    1,
-                    criterion.text.clone(),
-                    attrs,
-                ));
-                nodes.extend(self.verification_nodes(&criterion.id, 2));
-            }
-            for (id, attempt) in self.attempts.iter().filter(|(_, a)| a.task == *task_id) {
-                let label = format!(
-                    "{} attempt by {} in {} from {}{}",
-                    word(attempt.cause),
-                    attempt.agent.as_deref().unwrap_or("an agent"),
-                    attempt.pane,
-                    attempt.started,
-                    attempt
-                        .outcome
-                        .as_ref()
-                        .map_or(String::new(), |o| format!(", ended {o}")),
-                );
-                let state = if attempt.ended.is_some() {
-                    "ended"
-                } else {
-                    "running"
-                };
-                let attrs = vec![
-                    "type:attempt".into(),
-                    format!("cause:{}", word(attempt.cause)),
-                    state.into(),
-                ];
-                nodes.push(node(id, Some(task_id), 1, label, attrs));
-                for (hid, h) in self.hypotheses.iter().filter(|(_, h)| h.attempt == *id) {
-                    let attrs = vec![
-                        "type:hypothesis".into(),
-                        format!("hypothesis:{}", word(h.status)),
-                    ];
-                    nodes.push(node(hid, Some(id), 2, h.statement.clone(), attrs));
-                    nodes.extend(self.verification_nodes(hid, 3));
-                }
-            }
-        }
-        for node in nodes.iter_mut().filter(|n| n.depth == 0) {
-            node.refs = self.tasks[&node.id]
-                .deps
-                .iter()
-                .map(|d| self.tasks[d].title.clone())
-                .collect();
+        for (id, _) in self.issues.iter().filter(|(_, i)| i.parent.is_none()) {
+            self.issue_nodes(id, 0, today, &mut nodes);
         }
         nodes
+    }
+
+    fn issue_nodes(&self, issue_id: &str, depth: usize, today: NaiveDate, nodes: &mut Vec<Node>) {
+        let issue = &self.issues[issue_id];
+        let state = self.issue_state(issue_id);
+        let children: Vec<&str> = self
+            .issues
+            .iter()
+            .filter(|(_, c)| c.parent.as_deref() == Some(issue_id))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let mut label = issue.title.clone();
+        if !children.is_empty() {
+            let done = children
+                .iter()
+                .filter(|c| self.issue_state(c) == IssueState::Done)
+                .count();
+            label.push_str(&format!("  progress:{done}/{}", children.len()));
+        }
+        let overdue = state != IssueState::Done
+            && issue
+                .due_date
+                .as_deref()
+                .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+                .is_some_and(|due| due < today);
+        let mut attrs = vec![
+            "type:issue".into(),
+            format!("state:{}", word(state)),
+            format!("pr:{}", issue.pr_state.map_or("none".into(), word)),
+            format!("priority:{}", word(issue.priority)),
+        ];
+        attrs.extend(overdue.then(|| "overdue".into()));
+        attrs.extend(issue.acked.then(|| "acked".into()));
+        let mut line = node(issue_id, issue.parent.as_deref(), depth, label, attrs);
+        line.refs = issue
+            .blocked_by
+            .iter()
+            .map(|b| self.issues[b].title.clone())
+            .collect();
+        nodes.push(line);
+        let depth = depth + 1;
+        for (id, ask) in self.asks.iter().filter(|(_, a)| a.issue == issue_id) {
+            let state = if ask.answer.is_some() {
+                "closed"
+            } else {
+                "open"
+            };
+            let label = match &ask.answer {
+                Some(answer) => format!("{} -> {answer}", ask.ask),
+                None => ask.ask.clone(),
+            };
+            let attrs = vec!["type:ask".into(), state.into()];
+            nodes.push(node(id, Some(issue_id), depth, label, attrs));
+        }
+        for criterion in &issue.completion_criteria {
+            let verdict = criterion.verdict.map_or("none".into(), word);
+            let attrs = vec!["type:criterion".into(), format!("verdict:{verdict}")];
+            let label = criterion.text.clone();
+            nodes.push(node(&criterion.id, Some(issue_id), depth, label, attrs));
+            nodes.extend(self.verification_nodes(&criterion.id, depth + 1));
+        }
+        for (id, attempt) in self.attempts.iter().filter(|(_, a)| a.issue == issue_id) {
+            let label = format!(
+                "{} attempt by {} in {} from {}{}",
+                word(attempt.cause),
+                attempt.agent.as_deref().unwrap_or("an agent"),
+                attempt.pane,
+                attempt.started,
+                attempt
+                    .outcome
+                    .as_ref()
+                    .map_or(String::new(), |o| format!(", ended {o}")),
+            );
+            let state = if attempt.ended.is_some() {
+                "ended"
+            } else {
+                "running"
+            };
+            let attrs = vec![
+                "type:attempt".into(),
+                format!("cause:{}", word(attempt.cause)),
+                state.into(),
+            ];
+            nodes.push(node(id, Some(issue_id), depth, label, attrs));
+            for (hid, h) in self.hypotheses.iter().filter(|(_, h)| h.attempt == *id) {
+                let attrs = vec![
+                    "type:hypothesis".into(),
+                    format!("hypothesis:{}", word(h.status)),
+                ];
+                nodes.push(node(hid, Some(id), depth + 1, h.statement.clone(), attrs));
+                nodes.extend(self.verification_nodes(hid, depth + 2));
+            }
+        }
+        for child in children {
+            self.issue_nodes(child, depth, today, nodes);
+        }
     }
 }
 

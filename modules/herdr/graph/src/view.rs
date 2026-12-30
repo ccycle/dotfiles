@@ -12,7 +12,7 @@ use crate::store::Store;
 pub const START_QUERY: &str = "@human";
 pub const ACK_KEY: &str = "ctrl-x";
 
-fn task_of<'a>(nodes: &'a [Node], node: &'a Node) -> &'a str {
+fn issue_of<'a>(nodes: &'a [Node], node: &'a Node) -> &'a str {
     let mut current = node;
     while let Some(parent) = current.parent.as_ref() {
         match nodes.iter().find(|n| n.id == *parent) {
@@ -27,16 +27,16 @@ pub fn lines(nodes: &[Node], text: &str) -> Vec<String> {
     match query::parse(text) {
         Ok(parsed) => query::filter(nodes, &parsed)
             .iter()
-            .map(|s| format!("{}\t{}", task_of(nodes, s.node), query::line(s)))
+            .map(|s| format!("{}\t{}", issue_of(nodes, s.node), query::line(s)))
             .collect(),
         Err(error) => vec![format!("\t{error}")],
     }
 }
 
-pub fn selected_task(line: &str) -> Option<&str> {
+pub fn selected_issue(line: &str) -> Option<&str> {
     line.split_once('\t')
-        .map(|(task, _)| task)
-        .filter(|t| !t.is_empty())
+        .map(|(issue, _)| issue)
+        .filter(|i| !i.is_empty())
 }
 
 fn shell_quote(text: &str) -> String {
@@ -45,7 +45,7 @@ fn shell_quote(text: &str) -> String {
 
 fn store_lines(store: &Store, text: &str) -> Vec<String> {
     match store.events().and_then(|events| State::fold(&events)) {
-        Ok(state) => lines(&state.nodes(), text),
+        Ok(state) => lines(&state.nodes(today()), text),
         Err(error) => vec![format!("\t{error}")],
     }
 }
@@ -54,6 +54,10 @@ pub fn print_lines(store: &Store, text: &str) {
     for line in store_lines(store, text) {
         println!("{line}");
     }
+}
+
+pub fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
 }
 
 pub fn open() -> Result<(), String> {
@@ -96,7 +100,7 @@ pub fn pane(store: &mut Store) -> Result<(), String> {
         "--with-nth=2..".into(),
         format!("--query={START_QUERY}"),
         "--prompt=query> ".into(),
-        format!("--header=enter: jump to workspace  {ACK_KEY}: ack task  esc: close"),
+        format!("--header=enter: jump to workspace  {ACK_KEY}: ack issue  esc: close"),
         format!("--bind=start:{reload}"),
         format!("--bind=change:{reload}"),
         format!("--bind={ACK_KEY}:execute-silent({me} ack {{1}})+{reload}"),
@@ -107,10 +111,10 @@ pub fn pane(store: &mut Store) -> Result<(), String> {
         .output()
         .map_err(|e| format!("fzf: {e}"))?;
     let chosen = String::from_utf8_lossy(&output.stdout);
-    let Some(task) = selected_task(chosen.trim_end_matches('\n')) else {
+    let Some(issue) = selected_issue(chosen.trim_end_matches('\n')) else {
         return Ok(());
     };
-    if let Err(error) = jump(store, task) {
+    if let Err(error) = jump(store, issue) {
         eprintln!("herdr-graph: {error}\npress enter to close");
         let _ = io::stdout().flush();
         let _ = io::stdin().lock().read_line(&mut String::new());
@@ -118,10 +122,10 @@ pub fn pane(store: &mut Store) -> Result<(), String> {
     Ok(())
 }
 
-pub fn jump(store: &Store, task: &str) -> Result<(), String> {
+pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
     let state = State::fold(&store.events()?)?;
     for workspace in ingest::workspaces()? {
-        if ingest::owner(&state, &workspace)?.as_deref() == Some(task) {
+        if ingest::owner(&state, &workspace)?.as_deref() == Some(issue) {
             let id = workspace.workspace_id;
             let output = run_cmd(&herdr_bin(), &["workspace", "focus", &id], None, 5)
                 .ok_or("herdr workspace focus: did not run")?;
@@ -134,7 +138,7 @@ pub fn jump(store: &Store, task: &str) -> Result<(), String> {
             };
         }
     }
-    Err(format!("task {task} has no open herdr workspace"))
+    Err(format!("issue {issue} has no open herdr workspace"))
 }
 
 #[cfg(test)]
@@ -154,43 +158,43 @@ mod tests {
 
     fn nodes() -> Vec<Node> {
         vec![
-            node("t1", None, 0, "type:task status:working"),
+            node("t1", None, 0, "type:issue state:in_progress"),
             node("a1", Some("t1"), 1, "type:attempt"),
             node("h1", Some("a1"), 2, "type:hypothesis open"),
-            node("t2", None, 0, "type:task status:blocked"),
+            node("t2", None, 0, "type:issue state:waiting_human"),
         ]
     }
 
     #[test]
-    fn lines_render_the_query_tree_under_task_ids() {
+    fn lines_render_the_query_tree_under_issue_ids() {
         assert_eq!(
             lines(&nodes(), "open"),
             [
-                "t1\t  title t1  [type:task status:working]",
+                "t1\t  title t1  [type:issue state:in_progress]",
                 "t1\t    title a1  [type:attempt]",
                 "t1\t*     title h1  [type:hypothesis open]",
             ]
         );
         assert_eq!(
             lines(&nodes(), START_QUERY),
-            ["t2\t* title t2  [type:task status:blocked]"]
+            ["t2\t* title t2  [type:issue state:waiting_human]"]
         );
     }
 
     #[test]
     fn an_unfinished_query_shows_its_error_and_selects_nothing() {
-        let shown = lines(&nodes(), "status:blocked |");
+        let shown = lines(&nodes(), "state:waiting_human |");
         assert_eq!(shown.len(), 1);
         assert!(shown[0].contains("expected a term"), "{shown:?}");
-        assert_eq!(selected_task(&shown[0]), None);
+        assert_eq!(selected_issue(&shown[0]), None);
     }
 
     #[test]
-    fn selecting_any_line_picks_its_task() {
+    fn selecting_any_line_picks_its_issue() {
         for line in lines(&nodes(), "open") {
-            assert_eq!(selected_task(&line), Some("t1"));
+            assert_eq!(selected_issue(&line), Some("t1"));
         }
-        assert_eq!(selected_task(""), None);
+        assert_eq!(selected_issue(""), None);
     }
 
     #[test]
@@ -209,7 +213,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(shown.len(), 1, "{shown:?}");
         assert!(shown[0].contains("from_a_newer_build"), "{shown:?}");
-        assert_eq!(selected_task(&shown[0]), None);
+        assert_eq!(selected_issue(&shown[0]), None);
     }
 
     #[test]
