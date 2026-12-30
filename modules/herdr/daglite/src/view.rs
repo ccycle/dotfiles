@@ -278,6 +278,10 @@ pub fn print_preview(store: &Store, id: &str) -> Result<(), String> {
 }
 
 pub fn open() -> Result<(), String> {
+    open_entrypoint("view")
+}
+
+pub fn open_entrypoint(entrypoint: &str) -> Result<(), String> {
     let plugin = env::var("HERDR_PLUGIN_ID")
         .map_err(|_| "HERDR_PLUGIN_ID is not set; run this as a herdr plugin action")?;
     let args = [
@@ -287,7 +291,7 @@ pub fn open() -> Result<(), String> {
         "--plugin",
         &plugin,
         "--entrypoint",
-        "view",
+        entrypoint,
         "--focus",
     ];
     let output =

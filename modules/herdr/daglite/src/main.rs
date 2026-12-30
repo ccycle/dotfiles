@@ -1,4 +1,5 @@
 mod config;
+mod graph_view;
 mod ingest;
 mod view;
 
@@ -49,6 +50,22 @@ enum Command {
         #[arg(long, default_value = "manual")]
         reason: String,
     },
+    #[command(about = "Open the 2D DAG graph TUI as a herdr popup pane (plugin action)")]
+    OpenGraph,
+    #[command(about = "Interactive 2D node-edge DAG TUI with mobile-friendly horizontal panning")]
+    Graph {
+        #[arg(
+            long,
+            help = "Render a single frame to stdout and exit (useful for snapshots/tests)"
+        )]
+        render: bool,
+        #[arg(long, default_value_t = 80)]
+        width: usize,
+        #[arg(long, default_value_t = 24)]
+        height: usize,
+        #[arg(long, help = "Include done issues in --render output")]
+        show_done: bool,
+    },
 }
 
 fn run(command: Command) -> Result<(), String> {
@@ -76,6 +93,14 @@ fn run(command: Command) -> Result<(), String> {
         Command::NotifyCoordinator { issue, reason } => {
             ingest::notify_coordinator(&mut store()?, &issue, &reason)
         }
+        Command::OpenGraph => view::open_entrypoint("graph"),
+        Command::Graph {
+            render: true,
+            width,
+            height,
+            show_done,
+        } => graph_view::render_once(&store()?, width, height, !show_done),
+        Command::Graph { render: false, .. } => graph_view::run_interactive(&mut store()?),
     }
 }
 

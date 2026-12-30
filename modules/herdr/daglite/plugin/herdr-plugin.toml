@@ -50,3 +50,17 @@ id = "open-view"
 title = "Session graph: what needs the human"
 contexts = ["workspace", "global"]
 command = ["./bin/daglite", "open-pane"]
+
+[[panes]]
+id = "graph"
+title = "Session graph (2D)"
+placement = "popup"
+width = "90%"
+height = "80%"
+command = ["./bin/daglite", "graph"]
+
+[[actions]]
+id = "open-graph"
+title = "Session graph: 2D DAG view"
+contexts = ["workspace", "global"]
+command = ["./bin/daglite", "open-graph"]
