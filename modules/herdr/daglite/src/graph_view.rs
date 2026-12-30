@@ -7,9 +7,9 @@ use std::process::{Command, Stdio};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{ingest, view};
-use daglite_core::cli::today;
 use daglite_core::event::{
     AgentRef, AgentStatus, Body, By, Criterion, Event, IssueFields, PrState, Priority, Requester,
+    Verdict,
 };
 use daglite_core::fold::{IssueState, State, word};
 use daglite_core::store::Store;
@@ -91,6 +91,7 @@ pub struct ViewState {
     pub active_only: bool,
     pub collapse_done: bool,
     pub detail_open: bool,
+    pub detail_scroll: usize,
     pub color: bool,
     pub status_msg: Option<String>,
 }
@@ -104,6 +105,7 @@ impl Default for ViewState {
             active_only: false,
             collapse_done: true,
             detail_open: false,
+            detail_scroll: 0,
             color: true,
             status_msg: None,
         }
@@ -612,6 +614,304 @@ fn wrap_ansi(text: &str, code: &str, color: bool) -> String {
     }
 }
 
+fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
+    if max_width == 0 {
+        return vec![String::new()];
+    }
+    let mut lines = Vec::new();
+    for raw_line in text.lines() {
+        if raw_line.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut cur = String::new();
+        let mut w = 0;
+        for ch in raw_line.chars() {
+            let ch = if ch.is_control() { ' ' } else { ch };
+            let cw = ch.width().unwrap_or(0);
+            if w + cw > max_width && !cur.is_empty() {
+                lines.push(cur);
+                cur = String::new();
+                w = 0;
+            }
+            cur.push(ch);
+            w += cw;
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn section_heading(title: &str, w: usize, color: bool) -> String {
+    let prefix = format!(" ── {title} ");
+    let used: usize = prefix.chars().map(|c| c.width().unwrap_or(0)).sum();
+    let rest = w.saturating_sub(used + 1);
+    let line = format!("{prefix}{}", "─".repeat(rest));
+    wrap_ansi(&pad_or_trim(&line, w), "\x1b[1;36m", color)
+}
+
+fn kv_line(label: &str, value: &str, value_ansi: &str, w: usize, color: bool) -> String {
+    let key_w = 12;
+    let key = wrap_ansi(
+        &pad_or_trim(&format!("  {label}"), key_w),
+        "\x1b[90m",
+        color,
+    );
+    let val_w = w.saturating_sub(key_w + 1);
+    let val = wrap_ansi(&pad_or_trim(value, val_w), value_ansi, color);
+    format!("{key} {val}")
+}
+
+fn state_badge_ansi(state: IssueState) -> (&'static str, &'static str) {
+    match state {
+        IssueState::WaitingHuman => ("! WAITING HUMAN", "\x1b[1;30;43m"),
+        IssueState::InProgress => ("* IN PROGRESS", "\x1b[1;30;46m"),
+        IssueState::Review => ("R IN REVIEW", "\x1b[1;37;45m"),
+        IssueState::Done => ("✓ DONE", "\x1b[1;30;42m"),
+        IssueState::Todo => ("○ TODO", "\x1b[1;37;100m"),
+        IssueState::Stale => ("? STALE", "\x1b[1;37;41m"),
+    }
+}
+
+fn priority_ansi(p: Priority) -> &'static str {
+    match p {
+        Priority::P0 => "\x1b[1;31m",
+        Priority::P1 => "\x1b[1;33m",
+        Priority::P2 => "\x1b[36m",
+        Priority::P3 => "\x1b[90m",
+    }
+}
+
+fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) -> String {
+    let color = view_state.color;
+    let mut lines: Vec<String> = Vec::new();
+
+    if let Some(id) = view_state.selected.as_deref()
+        && let Some(issue) = state.issues.get(id)
+    {
+        let st = state.issue_state(id);
+        let (st_label, st_ansi) = state_badge_ansi(st);
+        let prio_label = word(issue.priority).to_uppercase();
+
+        // Hero block: badge + priority + bold title
+        lines.push(String::new());
+        let badge_part = wrap_ansi(&format!(" {st_label} "), st_ansi, color);
+        let prio_part = wrap_ansi(
+            &format!(" {prio_label} "),
+            priority_ansi(issue.priority),
+            color,
+        );
+        let id_part = wrap_ansi(id, "\x1b[90m", color);
+        lines.push(format!(" {badge_part} {prio_part} {id_part}"));
+        lines.push(String::new());
+        for tline in wrap_text(&issue.title, w.saturating_sub(2)) {
+            lines.push(wrap_ansi(
+                &pad_or_trim(&format!(" {tline}"), w),
+                "\x1b[1;97m",
+                color,
+            ));
+        }
+        if let Some(desc) = &issue.description {
+            lines.push(String::new());
+            for dline in wrap_text(desc, w.saturating_sub(4)) {
+                lines.push(pad_or_trim(&format!("  {dline}"), w));
+            }
+        }
+
+        // Section: Overview metadata
+        lines.push(String::new());
+        lines.push(section_heading("概要", w, color));
+        let req = match &issue.requested_by {
+            Requester::Human => "human".into(),
+            Requester::Agent(a) => a.harness.clone(),
+        };
+        lines.push(kv_line("Requester", &req, "", w, color));
+        if let Some(a) = &issue.assignee {
+            let mut txt = a.harness.clone();
+            if let Some(m) = &a.model {
+                txt.push_str(&format!("/{m}"));
+            }
+            if let Some(sid) = &a.session {
+                txt.push_str(&format!(" ({sid})"));
+            }
+            lines.push(kv_line("Assignee", &txt, "\x1b[36m", w, color));
+        }
+        if !issue.sessions.is_empty() {
+            let sess: Vec<String> = issue
+                .sessions
+                .iter()
+                .map(|a| match &a.session {
+                    Some(sid) => format!("{}:{sid}", a.harness),
+                    None => a.harness.clone(),
+                })
+                .collect();
+            lines.push(kv_line("Sessions", &sess.join(", "), "\x1b[36m", w, color));
+        }
+        if let Some(wt) = &issue.worktree_path {
+            lines.push(kv_line("Worktree", wt, "", w, color));
+        }
+        if let Some(pr) = &issue.links.pr {
+            let pr_st = issue
+                .pr_state
+                .map(|s| format!(" [{}]", word(s)))
+                .unwrap_or_default();
+            lines.push(kv_line("PR", &format!("{pr}{pr_st}"), "\x1b[35m", w, color));
+        }
+        if !issue.blocked_by.is_empty() {
+            let blockers: Vec<String> = issue
+                .blocked_by
+                .iter()
+                .map(|b| {
+                    let bst = state.issue_state(b);
+                    format!("{} {}", state_icon(bst), state.issues[b].title)
+                })
+                .collect();
+            lines.push(kv_line("Blocked by", &blockers.join(", "), "", w, color));
+        }
+        if let Some(due) = &issue.due_date {
+            lines.push(kv_line("Due", due, "\x1b[33m", w, color));
+        }
+
+        // Section: Completion criteria
+        if !issue.completion_criteria.is_empty() {
+            lines.push(String::new());
+            lines.push(section_heading("完了条件 (Done when)", w, color));
+            for c in &issue.completion_criteria {
+                let (tag, tag_ansi) = match c.verdict {
+                    Some(Verdict::Verified) => ("[✓ VERIFIED]", "\x1b[1;32m"),
+                    Some(Verdict::NotVerified) => ("[✗ FAILED  ]", "\x1b[1;31m"),
+                    Some(Verdict::Inconclusive) => ("[? INCONCL ]", "\x1b[1;33m"),
+                    None if c.human => ("[! HUMAN   ]", "\x1b[1;33m"),
+                    None => ("[○ PENDING ]", "\x1b[90m"),
+                };
+                let prefix = format!("  {} ", wrap_ansi(tag, tag_ansi, color));
+                let text_w = w.saturating_sub(16);
+                let wrapped = wrap_text(&c.text, text_w.max(12));
+                if let Some((first, rest)) = wrapped.split_first() {
+                    lines.push(format!("{prefix}{first}"));
+                    for r in rest {
+                        lines.push(format!("                {r}"));
+                    }
+                }
+                if let Some(cmd) = &c.check {
+                    lines.push(wrap_ansi(
+                        &pad_or_trim(&format!("                cmd: {cmd}"), w),
+                        "\x1b[90m",
+                        color,
+                    ));
+                }
+            }
+        }
+
+        // Section: Asks
+        let asks: Vec<_> = state.asks.values().filter(|a| a.issue == id).collect();
+        if !asks.is_empty() {
+            lines.push(String::new());
+            lines.push(section_heading("質問 (Asks)", w, color));
+            for ask in asks {
+                if let Some(ans) = &ask.answer {
+                    lines.push(wrap_ansi(
+                        &pad_or_trim(&format!("  ✓ {} -> {ans}", ask.ask), w),
+                        "\x1b[90m",
+                        color,
+                    ));
+                } else {
+                    for aline in wrap_text(&format!("! ASK: {}", ask.ask), w.saturating_sub(4)) {
+                        lines.push(wrap_ansi(
+                            &pad_or_trim(&format!("  {aline}"), w),
+                            "\x1b[1;33m",
+                            color,
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Section: Hypotheses
+        let hyps: Vec<_> = state
+            .hypotheses
+            .values()
+            .filter(|h| h.issue == id)
+            .collect();
+        if !hyps.is_empty() {
+            lines.push(String::new());
+            lines.push(section_heading("仮説・検証 (Hypotheses)", w, color));
+            for hyp in hyps {
+                let st_w = word(hyp.status);
+                lines.push(pad_or_trim(&format!("  [{st_w}] {}", hyp.statement), w));
+            }
+        }
+
+        // Section: Sub-issues
+        let children: Vec<_> = state
+            .issues
+            .iter()
+            .filter(|(_, child)| child.parent.as_deref() == Some(id))
+            .collect();
+        if !children.is_empty() {
+            lines.push(String::new());
+            let prog = state
+                .progress(id)
+                .map(|(d, t)| format!(" ({d}/{t})"))
+                .unwrap_or_default();
+            lines.push(section_heading(&format!("サブタスク{prog}"), w, color));
+            for (cid, child) in children {
+                let cst = state.issue_state(cid);
+                let icon = state_icon(cst);
+                let ansi = state_style(cst, false).ansi();
+                lines.push(wrap_ansi(
+                    &pad_or_trim(&format!("  {icon} {}", child.title), w),
+                    ansi,
+                    color,
+                ));
+            }
+        }
+    } else {
+        lines.push(" No issue selected.".into());
+    }
+
+    let body_h = h.saturating_sub(4).max(4);
+    let max_scroll = lines.len().saturating_sub(body_h);
+    view_state.detail_scroll = view_state.detail_scroll.min(max_scroll);
+
+    let scroll_hint = if max_scroll > 0 {
+        format!("  ({}/{})", view_state.detail_scroll + 1, max_scroll + 1)
+    } else {
+        String::new()
+    };
+    let header = format!(" [DETAIL]{scroll_hint}");
+
+    let mut out = String::new();
+    out.push_str(&wrap_ansi(&pad_or_trim(&header, w), "\x1b[1;37;44m", color));
+    out.push('\n');
+    out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", color));
+    out.push('\n');
+
+    for i in 0..body_h {
+        let idx = view_state.detail_scroll + i;
+        if let Some(line) = lines.get(idx) {
+            out.push_str(line);
+        } else {
+            out.push_str(&" ".repeat(w));
+        }
+        out.push('\n');
+    }
+
+    out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", color));
+    out.push('\n');
+    let footer = view_state
+        .status_msg
+        .as_deref()
+        .unwrap_or(" [j/k/↑↓]Scroll  [y]Approve/Ack  [f]Jump  [Enter/Esc]Back");
+    out.push_str(&wrap_ansi(&pad_or_trim(footer, w), "\x1b[90m", color));
+    out
+}
+
 pub fn render_frame(
     state: &State,
     view_state: &mut ViewState,
@@ -642,26 +942,7 @@ pub fn render_frame(
     }
 
     if view_state.detail_open {
-        let mut out = String::new();
-        out.push_str(&wrap_ansi(
-            &pad_or_trim(" [DETAIL] Enter/Esc: back  f: jump  y: approve/ack", w),
-            "\x1b[1;36m",
-            view_state.color,
-        ));
-        out.push('\n');
-        out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
-        out.push('\n');
-        let nodes = state.nodes(today());
-        let body = view_state
-            .selected
-            .as_deref()
-            .map(|id| view::preview(state, &nodes, id))
-            .unwrap_or_else(|| "No issue selected.".into());
-        for line in body.lines().take(h.saturating_sub(3)) {
-            out.push_str(&pad_or_trim(line, w));
-            out.push('\n');
-        }
-        return out;
+        return render_detail(state, view_state, w, h);
     }
 
     let vp_h = h.saturating_sub(6).max(4);
@@ -1102,11 +1383,30 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
                     break Ok(());
                 }
             }
-            '\r' | '\n' => vs.detail_open = !vs.detail_open,
-            'h' => vs.selected = move_focus(&layout, vs.selected.as_deref(), -1, 0),
-            'l' => vs.selected = move_focus(&layout, vs.selected.as_deref(), 1, 0),
-            'k' => vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, -1),
-            'j' => vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, 1),
+            '\r' | '\n' => {
+                vs.detail_open = !vs.detail_open;
+                vs.detail_scroll = 0;
+            }
+            'h' if !vs.detail_open => {
+                vs.selected = move_focus(&layout, vs.selected.as_deref(), -1, 0)
+            }
+            'l' if !vs.detail_open => {
+                vs.selected = move_focus(&layout, vs.selected.as_deref(), 1, 0)
+            }
+            'k' => {
+                if vs.detail_open {
+                    vs.detail_scroll = vs.detail_scroll.saturating_sub(1);
+                } else {
+                    vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, -1);
+                }
+            }
+            'j' => {
+                if vs.detail_open {
+                    vs.detail_scroll = vs.detail_scroll.saturating_add(1);
+                } else {
+                    vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, 1);
+                }
+            }
             'n' => vs.selected = next_human(&layout, vs.selected.as_deref()),
             'a' => vs.active_only = !vs.active_only,
             'c' => vs.collapse_done = !vs.collapse_done,
@@ -1225,5 +1525,22 @@ mod tests {
         ensure_camera_follows(&layout, &mut vs, 50, 18);
         let off = offscreen_counts(&layout, vs.cam_x, vs.cam_y, 50, 18);
         assert_eq!(off.left_human + off.right_human, 0);
+    }
+
+    #[test]
+    fn detail_view_renders_structured_sections_and_badges() {
+        let state = demo_state();
+        let mut vs = ViewState {
+            selected: Some("d2".into()),
+            detail_open: true,
+            color: false,
+            ..ViewState::default()
+        };
+        let frame = render_frame(&state, &mut vs, 60, 26);
+        assert!(frame.contains("! WAITING HUMAN"), "{frame}");
+        assert!(frame.contains("── 概要"), "{frame}");
+        assert!(frame.contains("── 完了条件 (Done when)"), "{frame}");
+        assert!(frame.contains("[! HUMAN   ]"), "{frame}");
+        assert!(frame.contains("認証方式の選定"), "{frame}");
     }
 }
