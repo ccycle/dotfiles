@@ -67,6 +67,8 @@ pub enum Verdict {
 pub struct Criterion {
     pub text: String,
     pub check: Option<String>,
+    #[serde(default)]
+    pub human: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, clap::Args)]

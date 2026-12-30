@@ -158,6 +158,7 @@ mod tests {
                     completion_criteria: vec![Criterion {
                         text: "c".into(),
                         check: None,
+                        human: false,
                     }],
                     fields: IssueFields {
                         title: Some("t".into()),

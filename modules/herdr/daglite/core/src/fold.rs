@@ -10,6 +10,7 @@ pub struct CriterionState {
     pub id: String,
     pub text: String,
     pub check: Option<String>,
+    pub human: bool,
     pub verdict: Option<Verdict>,
 }
 
@@ -232,6 +233,7 @@ impl State {
                         id: format!("{}#{}", event.id, n + 1),
                         text: c.text.clone(),
                         check: c.check.clone(),
+                        human: c.human,
                         verdict: None,
                     })
                     .collect();
@@ -381,8 +383,14 @@ impl State {
             }
             Body::IssueApproved { issue, note } => {
                 let target = self.issue_mut(issue)?;
+                let has_explicit_human = target.completion_criteria.iter().any(|c| c.human);
                 for c in &mut target.completion_criteria {
-                    if c.check.is_none() && c.verdict != Some(Verdict::Verified) {
+                    let is_manual = if has_explicit_human {
+                        c.human
+                    } else {
+                        c.check.is_none()
+                    };
+                    if is_manual && c.verdict != Some(Verdict::Verified) {
                         c.verdict = Some(Verdict::Verified);
                     }
                 }
@@ -496,7 +504,7 @@ impl State {
         let unverified: Vec<_> = found
             .completion_criteria
             .iter()
-            .filter(|c| c.verdict.is_none())
+            .filter(|c| !c.human && c.verdict.is_none())
             .collect();
         (last.ended.is_some() && !unverified.is_empty()).then_some((attempt.as_str(), unverified))
     }
@@ -542,6 +550,16 @@ impl State {
             .asks
             .values()
             .any(|a| a.issue == id && a.answer.is_none());
+        let pending_human_gate = !pane(AgentStatus::Working)
+            && issue
+                .completion_criteria
+                .iter()
+                .any(|c| c.human && c.verdict != Some(Verdict::Verified))
+            && issue
+                .completion_criteria
+                .iter()
+                .filter(|c| !c.human)
+                .all(|c| c.verdict == Some(Verdict::Verified));
         let root = self.root(id);
         let gone = root.worktree_present == Some(false)
             && root.panes.values().all(|p| *p == AgentStatus::Unknown);
@@ -555,6 +573,7 @@ impl State {
             IssueState::Done
         } else if pane(AgentStatus::Blocked)
             || open_ask
+            || pending_human_gate
             || criteria(Verdict::Inconclusive).any(|v| v)
         {
             IssueState::WaitingHuman
@@ -691,7 +710,10 @@ impl State {
         }
         for criterion in &issue.completion_criteria {
             let verdict = criterion.verdict.map_or("none".into(), word);
-            let attrs = vec!["type:criterion".into(), format!("verdict:{verdict}")];
+            let mut attrs = vec!["type:criterion".into(), format!("verdict:{verdict}")];
+            if criterion.human {
+                attrs.push("gate:human".into());
+            }
             let label = criterion.text.clone();
             nodes.push(node(&criterion.id, Some(issue_id), depth, label, attrs));
             nodes.extend(self.verification_nodes(&criterion.id, depth + 1));

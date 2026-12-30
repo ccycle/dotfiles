@@ -198,3 +198,52 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
 
     std::fs::remove_dir_all(&state).unwrap();
 }
+
+#[test]
+fn explicit_human_criterion_promotes_to_waiting_human_without_ask_open() {
+    let state = std::env::temp_dir().join(format!("daglite-human-gate-{}", ulid::Ulid::new()));
+    // Plan node with only --human-criterion immediately enters waiting_human
+    let plan = daglite(
+        &state,
+        &[
+            "issue",
+            "add",
+            "--title",
+            "Approve DAG plan",
+            "--human-criterion",
+            "Human reviews DAG",
+        ],
+    );
+    let plan = plan.trim();
+    let waiting = daglite(&state, &["query", "@human"]);
+    assert!(waiting.contains("Approve DAG plan"), "{waiting}");
+
+    // Mixed node: command criterion + human criterion
+    let mixed = daglite(
+        &state,
+        &[
+            "issue",
+            "add",
+            "--title",
+            "Implement mobile UI",
+            "--criterion",
+            "unit tests pass",
+            "--check",
+            "1=true",
+            "--human-criterion",
+            "Visual check on iPhone",
+        ],
+    );
+    let mixed = mixed.trim();
+    // Before command criterion passes, mixed is NOT waiting_human
+    assert!(!daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
+
+    // Once command criterion passes via --run, mixed automatically enters waiting_human
+    daglite(&state, &["verify", "--criterion", &format!("{mixed}#1"), "--run"]);
+    assert!(daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
+
+    // Approving mixed completes it
+    daglite(&state, &["approve", mixed]);
+    assert!(daglite(&state, &["query", "state:done"]).contains("Implement mobile UI"));
+    std::fs::remove_dir_all(&state).unwrap();
+}

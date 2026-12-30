@@ -67,6 +67,7 @@ impl Log {
             .map(|n| Criterion {
                 text: format!("c{n}"),
                 check: None,
+                        human: false,
             })
             .collect();
         self.add(

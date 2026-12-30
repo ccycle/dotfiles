@@ -149,6 +149,11 @@ pub enum IssueCommand {
         criterion: Vec<String>,
         #[arg(
             long,
+            help = "Explicit human-gated criterion (promotes issue to waiting_human once agent criteria pass)"
+        )]
+        human_criterion: Vec<String>,
+        #[arg(
+            long,
             value_name = "N=COMMAND",
             help = "Check command for the Nth --criterion"
         )]
@@ -232,10 +237,18 @@ pub enum ObserveCommand {
     },
 }
 
-fn criteria(texts: Vec<String>, checks: Vec<String>) -> Result<Vec<Criterion>, String> {
+fn criteria(
+    texts: Vec<String>,
+    human_texts: Vec<String>,
+    checks: Vec<String>,
+) -> Result<Vec<Criterion>, String> {
     let mut criteria: Vec<Criterion> = texts
         .into_iter()
-        .map(|text| Criterion { text, check: None })
+        .map(|text| Criterion {
+            text,
+            check: None,
+            human: false,
+        })
         .collect();
     for check in checks {
         let (n, command) = check
@@ -249,6 +262,11 @@ fn criteria(texts: Vec<String>, checks: Vec<String>) -> Result<Vec<Criterion>, S
             .ok_or(format!("--check {check}: no --criterion number {n}"))?;
         criterion.check = Some(command.into());
     }
+    criteria.extend(human_texts.into_iter().map(|text| Criterion {
+        text,
+        check: None,
+        human: true,
+    }));
     Ok(criteria)
 }
 
@@ -269,6 +287,7 @@ fn event(
         Command::Issue(IssueCommand::Add {
             title,
             criterion,
+            human_criterion,
             check,
             fields,
         }) => {
@@ -277,7 +296,7 @@ fn event(
                 by,
                 IssueCreated {
                     requested_by,
-                    completion_criteria: criteria(criterion, check)?,
+                    completion_criteria: criteria(criterion, human_criterion, check)?,
                     fields: (*fields).fields(Some(title))?,
                 },
             )

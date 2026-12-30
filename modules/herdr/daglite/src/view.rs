@@ -422,10 +422,12 @@ mod tests {
                     Criterion {
                         text: "login e2e passes".into(),
                         check: None,
+                        human: false,
                     },
                     Criterion {
                         text: "docs updated".into(),
                         check: None,
+                        human: false,
                     },
                 ],
                 fields: IssueFields {
@@ -592,6 +594,7 @@ mod tests {
                     completion_criteria: vec![Criterion {
                         text: text.clone(),
                         check: None,
+                        human: false,
                     }],
                     fields: IssueFields {
                         title: Some("t".into()),
