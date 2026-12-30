@@ -32,6 +32,7 @@ const PROTECTED_BRANCHES: [&str; 2] = ["main", "master"];
 const MAX_SHELL_OUTPUT_BYTES: usize = 128 * 1024;
 const DEFAULT_SHELL_TIMEOUT_SECS: u32 = 60;
 const MAX_SHELL_TIMEOUT_SECS: u32 = 300;
+const MAX_FJ_ARGS: usize = 32;
 const SERVER_ENV_PREFIX: &str = "MCP_";
 const SECRET_HOME_PATHS: [&str; 7] = [
     ".ssh",
@@ -267,6 +268,19 @@ pub struct CommitPrReq {
     pr_body: String,
     #[schemars(description = "Base branch to merge into")]
     base: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FjReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
+    #[schemars(
+        description = "Arguments passed to `fj` (allow-listed subcommand and its arguments; `-H`/`--host`, `-C`/`--cwd`, `-R`/`--remote`, and `-r`/`--repo` are rejected because the server binds `fj` to the workspace's origin)"
+    )]
+    args: Vec<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -924,6 +938,104 @@ impl HerdrTools {
         self.run_sandboxed_shell("run_shell", ShellMode::Mutating, req)
             .await
     }
+
+    #[tool(
+        description = "Run an allow-listed read-only `fj` command against the workspace's Forgejo origin (e.g. pr view/search/status, pr review list, issue view/search/templates, repo view/readme, release/tag list/view, actions tasks, whoami, version). Runs outside the shell sandbox so Forgejo credentials work without exposing them to shell scripts.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn run_readonly_fj(
+        &self,
+        Parameters(req): Parameters<FjReq>,
+    ) -> Result<CallToolResult, McpError> {
+        self.run_fj_command("run_readonly_fj", FjMode::ReadOnly, req)
+            .await
+    }
+
+    #[tool(
+        description = "Run an allow-listed mutating `fj` command against the workspace's Forgejo origin (pr edit/comment/assign/unassign/close, issue create/edit/comment/assign/unassign/close). Never merges PRs or deletes repositories. Runs outside the shell sandbox so Forgejo credentials work without exposing them to shell scripts.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
+    async fn run_fj(
+        &self,
+        Parameters(req): Parameters<FjReq>,
+    ) -> Result<CallToolResult, McpError> {
+        self.run_fj_command("run_fj", FjMode::Mutating, req).await
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FjMode {
+    ReadOnly,
+    Mutating,
+}
+
+fn validate_fj_args(mode: FjMode, args: &[String]) -> Result<(), McpError> {
+    if args.is_empty() {
+        return Err(McpError::invalid_params("args must not be empty", None));
+    }
+    if args.len() > MAX_FJ_ARGS {
+        return Err(McpError::invalid_params(
+            format!("too many args: max {MAX_FJ_ARGS}"),
+            None,
+        ));
+    }
+    let flags_end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    for arg in &args[..flags_end] {
+        if matches!(
+            arg.as_str(),
+            "-H" | "--host" | "-C" | "--cwd" | "-R" | "--remote" | "-r" | "--repo"
+        ) || arg.starts_with("-H")
+            || arg.starts_with("--host=")
+            || arg.starts_with("-C")
+            || arg.starts_with("--cwd=")
+            || arg.starts_with("-R")
+            || arg.starts_with("--remote=")
+            || arg.starts_with("-r")
+            || arg.starts_with("--repo=")
+        {
+            return Err(McpError::invalid_params(
+                format!(
+                    "flag {arg:?} is not allowed: host and repository come from the workspace's origin"
+                ),
+                None,
+            ));
+        }
+    }
+    let sub: Vec<&str> = args[..flags_end].iter().map(String::as_str).collect();
+    let allowed = match mode {
+        FjMode::ReadOnly => match sub.as_slice() {
+            ["whoami" | "version", ..] => true,
+            ["pr", "search" | "view" | "status", ..] => true,
+            ["pr", "review", rest @ ..] => rest.contains(&"list"),
+            ["issue", "search" | "view" | "templates", ..] => true,
+            ["repo", "view" | "readme" | "star-status" | "watch-status", ..] => true,
+            ["release", "list" | "view", ..] => true,
+            ["tag", "list" | "view", ..] => true,
+            ["actions", "tasks", ..] => true,
+            _ => false,
+        },
+        FjMode::Mutating => matches!(
+            sub.as_slice(),
+            ["pr", "edit" | "comment" | "assign" | "unassign" | "close", ..]
+                | [
+                    "issue",
+                    "create" | "edit" | "comment" | "assign" | "unassign" | "close",
+                    ..
+                ]
+        ),
+    };
+    if !allowed {
+        return Err(McpError::invalid_params(
+            format!("fj subcommand is not allowed for {mode:?}: {args:?}"),
+            None,
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -933,6 +1045,55 @@ enum ShellMode {
 }
 
 impl HerdrTools {
+    async fn run_fj_command(
+        &self,
+        tool: &'static str,
+        mode: FjMode,
+        req: FjReq,
+    ) -> Result<CallToolResult, McpError> {
+        validate_fj_args(mode, &req.args)?;
+        let (path, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
+        let origin_url = run_checked(
+            command(&path, "git", ["config", "--get", "remote.origin.url"]),
+            "git config",
+            Duration::from_secs(10),
+        )
+        .await?;
+        let (host, _) = forgejo_host_repo(origin_url.trim()).ok_or_else(|| {
+            McpError::invalid_params(
+                format!(
+                    "origin is not https://<host>/<owner>/<repo>: {}",
+                    origin_url.trim()
+                ),
+                None,
+            )
+        })?;
+        let mut argv: Vec<&str> = Vec::with_capacity(4 + req.args.len());
+        argv.extend(["-H", host.as_str(), "--style", "minimal"]);
+        argv.extend(req.args.iter().map(String::as_str));
+        let started = Instant::now();
+        let out = run_checked(command(&path, "fj", argv), tool, Duration::from_secs(60)).await?;
+        let elapsed_ms = started.elapsed().as_millis();
+        let subcommand: String = req
+            .args
+            .iter()
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
+        tracing::info!(
+            tool,
+            workspace = %req.workspace,
+            worktree = ?req.worktree,
+            elapsed_ms,
+            subcommand = %subcommand,
+            "fj completed"
+        );
+        Ok(CallToolResult::success(vec![ContentBlock::text(out)]))
+    }
+
     async fn run_sandboxed_shell(
         &self,
         tool: &'static str,
@@ -2272,5 +2433,119 @@ mod tests {
     fn seatbelt_profile_escapes_paths() {
         let profile = seatbelt_profile(ShellMode::Mutating, &[PathBuf::from("/a\"b\\c")]);
         assert!(profile.contains(r#"(subpath "/a\"b\\c")"#), "{profile}");
+    }
+
+    #[test]
+    fn fj_validation_allows_and_blocks_subcommands() {
+        let s = |xs: &[&str]| xs.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+
+        for ok in [
+            &["whoami"][..],
+            &["version"],
+            &["pr", "view", "600"],
+            &["pr", "search", "--state", "open"],
+            &["pr", "status", "600"],
+            &["pr", "review", "600", "list"],
+            &["issue", "view", "12"],
+            &["issue", "search"],
+            &["issue", "templates"],
+            &["repo", "view"],
+            &["repo", "readme"],
+            &["release", "list"],
+            &["tag", "list"],
+            &["actions", "tasks"],
+        ] {
+            assert!(
+                validate_fj_args(FjMode::ReadOnly, &s(ok)).is_ok(),
+                "expected readonly ok: {ok:?}"
+            );
+        }
+
+        for ok in [
+            &["pr", "edit", "600", "title", "new title"][..],
+            &["pr", "edit", "600", "title", "--", "-H not-a-flag"],
+            &["pr", "comment", "600", "looks good"],
+            &["pr", "assign", "600", "ccycle"],
+            &["pr", "unassign", "600", "ccycle"],
+            &["pr", "close", "600"],
+            &["issue", "create", "bug title"],
+            &["issue", "edit", "12", "title", "fixed"],
+            &["issue", "comment", "12", "note"],
+            &["issue", "close", "12"],
+        ] {
+            assert!(
+                validate_fj_args(FjMode::Mutating, &s(ok)).is_ok(),
+                "expected mutating ok: {ok:?}"
+            );
+        }
+
+        for bad in [
+            &[][..],
+            &["pr", "merge", "600"],
+            &["pr", "create", "title"],
+            &["pr", "checkout", "600"],
+            &["pr", "browse", "600"],
+            &["repo", "delete", "dotfiles"],
+            &["repo", "create", "x"],
+            &["repo", "edit"],
+            &["auth", "add-key"],
+            &["actions", "secrets", "list"],
+            &["actions", "variables", "list"],
+            &["actions", "dispatch", "ci"],
+            &["release", "delete", "v1"],
+            &["tag", "delete", "v1"],
+            &["pr", "edit", "600", "-H", "evil.example", "title", "x"],
+            &["pr", "edit", "600", "--host=evil.example", "title", "x"],
+            &["pr", "edit", "600", "-C", "/tmp", "title", "x"],
+            &["pr", "edit", "600", "--cwd=/tmp", "title", "x"],
+            &["pr", "edit", "600", "-R", "upstream", "title", "x"],
+            &["pr", "edit", "600", "--repo=other/repo", "title", "x"],
+            &["pr", "edit", "600", "-rother/repo", "title", "x"],
+        ] {
+            assert!(
+                validate_fj_args(FjMode::Mutating, &s(bad)).is_err(),
+                "expected mutating err: {bad:?}"
+            );
+            assert!(
+                validate_fj_args(FjMode::ReadOnly, &s(bad)).is_err(),
+                "expected readonly err: {bad:?}"
+            );
+        }
+
+        // Mutating subcommands are rejected in ReadOnly mode, and vice versa
+        assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "edit", "600", "title", "x"])).is_err());
+        assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "review", "600"])).is_err());
+        assert!(validate_fj_args(FjMode::Mutating, &s(&["pr", "view", "600"])).is_err());
+    }
+
+    #[tokio::test]
+    async fn run_fj_rejects_non_forgejo_origin_and_unknown_fields() {
+        let fx = fixture("fj-non-forgejo");
+        git(
+            &fx.base.join("repo"),
+            &["remote", "add", "origin", "git@github.com:o/r.git"],
+        );
+        let err = fx
+            .tools
+            .run_readonly_fj(Parameters(FjReq {
+                workspace: "demo".into(),
+                worktree: None,
+                args: vec!["pr".into(), "view".into(), "1".into()],
+            }))
+            .await
+            .unwrap_err();
+        assert!(
+            err.message.contains("origin is not https://"),
+            "{}",
+            err.message
+        );
+        assert!(
+            serde_json::from_value::<FjReq>(serde_json::json!({
+                "workspace": "demo",
+                "args": ["pr", "view", "1"],
+                "host": "evil.example"
+            }))
+            .is_err()
+        );
     }
 }

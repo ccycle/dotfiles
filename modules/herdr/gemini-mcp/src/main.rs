@@ -1011,7 +1011,7 @@ mod tests {
         let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
         assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
         let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12);
+        assert_eq!(tools.len(), 14);
 
         let schemas = serde_json::Value::Array(tools.clone()).to_string();
         for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
@@ -1061,6 +1061,26 @@ mod tests {
         );
         assert_eq!(by_name("run_shell")["annotations"]["destructiveHint"], true);
         assert_eq!(by_name("run_shell")["annotations"]["readOnlyHint"], false);
+        let readonly_fj = by_name("run_readonly_fj");
+        assert_eq!(
+            readonly_fj["annotations"],
+            serde_json::json!({
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            })
+        );
+        assert_eq!(
+            readonly_fj["inputSchema"]["required"],
+            serde_json::json!(["workspace", "args"])
+        );
+        assert_eq!(by_name("run_fj")["annotations"]["destructiveHint"], true);
+        assert_eq!(by_name("run_fj")["annotations"]["readOnlyHint"], false);
+        assert_eq!(
+            by_name("run_fj")["inputSchema"]["required"],
+            serde_json::json!(["workspace", "args"])
+        );
 
         let _ = std::fs::remove_dir_all(dir);
     }
