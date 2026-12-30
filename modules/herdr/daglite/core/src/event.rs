@@ -71,13 +71,13 @@ pub struct Criterion {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, clap::Args)]
 pub struct Links {
-    #[arg(long, help = "Repository git common dir (herdr repo_key)")]
+    #[arg(long, help = "Repository git common dir")]
     pub repo: Option<String>,
     #[arg(long)]
     pub branch: Option<String>,
     #[arg(long, help = "Pull request URL")]
     pub pr: Option<String>,
-    #[arg(long, help = "Herdr workspace id")]
+    #[arg(long, help = "Workspace id")]
     pub workspace: Option<String>,
 }
 

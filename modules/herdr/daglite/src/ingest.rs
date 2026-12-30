@@ -8,9 +8,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config;
-use crate::event::{AgentRef, AgentStatus, Body, By, IssueFields, Links, PrState, Requester};
-use crate::fold::{Issue, State};
-use crate::store::Store;
+use daglite_core::event::{
+    AgentRef, AgentStatus, Body, By, IssueFields, Links, PrState, Requester,
+};
+use daglite_core::fold::{Issue, State};
+use daglite_core::store::Store;
 
 #[derive(Deserialize)]
 pub(crate) struct Workspace {

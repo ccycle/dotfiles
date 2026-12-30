@@ -18,6 +18,8 @@ rustPlatform.buildRustPackage {
       ./Cargo.toml
       ./Cargo.lock
       ./src
+      ./core/Cargo.toml
+      ./core/src
       ./tests
       ./config.toml
     ];

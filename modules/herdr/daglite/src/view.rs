@@ -9,11 +9,12 @@ use std::time::Duration;
 use herdr_pr_state::{herdr_bin, run_cmd};
 use unicode_width::UnicodeWidthChar;
 
-use crate::event::{AgentRef, Requester};
-use crate::fold::{IssueState, Node, State, word};
 use crate::ingest;
-use crate::query::{self, Shown};
-use crate::store::{Store, database_path};
+use daglite_core::cli::today;
+use daglite_core::event::{AgentRef, Requester};
+use daglite_core::fold::{IssueState, Node, State, word};
+use daglite_core::query::{self, Shown};
+use daglite_core::store::{Store, database_path};
 
 pub const START_QUERY: &str = "@human";
 pub const ACK_KEY: &str = "ctrl-x";
@@ -276,10 +277,6 @@ pub fn print_preview(store: &Store, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn today() -> chrono::NaiveDate {
-    chrono::Local::now().date_naive()
-}
-
 pub fn open() -> Result<(), String> {
     let plugin = env::var("HERDR_PLUGIN_ID")
         .map_err(|_| "HERDR_PLUGIN_ID is not set; run this as a herdr plugin action")?;
@@ -401,7 +398,7 @@ pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{
+    use daglite_core::event::{
         Body, By, Criterion, Event, IssueFields, Links, Priority, Target, Tier, Verdict,
     };
 

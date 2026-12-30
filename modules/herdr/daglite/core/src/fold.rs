@@ -101,7 +101,7 @@ pub struct State {
     pub asks: BTreeMap<String, Ask>,
 }
 
-pub(crate) fn word(value: impl Serialize) -> String {
+pub fn word(value: impl Serialize) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(word)) => word.to_lowercase().replace(' ', "_"),
         other => unreachable!("not a word enum: {other:?}"),

@@ -4,6 +4,8 @@ node_modules/
 modules/herdr/gemini-mcp/target/
 modules/herdr/attachments/target/
 modules/herdr/daglite/target/
+modules/herdr/daglite/core/target/
+modules/herdr/daglite/core/Cargo.lock
 settings.local.json
 result
 __pycache__/

@@ -175,6 +175,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "clap",
+ "daglite-core",
  "herdr-pr-state",
  "rusqlite",
  "serde",
@@ -182,6 +183,18 @@ dependencies = [
  "toml",
  "ulid",
  "unicode-width",
+]
+
+[[package]]
+name = "daglite-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "ulid",
 ]
 
 [[package]]

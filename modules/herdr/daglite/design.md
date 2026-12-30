@@ -2,24 +2,31 @@
 
 ## Purpose
 
-With many herdr worktree sessions running in parallel, the user loses track of what each session is doing and, above all, of what the human must do now.
-daglite gives one tree of issues: which issue each agent works on, who asked for it, how far it has got, and what was verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
+DAGlite is a task manager: a tree of issues, sub-issues, completion criteria with verdicts, asks, and attempts, a state derived per issue, and a query language over them, usable from any shell without herdr.
+It was built because, with many herdr worktree sessions running in parallel, the user loses track of what each session is doing and, above all, of what the human must do now.
+herdr is one ingest source: its plugin records which issue each agent works on, who asked for it, and how far it has got; "what must the human do now" is the saved query `@human`, not a separate mechanism.
 The [herdr-next](../../agents/skills/herdr-next/design.md) skill cannot answer this: it sees only the herdr agent status and a branch dependency file, so closed and `unknown` workspaces all look ready.
 Its classification moves into the view layer, and it is retired once this tool works; it is not fixed in parallel.
 
 ## Non-Goals
 
-- Extending dagr (upstream herdr-dagr, a different project). Its contract is owned upstream, and DAGlite does not depend on it. Only two ideas are borrowed: attempts are appended and never overwritten, and every verification outcome carries an evidence tier.
+- Extending dagr (upstream herdr-dagr, a different project): dagr is a run-graph viewer, not a task manager. Its contract is owned upstream, and DAGlite does not depend on it. Only two ideas are borrowed: attempts are appended and never overwritten, and every verification outcome carries an evidence tier.
 - A background daemon.
 - Running completion check commands. A check is recorded for the agent that verifies; the verdict is what the agent records.
 
 ## Why This Structure
 
-Three layers, each with one responsibility.
+The task model and the herdr integration are two crates. The [core](core/Cargo.toml) holds the event types, the fold, the query language, the store, and the commands that write and read issues; it runs no herdr command, reads no `HERDR_` variable, and does not depend on [pr-state](../pr-state/Cargo.toml). The plugin crate in this directory holds the hook, `reconcile`, nudges, PR lookups, the `[forges]` config, the popup pane, and `jump`.
+
+- **The core is a library with a thin binary of its own, and the plugin is the one `daglite` that is deployed.** The plugin manifest, [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh), and running agents call one `daglite` for both issue commands and `hook`, `reconcile`, and `pane`, so the plugin binary embeds the core's command enum and adds its own. Two deployed binaries would split one command line in two or need one to call the other. The core's binary is the same command with only the core's commands, so the core is used and tested without herdr.
+- **The plugin depends on the core, so the core is its child directory** (`core/`), per the package-by-feature rule.
+- **The requester is a function the caller passes to the core.** The core's binary passes "the human"; the plugin passes the lookup of the agent in `HERDR_PANE_ID`. The core cannot know which agent runs a command without an ingest source that does.
+
+The task model has three layers, each with one responsibility.
 
 1. **Data:** an append-only event table in SQLite (WAL) under the XDG state directory, outside every worktree. Current state is a fold over events, so history is never lost and concurrent sessions never rewrite each other. Evidence is a pointer (commit, PR, `file:line`, output path), never prose.
-2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles in the background each time it opens.
-3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `daglite query` and re-renders on every edit. Enter focuses the workspace of the selected line's top-level issue, found the way ingest finds an issue's owner; the ack key records `ack` for it. `daglite query` stays the view for agents and shells.
+2. **Ingest (the herdr plugin):** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles in the background each time it opens.
+3. **View:** `daglite query` in the core, and in the plugin a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `daglite query` and re-renders on every edit. Enter focuses the workspace of the selected line's top-level issue, found the way ingest finds an issue's owner; the ack key records `ack` for it. `daglite query` stays the view for agents and shells.
 
 - **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
 - **The pane lists the stored events first and reconciles behind the list.** Reconcile asks herdr and the forges for current state and took 1.0 to 2.2 s on the live store (measured 2026-12-30), most of it PR lookups for issues with no PR link yet; folding the store takes about 15 ms. A background thread reconciles and then tells fzf, through its `--listen` socket, to reload with the query as it is by then, so the query box works while reconcile runs. A reconcile error replaces the header instead of being printed, since stderr would draw over fzf. fzf's `bg-transform` was tried first: in fzf 0.72 a `reload` it prints is not applied.
@@ -51,7 +58,7 @@ Three layers, each with one responsibility.
 
 - **Sub-issues, because one issue per worktree hid the work inside it.** With an issue only per dispatched worktree, the steps an agent took inside it were never recorded and the tree was one level deep. A dispatched agent first splits its work into sub-issues and marks each started and closed, so progress is visible while it works. Sub-issues are mandatory for dispatched agents: the dispatch prompt asks for them, because an agent that is not asked does not record them.
 - **A sub-issue is done when closed; a top-level issue when its criteria are verified and its PR merged.** A sub-issue has no worktree, PR, or agent of its own to observe, so explicit `start` and `close` events are its only signals. It needs no completion criterion; a top-level issue does, since nothing else could complete it. A sub-issue inherits its parent's worktree path when it names none.
-- **The requester is read, not claimed.** `issue add` records the agent of the pane in `HERDR_PANE_ID` (harness, model when herdr knows it, session id), or the human when the pane runs no agent or the variable is unset. A flag would let any caller name anyone, and an agent asked to fill it in would be guessing. The assignee is set by flags, because only the dispatcher knows which agent it started.
+- **The requester is read, not claimed.** Under herdr, `issue add` records the agent of the pane in `HERDR_PANE_ID` (harness, model when herdr knows it, session id), or the human when the pane runs no agent or the variable is unset; the core's own binary always records the human. A flag would let any caller name anyone, and an agent asked to fill it in would be guessing. The assignee is set by flags, because only the dispatcher knows which agent it started.
 - **Worktree paths are stored canonical.** `/tmp` and `/private/tmp` name one directory on macOS, so comparing paths as given mismatches the same checkout.
 - **Requester fields are last-write-wins per field.** `issue edit` sets only the fields it names, so a later edit of one field never clears another.
 
