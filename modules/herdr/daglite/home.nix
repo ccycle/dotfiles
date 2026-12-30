@@ -24,9 +24,11 @@ in
   home.file."${config.home.homeDirectory}/.config/herdr/plugins/config/daglite/config.toml".source =
     config.lib.file.mkOutOfStoreSymlink "${source}/config.toml";
 
-  home.activation.daglite-state-move = lib.hm.dag.entryBetween [ "installPackages" ] [ "writeBoundary" ] ''
-    if [ -e "${config.xdg.stateHome}/herdr-graph/issues.db" ] && [ ! -e "${config.xdg.stateHome}/daglite" ]; then
-      run mv "${config.xdg.stateHome}/herdr-graph" "${config.xdg.stateHome}/daglite"
-    fi
-  '';
+  home.activation.daglite-state-move =
+    lib.hm.dag.entryBetween [ "installPackages" ] [ "writeBoundary" ]
+      ''
+        if [ -e "${config.xdg.stateHome}/herdr-graph/issues.db" ] && [ ! -e "${config.xdg.stateHome}/daglite" ]; then
+          run mv "${config.xdg.stateHome}/herdr-graph" "${config.xdg.stateHome}/daglite"
+        fi
+      '';
 }
