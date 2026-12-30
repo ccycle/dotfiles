@@ -69,10 +69,14 @@ enum Command {
     Reconcile,
     #[command(about = "Open the query view as a herdr popup pane (plugin action)")]
     OpenPane,
-    #[command(about = "Reconcile, then show an interactive query box over the DAG (plugin pane)")]
+    #[command(
+        about = "Show an interactive query box over the DAG and reconcile in the background (plugin pane)"
+    )]
     Pane,
     #[command(hide = true)]
     PaneLines { query: String },
+    #[command(about = "Print the details of a node shown in the pane's preview")]
+    PanePreview { node: String },
     #[command(about = "Focus the herdr workspace of an issue")]
     Jump { issue: String },
 }
@@ -341,6 +345,7 @@ fn event(command: Command) -> Result<(By, Body), String> {
         | Command::OpenPane
         | Command::Pane
         | Command::PaneLines { .. }
+        | Command::PanePreview { .. }
         | Command::Jump { .. } => {
             unreachable!("handled before an event is built")
         }
@@ -382,8 +387,9 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::Hook => ingest::hook(&mut store)?,
         Command::Reconcile => ingest::reconcile(&mut store, None)?,
-        Command::Pane => view::pane(&mut store)?,
+        Command::Pane => view::pane(&store)?,
         Command::PaneLines { query } => view::print_lines(&store, &query),
+        Command::PanePreview { node } => view::print_preview(&store, &node)?,
         Command::Jump { issue } => view::jump(&store, &issue)?,
         write => {
             let (by, body) = event(write)?;

@@ -3,19 +3,19 @@
 
  ┌Session graph query───────────────────────────────────────────────────────────────────────────────────────┐
  │╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
- ││ query> @human │ │
- ││ 1/1 ─────────────────────────────────────────────────────────────────────────────────────────────── │ │
- ││ enter: jump to workspace ctrl-x: ack issue esc: close │ │
- ││ ▌ * Fix the login redirect [type:issue state:waiting_human pr:none priority:p2] │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
- ││ │ │
+ ││ query> @human ╭────────────────────────────────────────────────╮ │ │
+ ││ 1/1 ──────────────────────────────────────────── │ Fix the login redirect │ │ │
+ ││ enter: jump ctrl-x: ack esc: close │ │ │ │
+ ││ ▌ * WAIT p2 Fix the login redirect │ state: waiting_human │ │ │
+ ││ │ requested by: human │ │ │
+ ││ │ │ │ │
+ ││ │ completion criteria: │ │ │
+ ││ │ [no verdict] login e2e passes │ │ │
+ ││ │ │ │ │
+ ││ │ attributes: type:issue state:waiting_human pr: │ │ │
+ ││ │ ↳ none priority:p2 │ │ │
+ ││ │ │ │ │
+ ││ ╰────────────────────────────────────────────────╯ │ │
  │╰───────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
  │ │
  │ │

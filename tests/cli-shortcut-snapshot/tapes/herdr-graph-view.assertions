@@ -1,3 +1,5 @@
 query> @human
-enter: jump to workspace  ctrl-x: ack issue
-\* Fix the login redirect  \[type:issue state:waiting_human
+enter: jump  ctrl-x: ack  esc: close
+\* WAIT p2 Fix the login redirect
+requested by: human
+\[no verdict\] login e2e passes

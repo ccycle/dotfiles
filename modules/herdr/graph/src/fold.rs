@@ -101,7 +101,7 @@ pub struct State {
     pub asks: BTreeMap<String, Ask>,
 }
 
-fn word(value: impl Serialize) -> String {
+pub(crate) fn word(value: impl Serialize) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(word)) => word.to_lowercase().replace(' ', "_"),
         other => unreachable!("not a word enum: {other:?}"),
@@ -562,6 +562,23 @@ impl State {
             .collect()
     }
 
+    fn children(&self, issue_id: &str) -> Vec<&str> {
+        self.issues
+            .iter()
+            .filter(|(_, c)| c.parent.as_deref() == Some(issue_id))
+            .map(|(id, _)| id.as_str())
+            .collect()
+    }
+
+    pub fn progress(&self, issue_id: &str) -> Option<(usize, usize)> {
+        let children = self.children(issue_id);
+        let done = children
+            .iter()
+            .filter(|c| self.issue_state(c) == IssueState::Done)
+            .count();
+        (!children.is_empty()).then_some((done, children.len()))
+    }
+
     pub fn nodes(&self, today: NaiveDate) -> Vec<Node> {
         let mut nodes = vec![];
         for (id, _) in self.issues.iter().filter(|(_, i)| i.parent.is_none()) {
@@ -573,19 +590,10 @@ impl State {
     fn issue_nodes(&self, issue_id: &str, depth: usize, today: NaiveDate, nodes: &mut Vec<Node>) {
         let issue = &self.issues[issue_id];
         let state = self.issue_state(issue_id);
-        let children: Vec<&str> = self
-            .issues
-            .iter()
-            .filter(|(_, c)| c.parent.as_deref() == Some(issue_id))
-            .map(|(id, _)| id.as_str())
-            .collect();
+        let children = self.children(issue_id);
         let mut label = issue.title.clone();
-        if !children.is_empty() {
-            let done = children
-                .iter()
-                .filter(|c| self.issue_state(c) == IssueState::Done)
-                .count();
-            label.push_str(&format!("  progress:{done}/{}", children.len()));
+        if let Some((done, total)) = self.progress(issue_id) {
+            label.push_str(&format!("  progress:{done}/{total}"));
         }
         let overdue = state != IssueState::Done
             && issue

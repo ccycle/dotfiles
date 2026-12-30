@@ -8,3 +8,4 @@ prefix
 keys ctrl+g
 wait_screen 'query> @human' 30
 wait_screen 'Fix the login redirect' 30
+wait_screen 'login e2e passes' 30
