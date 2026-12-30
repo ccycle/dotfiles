@@ -1,5 +1,5 @@
 start 120 30
-run_line 'eval "$(modules/herdr/graph/tests/view/setup.sh)" && echo SETUP-"DONE"'
+run_line 'eval "$(modules/herdr/daglite/tests/view/setup.sh)" && echo SETUP-"DONE"'
 wait_screen SETUP-DONE 300
 start_herdr
 run_line 'herdr plugin link "$GRAPH_DEMO_ROOT/plugin" >/dev/null && clear'

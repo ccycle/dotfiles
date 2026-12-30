@@ -14,9 +14,9 @@ check() {
   fi
 }
 
-mkdir -p "$tmp/bin" "$tmp/home/.config/herdr/attachments-plugin" "$tmp/home/.config/herdr/graph-plugin"
+mkdir -p "$tmp/bin" "$tmp/home/.config/herdr/attachments-plugin" "$tmp/home/.config/herdr/daglite-plugin"
 : >"$tmp/home/.config/herdr/attachments-plugin/herdr-plugin.toml"
-: >"$tmp/home/.config/herdr/graph-plugin/herdr-plugin.toml"
+: >"$tmp/home/.config/herdr/daglite-plugin/herdr-plugin.toml"
 cat >"$tmp/bin/herdr" <<'EOF'
 #!/bin/sh
 echo "$*${RUSTUP_TOOLCHAIN:+ [toolchain $RUSTUP_TOOLCHAIN]}" >>"$CALLS"
@@ -30,7 +30,7 @@ chmod +x "$tmp/bin/herdr"
 unset RUSTUP_TOOLCHAIN
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home" CALLS="$tmp/calls" UNLINKED=""
 
-all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-context herdr-attachments herdr-graph herdr-dagr"
+all_ids="persiyanov.reviewr herdr-file-viewer herdr-omni herdr.auto-title worktreeinclude herdr-context herdr-attachments daglite herdr-dagr"
 
 activate() {
   export INSTALLED="$1" FAIL_INSTALL="$2"

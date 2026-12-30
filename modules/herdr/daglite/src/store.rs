@@ -35,7 +35,7 @@ pub fn database_path() -> Result<PathBuf, String> {
             .ok_or("neither XDG_STATE_HOME nor HOME is set")?
             .join(".local/state"),
     };
-    Ok(base.join("herdr-graph/issues.db"))
+    Ok(base.join("daglite/issues.db"))
 }
 
 pub struct Store(Connection);
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn appends_persist_reject_bad_references_and_cannot_be_rewritten() {
-        let dir = env::temp_dir().join(format!("herdr-graph-test-{}", ulid::Ulid::new()));
+        let dir = env::temp_dir().join(format!("daglite-test-{}", ulid::Ulid::new()));
         let path = dir.join("events.db");
         let mut store = Store::open(&path).unwrap();
         let issue = store
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn concurrent_first_opens_all_succeed() {
         for _ in 0..50 {
-            let dir = env::temp_dir().join(format!("herdr-graph-race-{}", ulid::Ulid::new()));
+            let dir = env::temp_dir().join(format!("daglite-race-{}", ulid::Ulid::new()));
             let path = dir.join("events.db");
             std::thread::scope(|scope| {
                 let opens: Vec<_> = (0..8)

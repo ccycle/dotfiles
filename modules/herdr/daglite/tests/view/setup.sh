@@ -6,13 +6,13 @@ herdr_dir="$(cd "$graph_dir/.." && pwd)"
 root="$(cd "$(mktemp -d /tmp/hg.XXXXXX)" && pwd -P)"
 
 cargo build --manifest-path "$graph_dir/Cargo.toml" --target-dir "$graph_dir/target" --quiet
-bin="$graph_dir/target/debug/herdr-graph"
+bin="$graph_dir/target/debug/daglite"
 
-mkdir -p "$root/xdg/herdr/plugins/config/herdr-graph" "$root/plugin/bin" "$root/state"
+mkdir -p "$root/xdg/herdr/plugins/config/daglite" "$root/plugin/bin" "$root/state"
 cp "$herdr_dir/config.toml" "$root/xdg/herdr/config.toml"
 cp "$graph_dir/plugin/herdr-plugin.toml" "$root/plugin/herdr-plugin.toml"
-cp "$graph_dir/config.toml" "$root/xdg/herdr/plugins/config/herdr-graph/config.toml"
-ln -s "$bin" "$root/plugin/bin/herdr-graph"
+cp "$graph_dir/config.toml" "$root/xdg/herdr/plugins/config/daglite/config.toml"
+ln -s "$bin" "$root/plugin/bin/daglite"
 
 git init -q -b main "$root/repo"
 git -C "$root/repo" -c user.name=demo -c user.email=demo@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init

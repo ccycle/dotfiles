@@ -1,5 +1,5 @@
 [package]
-name = "herdr-graph"
+name = "daglite"
 version = "0.1.0"
 edition = "2024"
 

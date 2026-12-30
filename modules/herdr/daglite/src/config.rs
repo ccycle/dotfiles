@@ -27,7 +27,7 @@ fn path() -> Result<PathBuf, String> {
             .ok_or("neither XDG_CONFIG_HOME nor HOME is set")?
             .join(".config"),
     };
-    Ok(base.join("herdr/plugins/config/herdr-graph/config.toml"))
+    Ok(base.join("herdr/plugins/config/daglite/config.toml"))
 }
 
 pub fn load() -> Result<Config, String> {
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(
             forges(include_str!("../config.toml")),
             forges(include_str!("../../attachments/config.toml")),
-            "copy [forges] from modules/herdr/attachments/config.toml into modules/herdr/graph/config.toml"
+            "copy [forges] from modules/herdr/attachments/config.toml into modules/herdr/daglite/config.toml"
         );
     }
 }

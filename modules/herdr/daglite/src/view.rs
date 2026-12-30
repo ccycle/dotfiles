@@ -339,7 +339,7 @@ pub fn pane(store: &Store) -> Result<(), String> {
     let me = shell_quote(&me.to_string_lossy());
     let reload = format!("reload({me} pane-lines {{q}})");
     let header = format!("enter: jump  {ACK_KEY}: ack  esc: close");
-    let socket = env::temp_dir().join(format!("herdr-graph-{}.sock", ulid::Ulid::new()));
+    let socket = env::temp_dir().join(format!("daglite-{}.sock", ulid::Ulid::new()));
     let args = [
         "--ansi".into(),
         "--disabled".into(),
@@ -371,7 +371,7 @@ pub fn pane(store: &Store) -> Result<(), String> {
         return Ok(());
     };
     if let Err(error) = jump(store, issue) {
-        eprintln!("herdr-graph: {error}\npress enter to close");
+        eprintln!("daglite: {error}\npress enter to close");
         let _ = io::stdout().flush();
         let _ = io::stdin().lock().read_line(&mut String::new());
     }
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn a_store_the_fold_cannot_read_shows_its_error_as_a_line() {
-        let dir = env::temp_dir().join(format!("herdr-graph-view-{}", ulid::Ulid::new()));
+        let dir = env::temp_dir().join(format!("daglite-view-{}", ulid::Ulid::new()));
         let path = dir.join("events.db");
         let store = Store::open(&path).unwrap();
         rusqlite::Connection::open(&path)

@@ -170,7 +170,7 @@ command = "herdr-attachments.sync-all"
 key = "prefix+ctrl+g"
 type = "plugin_action"
 description = "session graph: what needs the human"
-command = "herdr-graph.open-view"
+command = "daglite.open-view"
 
 [[keys.command]]
 key = "prefix+ctrl+d"

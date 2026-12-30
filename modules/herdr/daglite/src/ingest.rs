@@ -259,14 +259,14 @@ fn nudge(store: &mut Store, issue: &str, pane: &str) -> Result<(), String> {
         .iter()
         .map(|c| {
             format!(
-                "{id} {text:?}: herdr-graph verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
+                "{id} {text:?}: daglite verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
                 id = c.id,
                 text = c.text
             )
         })
         .collect();
     let text = format!(
-        "herdr-graph: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with herdr-graph ask open --issue {issue} '<question>' and stop.",
+        "daglite: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with daglite ask open --issue {issue} '<question>' and stop.",
         commands.join("; ")
     );
     let body = Body::Nudged {

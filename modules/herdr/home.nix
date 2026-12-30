@@ -11,7 +11,7 @@
     ./options.nix
     ./attachments/home.nix
     ./focus-history/home.nix
-    ./graph/home.nix
+    ./daglite/home.nix
     ./ntfy-trigger/home.nix
     ./side-panel/home.nix
   ];

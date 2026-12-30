@@ -9,7 +9,7 @@
 }:
 
 rustPlatform.buildRustPackage {
-  pname = "herdr-graph";
+  pname = "daglite";
   version = "0.1.0";
 
   src = lib.fileset.toSource {
@@ -33,12 +33,13 @@ rustPlatform.buildRustPackage {
   buildInputs = lib.optionals stdenv.isDarwin [ libiconv ];
 
   postInstall = ''
-    wrapProgram $out/bin/herdr-graph \
+    wrapProgram $out/bin/daglite \
       --suffix PATH : ${
         lib.makeBinPath [
           herdrPackage
           fzf
         ]
       }
+    ln -s daglite $out/bin/herdr-graph
   '';
 }

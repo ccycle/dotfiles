@@ -1,15 +1,15 @@
-# herdr-graph Design
+# DAGlite Design
 
 ## Purpose
 
 With many herdr worktree sessions running in parallel, the user loses track of what each session is doing and, above all, of what the human must do now.
-herdr-graph gives one tree of issues: which issue each agent works on, who asked for it, how far it has got, and what was verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
+daglite gives one tree of issues: which issue each agent works on, who asked for it, how far it has got, and what was verified, narrowed by a search query; "what must the human do now" is the saved query `@human`, not a separate mechanism.
 The [herdr-next](../../agents/skills/herdr-next/design.md) skill cannot answer this: it sees only the herdr agent status and a branch dependency file, so closed and `unknown` workspaces all look ready.
 Its classification moves into the view layer, and it is retired once this tool works; it is not fixed in parallel.
 
 ## Non-Goals
 
-- Extending dagr. Its contract is owned upstream. Only two ideas are borrowed: attempts are appended and never overwritten, and every verification outcome carries an evidence tier.
+- Extending dagr (upstream herdr-dagr, a different project). Its contract is owned upstream, and DAGlite does not depend on it. Only two ideas are borrowed: attempts are appended and never overwritten, and every verification outcome carries an evidence tier.
 - A background daemon.
 - Running completion check commands. A check is recorded for the agent that verifies; the verdict is what the agent records.
 
@@ -19,11 +19,11 @@ Three layers, each with one responsibility.
 
 1. **Data:** an append-only event table in SQLite (WAL) under the XDG state directory, outside every worktree. Current state is a fold over events, so history is never lost and concurrent sessions never rewrite each other. Evidence is a pointer (commit, PR, `file:line`, output path), never prose.
 2. **Ingest:** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles in the background each time it opens.
-3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `herdr-graph query` and re-renders on every edit. Enter focuses the workspace of the selected line's top-level issue, found the way ingest finds an issue's owner; the ack key records `ack` for it. `herdr-graph query` stays the view for agents and shells.
+3. **View:** a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `daglite query` and re-renders on every edit. Enter focuses the workspace of the selected line's top-level issue, found the way ingest finds an issue's owner; the ack key records `ack` for it. `daglite query` stays the view for agents and shells.
 
 - **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
 - **The pane lists the stored events first and reconciles behind the list.** Reconcile asks herdr and the forges for current state and took 1.0 to 2.2 s on the live store (measured 2026-12-30), most of it PR lookups for issues with no PR link yet; folding the store takes about 15 ms. A background thread reconciles and then tells fzf, through its `--listen` socket, to reload with the query as it is by then, so the query box works while reconcile runs. A reconcile error replaces the header instead of being printed, since stderr would draw over fzf. fzf's `bg-transform` was tried first: in fzf 0.72 a `reload` it prints is not applied.
-- **A pane line is short; the details are in the preview.** fzf does not wrap, and the attribute bracket of the `query` text output pushed the title off a popup-wide line. A line carries a state word, the priority, the title, sub-issue progress, and the assignee; the preview (`herdr-graph pane-preview`) shows the description, requester, assignee session, worktree, PR, due date, criteria with verdicts, and every attribute. The query still matches attributes, so what a line hides can still be searched. Other lines lead with their state too and are cut by display width to the list's share of `FZF_COLUMNS`, so the verdict stays on screen. Issue lines are not cut: what follows the title is short, and the title is the dispatcher's to keep short.
+- **A pane line is short; the details are in the preview.** fzf does not wrap, and the attribute bracket of the `query` text output pushed the title off a popup-wide line. A line carries a state word, the priority, the title, sub-issue progress, and the assignee; the preview (`daglite pane-preview`) shows the description, requester, assignee session, worktree, PR, due date, criteria with verdicts, and every attribute. The query still matches attributes, so what a line hides can still be searched. Other lines lead with their state too and are cut by display width to the list's share of `FZF_COLUMNS`, so the verdict stays on screen. Issue lines are not cut: what follows the title is short, and the title is the dispatcher's to keep short.
 - **No `events.subscribe` in the pane.** Hooks write to the store while the pane is open, and every edit or ack re-reads the store, so a subscription would only refresh a list nobody is editing.
 
 - **Ingest records observations; the fold derives attributes.** Agent status, PR state, and worktree presence are events. The fold turns them into level-triggered attributes on nodes, each a pure function of the events, so the rules are testable without herdr and a corrected rule applies to past events too.
@@ -62,7 +62,7 @@ Three layers, each with one responsibility.
 - **Top-level issues are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where an issue's completion criteria are written down. A prompt without them is refused, because an issue with no criterion can never complete. `--into` adds no issue: it continues the work of an existing one.
 - **A closed pane or workspace is recorded as status `unknown`,** which is neither blocked nor working. A removed worktree does the same for every pane of its issue.
 - **PR state is read on workspace focus, for that workspace's issue only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While an issue has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the issue's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or an issue with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the issue's; `issue edit --pr` still sets it by hand.
-- **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so herdr-graph does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
+- **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so daglite does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
 - **Reconcile lists the worktrees of a repository once.** Every workspace and issue of one repository read the same `herdr worktree list`, so the listing is kept per repository root for one reconcile.
 - **Hooks can arrive out of order,** since herdr runs each as its own process. The next status change or `reconcile` corrects the state.
 
@@ -70,10 +70,14 @@ Three layers, each with one responsibility.
 
 Agents did not call `verify` on their own: on 2026-12-29 the store held 6 issues (then called tasks), 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
 
-- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of an issue turns idle or done with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `herdr-graph verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
+- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of an issue turns idle or done with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `daglite verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
 - **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left as it is; repeating the prompt would loop an agent that cannot judge a criterion.
 - **No `--wait`, one line.** The hook returns while the agent works. The text is a single line, so no agent submits half of it at an embedded newline.
 - **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no issue has no criteria.
+
+## Rename Transition
+
+The package keeps a `herdr-graph` symlink to `daglite` for agents dispatched before the rename, whose prompts name the old command, and home-manager moves the old `herdr-graph` state directory to `daglite` once; both are removed once no worktree dispatched before the rename remains.
 
 ## Rejected Alternatives
 

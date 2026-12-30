@@ -40,7 +40,7 @@ printf "#!/bin/sh\n" >"$tmp/bin/sleep"
 chmod +x "$tmp/bin/sleep"
 printf '#!/bin/sh\n[ "$1" = set-summary ] && echo "$4" >>"$SUMMARY_LOG"\n[ "$1" = note ] && echo "$4 $5" >>"$NOTE_LOG"\nexit 0\n' >"$tmp/bin/herdr-attachments"
 chmod +x "$tmp/bin/herdr-attachments"
-cat >"$tmp/bin/herdr-graph" <<'SH'
+cat >"$tmp/bin/daglite" <<'SH'
 #!/bin/bash
 case "$1 $2" in
 "issue check")
@@ -56,7 +56,7 @@ case "$1 $2" in
 *) echo "$*" >>"$GRAPH_LOG" ;;
 esac
 SH
-chmod +x "$tmp/bin/herdr-graph"
+chmod +x "$tmp/bin/daglite"
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/sh
 case "${ALL_LIMITED-}$*" in
@@ -151,17 +151,17 @@ check "the started agent's kind, model and session become the issue's assignee" 
     tail -n 1 $tmp/graph | grep -qx 'issue edit I1 --assignee pi --assignee-model m1 --assignee-session s-1'"
 check "the prompt gives the agent its issue id and asks for sub-issues" \
   bash -c "cd $repo && : >$tmp/log && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/criteria >/dev/null &&
-    grep -q 'Your herdr-graph issue is I1' $tmp/log && grep -q 'herdr-graph issue add --parent I1' $tmp/log &&
-    grep -q 'herdr-graph issue start' $tmp/log && grep -q 'herdr-graph issue close' $tmp/log"
+    grep -q 'Your daglite issue is I1' $tmp/log && grep -q 'daglite issue add --parent I1' $tmp/log &&
+    grep -q 'daglite issue start' $tmp/log && grep -q 'daglite issue close' $tmp/log"
 check "--into neither registers an issue nor asks for sub-issues" \
   bash -c "cd $repo && : >$tmp/log && : >$tmp/graph && $here/dispatch.sh --into feat-a --prompt-file $tmp/criteria >/dev/null &&
-    ! grep -q 'herdr-graph issue' $tmp/log && ! grep -q . $tmp/graph"
+    ! grep -q 'daglite issue' $tmp/log && ! grep -q . $tmp/graph"
 echo "no criteria here" >"$tmp/no-criteria"
 check "a prompt without a Done when: list is refused before anything is created" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/no-criteria 2>$tmp/err >/dev/null &&
     grep -q 'no \"Done when:\" list' $tmp/err && ! grep -q . $tmp/start"
 printf '# %065d\nDone when:\n- it works\n' 0 >"$tmp/long-title"
-check "a too-long heading is refused with the herdr-graph error before anything is created" \
+check "a too-long heading is refused with the daglite error before anything is created" \
   bash -c "cd $repo && rm -f $tmp/start.create && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/long-title 2>$tmp/err >/dev/null &&
     grep -q 'title is 65 characters, the limit is 64' $tmp/err && [ ! -e $tmp/start.create ]"
 {
