@@ -388,7 +388,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Hook => ingest::hook(&mut store)?,
         Command::Reconcile => ingest::reconcile(&mut store, None)?,
         Command::Pane => view::pane(&store)?,
-        Command::PaneLines { query } => view::print_lines(&store, &query),
+        Command::PaneLines { query } => view::print_lines(&store, &query)?,
         Command::PanePreview { node } => view::print_preview(&store, &node)?,
         Command::Jump { issue } => view::jump(&store, &issue)?,
         write => {

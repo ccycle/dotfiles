@@ -7,6 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use herdr_pr_state::{herdr_bin, run_cmd};
+use unicode_width::UnicodeWidthChar;
 
 use crate::event::{AgentRef, Requester};
 use crate::fold::{IssueState, Node, State, word};
@@ -46,12 +47,82 @@ fn agent(agent: &AgentRef) -> String {
     }
 }
 
-fn pane_line(state: &State, shown: &Shown) -> String {
+fn truncate(text: &str, columns: usize) -> String {
+    let mut used = 0;
+    let mut cut = 0;
+    let mut text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    for (at, c) in text.char_indices() {
+        used += c.width().unwrap_or(0);
+        if used < columns {
+            cut = at + c.len_utf8();
+        }
+        if used > columns {
+            text.truncate(cut);
+            text.push('…');
+            break;
+        }
+    }
+    text
+}
+
+fn verdict_word(node: &Node) -> &'static str {
+    let has = |verdict: &str| node.attrs.iter().any(|a| a.ends_with(verdict));
+    if has(":verified") {
+        "VER "
+    } else if has(":not_verified") {
+        "NOT "
+    } else if has(":inconclusive") {
+        "INC "
+    } else {
+        "----"
+    }
+}
+
+fn started(timestamp: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(timestamp).map_or_else(
+        |_| timestamp.into(),
+        |t| {
+            t.with_timezone(&chrono::Local)
+                .format("%m-%d %H:%M")
+                .to_string()
+        },
+    )
+}
+
+fn summary(state: &State, node: &Node) -> String {
+    let id = &node.id;
+    if let Some(attempt) = state.attempts.get(id) {
+        let run = if attempt.ended.is_some() {
+            "end "
+        } else {
+            "run "
+        };
+        let agent = attempt.agent.as_deref().unwrap_or("agent");
+        let cause = word(attempt.cause);
+        format!("{run} {cause} {agent} {}", started(&attempt.started))
+    } else if let Some(hypothesis) = state.hypotheses.get(id) {
+        format!("{} {}", word(hypothesis.status), hypothesis.statement)
+    } else if let Some(v) = state.verifications.get(id) {
+        format!("{} {}: {}", verdict_word(node), v.method, v.evidence)
+    } else if state.asks.contains_key(id) {
+        let open = node.attrs.iter().any(|a| a == "open");
+        let ask = if open { "ASK " } else { "ansd" };
+        format!("{ask} {}", node.label)
+    } else {
+        format!("{} {}", verdict_word(node), node.label)
+    }
+}
+
+fn pane_line(state: &State, shown: &Shown, width: usize) -> String {
     let node = shown.node;
     let mark = if shown.matched { "*" } else { " " };
     let indent = "  ".repeat(node.depth);
     let Some(issue) = state.issues.get(&node.id) else {
-        return format!("{mark} {indent}{}", node.label);
+        let line = format!("{mark} {indent}{}", summary(state, node));
+        return truncate(&line, width);
     };
     let mut line = format!(
         "{mark} {indent}{} {} {}",
@@ -68,13 +139,13 @@ fn pane_line(state: &State, shown: &Shown) -> String {
     line
 }
 
-pub fn lines(state: &State, nodes: &[Node], text: &str) -> Vec<String> {
+pub fn lines(state: &State, nodes: &[Node], text: &str, width: usize) -> Vec<String> {
     match query::parse(text) {
         Ok(parsed) => query::filter(nodes, &parsed)
             .iter()
             .map(|s| {
                 let issue = issue_of(nodes, s.node);
-                format!("{issue}\t{}\t{}", s.node.id, pane_line(state, s))
+                format!("{issue}\t{}\t{}", s.node.id, pane_line(state, s, width))
             })
             .collect(),
         Err(error) => vec![format!("\t\t{error}")],
@@ -91,17 +162,28 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-fn store_lines(store: &Store, text: &str) -> Vec<String> {
+fn store_lines(store: &Store, text: &str, width: usize) -> Vec<String> {
     match store.events().and_then(|events| State::fold(&events)) {
-        Ok(state) => lines(&state, &state.nodes(today()), text),
+        Ok(state) => lines(&state, &state.nodes(today()), text, width),
         Err(error) => vec![format!("\t\t{error}")],
     }
 }
 
-pub fn print_lines(store: &Store, text: &str) {
-    for line in store_lines(store, text) {
+fn list_width(fzf_columns: usize) -> usize {
+    let preview = fzf_columns / 2;
+    let border_and_pointer = 4;
+    fzf_columns.saturating_sub(preview + border_and_pointer)
+}
+
+pub fn print_lines(store: &Store, text: &str) -> Result<(), String> {
+    let columns = env::var("FZF_COLUMNS")
+        .ok()
+        .and_then(|c| c.parse().ok())
+        .ok_or("FZF_COLUMNS is not a number; pane-lines is run by the pane's fzf")?;
+    for line in store_lines(store, text, list_width(columns)) {
         println!("{line}");
     }
+    Ok(())
 }
 
 fn agent_details(agent: &AgentRef) -> String {
@@ -401,7 +483,7 @@ mod tests {
 
     fn shown(text: &str) -> Vec<String> {
         let state = state();
-        lines(&state, &state.nodes(today()), text)
+        lines(&state, &state.nodes(today()), text, 80)
     }
 
     #[test]
@@ -417,7 +499,7 @@ mod tests {
             "{all:#?}"
         );
         assert!(
-            all.contains(&"e0\te0#2\t*   docs updated".to_string()),
+            all.contains(&"e0\te0#2\t*   ---- docs updated".to_string()),
             "{all:#?}"
         );
     }
@@ -425,7 +507,7 @@ mod tests {
     #[test]
     fn the_query_still_matches_attributes_not_on_the_line() {
         assert_eq!(shown("priority:p1 type:issue").len(), 1);
-        assert_eq!(shown("verdict:none")[1], "e0\te0#2\t*   docs updated");
+        assert_eq!(shown("verdict:none")[1], "e0\te0#2\t*   ---- docs updated");
         assert_eq!(shown("priority:p3"), Vec::<String>::new());
     }
 
@@ -494,11 +576,64 @@ mod tests {
                 [],
             )
             .unwrap();
-        let shown = store_lines(&store, START_QUERY);
+        let shown = store_lines(&store, START_QUERY, 80);
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(shown.len(), 1, "{shown:?}");
         assert!(shown[0].contains("from_a_newer_build"), "{shown:?}");
         assert_eq!(selected_issue(&shown[0]), None);
+    }
+
+    #[test]
+    fn a_long_criterion_is_cut_to_the_width_and_kept_whole_in_the_preview() {
+        for text in ["a".repeat(200), "日本語の完了条件".repeat(25)] {
+            let created = Event {
+                id: "e0".into(),
+                ts: "e0".into(),
+                by: By::Agent,
+                body: Body::IssueCreated {
+                    requested_by: Requester::Human,
+                    completion_criteria: vec![Criterion {
+                        text: text.clone(),
+                        check: None,
+                    }],
+                    fields: IssueFields {
+                        title: Some("t".into()),
+                        ..IssueFields::default()
+                    },
+                },
+            };
+            let state = State::fold(&[created]).unwrap();
+            let nodes = state.nodes(today());
+            for width in [40, 41] {
+                let shown = lines(&state, &nodes, "type:criterion", width);
+                let line = shown[1].rsplit('\t').next().unwrap();
+                assert!(line.starts_with("*   ---- "), "{line}");
+                assert!(line.ends_with('…'), "{line}");
+                let used = unicode_width::UnicodeWidthStr::width(line);
+                assert!((width - 1..=width).contains(&used), "{used}: {line}");
+            }
+            assert!(preview(&state, &nodes, "e0#1").contains(&text));
+        }
+    }
+
+    #[test]
+    fn text_that_fits_is_not_cut() {
+        assert_eq!(truncate("abc", 3), "abc");
+        assert_eq!(truncate("abcd", 3), "ab…");
+        assert_eq!(truncate("a\nb", 3), "a b");
+    }
+
+    #[test]
+    fn every_kind_of_node_leads_with_its_state() {
+        let shown = shown("");
+        assert!(
+            shown.contains(&"e0\te4\t*   ASK  Which callback URL?".to_string()),
+            "{shown:#?}"
+        );
+        assert!(
+            shown.contains(&"e0\te3\t*     VER  npm run e2e: abc123".to_string()),
+            "{shown:#?}"
+        );
     }
 
     #[test]
