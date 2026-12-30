@@ -2,20 +2,46 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use unicode_width::UnicodeWidthChar;
 
 use crate::{ingest, view};
 use daglite_core::cli::today;
-use daglite_core::event::{Body, By};
+use daglite_core::event::{
+    AgentRef, AgentStatus, Body, By, Criterion, Event, IssueFields, PrState, Priority, Requester,
+};
 use daglite_core::fold::{IssueState, State, word};
 use daglite_core::store::Store;
 
-const CARD_W: usize = 18;
 const CARD_H: usize = 4;
 const GAP_X: usize = 4;
 const GAP_Y: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Style {
+    #[default]
+    Plain,
+    Edge,
+    Selected,
+    Human,
+    Running,
+    Review,
+    Done,
+}
+
+impl Style {
+    fn ansi(self) -> &'static str {
+        match self {
+            Style::Plain => "",
+            Style::Edge | Style::Done => "\x1b[90m",
+            Style::Selected => "\x1b[1;96m",
+            Style::Human => "\x1b[1;33m",
+            Style::Running => "\x1b[36m",
+            Style::Review => "\x1b[35m",
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct GraphNode {
@@ -27,6 +53,7 @@ pub struct GraphNode {
     pub acked: bool,
     pub x: usize,
     pub y: usize,
+    pub card_w: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +91,7 @@ pub struct ViewState {
     pub active_only: bool,
     pub collapse_done: bool,
     pub detail_open: bool,
+    pub color: bool,
     pub status_msg: Option<String>,
 }
 
@@ -76,8 +104,19 @@ impl Default for ViewState {
             active_only: false,
             collapse_done: true,
             detail_open: false,
+            color: true,
             status_msg: None,
         }
+    }
+}
+
+fn card_width_for(term_w: usize) -> usize {
+    if term_w < 64 {
+        22
+    } else if term_w < 100 {
+        24
+    } else {
+        26
     }
 }
 
@@ -89,6 +128,19 @@ fn state_icon(state: IssueState) -> char {
         IssueState::Todo => '○',
         IssueState::Done => '✓',
         IssueState::Stale => '?',
+    }
+}
+
+fn state_style(state: IssueState, selected: bool) -> Style {
+    if selected {
+        return Style::Selected;
+    }
+    match state {
+        IssueState::WaitingHuman => Style::Human,
+        IssueState::InProgress => Style::Running,
+        IssueState::Review => Style::Review,
+        IssueState::Done => Style::Done,
+        IssueState::Todo | IssueState::Stale => Style::Plain,
     }
 }
 
@@ -124,7 +176,12 @@ fn pad_or_trim(text: &str, max_width: usize) -> String {
     out
 }
 
-pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> GraphLayout {
+pub fn build_layout(
+    state: &State,
+    active_only: bool,
+    collapse_done: bool,
+    card_w: usize,
+) -> GraphLayout {
     let mut visible_ids: Vec<String> = Vec::new();
     let mut hidden_done = 0usize;
     for id in state.issues.keys() {
@@ -137,7 +194,6 @@ pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> Gr
     }
     let visible_set: BTreeSet<&str> = visible_ids.iter().map(String::as_str).collect();
 
-    // Collect DAG edges: parent -> child and blocked_by -> issue
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut parents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for id in &visible_ids {
@@ -165,7 +221,6 @@ pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> Gr
         }
     }
 
-    // Compute longest-path layer (with cycle guard)
     let mut layers: BTreeMap<&str, usize> = BTreeMap::new();
     fn depth_of<'a>(
         id: &'a str,
@@ -197,7 +252,6 @@ pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> Gr
         depth_of(id.as_str(), &parents, &mut layers, &mut visiting);
     }
 
-    // Group by layer and sort within each layer (WaitingHuman first, then priority, then id)
     let mut by_layer: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
     for id in &visible_ids {
         let l = *layers.get(id.as_str()).unwrap_or(&0);
@@ -214,20 +268,20 @@ pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> Gr
 
     let max_cols = by_layer.values().map(Vec::len).max().unwrap_or(0);
     let total_w = if max_cols == 0 {
-        CARD_W
+        card_w + 2
     } else {
-        max_cols * CARD_W + (max_cols - 1) * GAP_X + 2
+        max_cols * card_w + (max_cols - 1) * GAP_X + 2
     };
     let num_layers = by_layer.len();
     let total_h = if num_layers == 0 {
-        CARD_H
+        CARD_H + 2
     } else {
         num_layers * CARD_H + (num_layers - 1) * GAP_Y + 2
     };
 
     let mut nodes = Vec::new();
     for (layer_idx, (_, ids)) in by_layer.into_iter().enumerate() {
-        let row_w = ids.len() * CARD_W + ids.len().saturating_sub(1) * GAP_X;
+        let row_w = ids.len() * card_w + ids.len().saturating_sub(1) * GAP_X;
         let offset_x = (total_w.saturating_sub(row_w)) / 2;
         let y = 1 + layer_idx * (CARD_H + GAP_Y);
         for (col, id) in ids.into_iter().enumerate() {
@@ -249,8 +303,9 @@ pub fn build_layout(state: &State, active_only: bool, collapse_done: bool) -> Gr
                 priority_label: word(issue.priority),
                 badge,
                 acked: issue.acked,
-                x: offset_x + col * (CARD_W + GAP_X),
+                x: offset_x + col * (card_w + GAP_X),
                 y,
+                card_w,
             });
         }
     }
@@ -268,6 +323,33 @@ struct Grid {
     w: usize,
     h: usize,
     cells: Vec<Vec<char>>,
+    styles: Vec<Vec<Style>>,
+    /// Bitmask for orthogonal edge segments per cell: 1=up, 2=down, 4=left, 8=right
+    edge_mask: Vec<Vec<u8>>,
+}
+
+const UP: u8 = 1;
+const DOWN: u8 = 2;
+const LEFT: u8 = 4;
+const RIGHT: u8 = 8;
+
+fn mask_to_box_char(mask: u8) -> char {
+    match mask {
+        m if m == (UP | DOWN) => '│',
+        m if m == (LEFT | RIGHT) => '─',
+        m if m == (DOWN | RIGHT) => '┌',
+        m if m == (DOWN | LEFT) => '┐',
+        m if m == (UP | RIGHT) => '└',
+        m if m == (UP | LEFT) => '┘',
+        m if m == (UP | DOWN | RIGHT) => '├',
+        m if m == (UP | DOWN | LEFT) => '┤',
+        m if m == (DOWN | LEFT | RIGHT) => '┬',
+        m if m == (UP | LEFT | RIGHT) => '┴',
+        m if m == (UP | DOWN | LEFT | RIGHT) => '┼',
+        m if (m & (UP | DOWN)) != 0 => '│',
+        m if (m & (LEFT | RIGHT)) != 0 => '─',
+        _ => ' ',
+    }
 }
 
 impl Grid {
@@ -276,16 +358,27 @@ impl Grid {
             w,
             h,
             cells: vec![vec![' '; w]; h],
+            styles: vec![vec![Style::Plain; w]; h],
+            edge_mask: vec![vec![0; w]; h],
         }
     }
 
-    fn set(&mut self, x: usize, y: usize, ch: char) {
+    fn or_edge(&mut self, x: usize, y: usize, bits: u8) {
+        if x < self.w && y < self.h {
+            self.edge_mask[y][x] |= bits;
+            self.cells[y][x] = mask_to_box_char(self.edge_mask[y][x]);
+            self.styles[y][x] = Style::Edge;
+        }
+    }
+
+    fn set_styled(&mut self, x: usize, y: usize, ch: char, style: Style) {
         if x < self.w && y < self.h {
             self.cells[y][x] = ch;
+            self.styles[y][x] = style;
         }
     }
 
-    fn write_str(&mut self, x: usize, y: usize, text: &str) {
+    fn write_str(&mut self, x: usize, y: usize, text: &str, style: Style) {
         if y >= self.h {
             return;
         }
@@ -299,43 +392,12 @@ impl Grid {
                 break;
             }
             self.cells[y][cx] = ch;
+            self.styles[y][cx] = style;
             if cw == 2 && cx + 1 < self.w {
-                // Sentinel for second half of a wide CJK glyph
                 self.cells[y][cx + 1] = '\0';
+                self.styles[y][cx + 1] = style;
             }
             cx += cw;
-        }
-    }
-
-    fn draw_vline(&mut self, x: usize, y0: usize, y1: usize) {
-        let (a, b) = if y0 <= y1 { (y0, y1) } else { (y1, y0) };
-        for y in a..=b {
-            if x < self.w && y < self.h {
-                let cur = self.cells[y][x];
-                let next = match cur {
-                    ' ' | '│' => '│',
-                    '─' => '┼',
-                    '┌' | '┐' | '┬' => '┬',
-                    '└' | '┘' | '┴' => '┴',
-                    other => other,
-                };
-                self.cells[y][x] = next;
-            }
-        }
-    }
-
-    fn draw_hline(&mut self, y: usize, x0: usize, x1: usize) {
-        let (a, b) = if x0 <= x1 { (x0, x1) } else { (x1, x0) };
-        for x in a..=b {
-            if x < self.w && y < self.h {
-                let cur = self.cells[y][x];
-                let next = match cur {
-                    ' ' | '─' => '─',
-                    '│' => '┼',
-                    other => other,
-                };
-                self.cells[y][x] = next;
-            }
         }
     }
 }
@@ -345,44 +407,72 @@ fn render_canvas(layout: &GraphLayout, selected: Option<&str>) -> Grid {
     let by_id: BTreeMap<&str, &GraphNode> =
         layout.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
 
-    // Draw edges first so node boxes stay crisp on top
+    // Draw edges using bitmask junctions so corners (┌ ┐ └ ┘ ┬ ┴ ┼) are always crisp
+    let mut arrow_tips: Vec<(usize, usize)> = Vec::new();
     for edge in &layout.edges {
         let (Some(from), Some(to)) = (by_id.get(edge.from.as_str()), by_id.get(edge.to.as_str()))
         else {
             continue;
         };
-        let fx = from.x + CARD_W / 2;
+        let fx = from.x + from.card_w / 2;
         let fy = from.y + CARD_H;
-        let tx = to.x + CARD_W / 2;
+        let tx = to.x + to.card_w / 2;
         let ty = to.y;
-        if ty > fy {
-            let mid_y = fy + (ty - fy) / 2;
-            grid.draw_vline(fx, fy, mid_y);
-            grid.draw_hline(mid_y, fx, tx);
-            grid.draw_vline(tx, mid_y, ty.saturating_sub(1));
-            grid.set(tx, ty.saturating_sub(1), '▼');
+        if ty <= fy {
+            continue;
         }
+        let mid_y = ty.saturating_sub(2).max(fy);
+        if fx == tx {
+            for y in fy..ty.saturating_sub(1) {
+                grid.or_edge(fx, y, UP | DOWN);
+            }
+        } else {
+            // Vertical drop from source to mid_y
+            for y in fy..mid_y {
+                grid.or_edge(fx, y, UP | DOWN);
+            }
+            // Corner at (fx, mid_y)
+            let hdir = if tx > fx { RIGHT } else { LEFT };
+            grid.or_edge(fx, mid_y, UP | hdir);
+            // Horizontal segment between fx and tx
+            let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
+            for x in (lo + 1)..hi {
+                grid.or_edge(x, mid_y, LEFT | RIGHT);
+            }
+            // Corner at (tx, mid_y)
+            let back = if tx > fx { LEFT } else { RIGHT };
+            grid.or_edge(tx, mid_y, DOWN | back);
+            // Vertical drop from mid_y + 1 to arrow row
+            for y in (mid_y + 1)..ty.saturating_sub(1) {
+                grid.or_edge(tx, y, UP | DOWN);
+            }
+        }
+        arrow_tips.push((tx, ty.saturating_sub(1)));
+    }
+    for (ax, ay) in arrow_tips {
+        grid.set_styled(ax, ay, '▼', Style::Edge);
     }
 
-    // Draw node cards
+    // Draw node cards on top of edges
     for node in &layout.nodes {
         let is_sel = selected == Some(node.id.as_str());
+        let style = state_style(node.state, is_sel);
         let (tl, tr, bl, br, h, v) = if is_sel {
             ('┏', '┓', '┗', '┛', '━', '┃')
         } else {
             ('┌', '┐', '└', '┘', '─', '│')
         };
-        let inner_w = CARD_W - 2;
+        let inner_w = node.card_w - 2;
         let top = format!("{tl}{}{tr}", h.to_string().repeat(inner_w));
         let bot = format!("{bl}{}{br}", h.to_string().repeat(inner_w));
         let line1_text = format!(" {} {}", state_icon(node.state), node.title);
         let line1 = format!("{v}{}{v}", pad_or_trim(&line1_text, inner_w));
         let line2_text = format!(" {} ({})", node.badge, node.priority_label);
         let line2 = format!("{v}{}{v}", pad_or_trim(&line2_text, inner_w));
-        grid.write_str(node.x, node.y, &top);
-        grid.write_str(node.x, node.y + 1, &line1);
-        grid.write_str(node.x, node.y + 2, &line2);
-        grid.write_str(node.x, node.y + 3, &bot);
+        grid.write_str(node.x, node.y, &top, style);
+        grid.write_str(node.x, node.y + 1, &line1, style);
+        grid.write_str(node.x, node.y + 2, &line2, style);
+        grid.write_str(node.x, node.y + 3, &bot, style);
     }
 
     grid
@@ -400,8 +490,7 @@ pub fn ensure_camera_follows(
     let Some(node) = layout.nodes.iter().find(|n| n.id == sel) else {
         return;
     };
-    // Keep selected card comfortably centered when panning
-    let target_x = (node.x + CARD_W / 2).saturating_sub(vp_w / 2);
+    let target_x = (node.x + node.card_w / 2).saturating_sub(vp_w / 2);
     let max_x = layout.canvas_w.saturating_sub(vp_w);
     view_state.cam_x = target_x.min(max_x);
 
@@ -424,7 +513,7 @@ pub fn offscreen_counts(
         if !is_human && !is_run {
             continue;
         }
-        let right = node.x + CARD_W;
+        let right = node.x + node.card_w;
         let bottom = node.y + CARD_H;
         if node.x < cam_x {
             if is_human {
@@ -466,14 +555,14 @@ fn move_focus(layout: &GraphLayout, current: Option<&str>, dx: isize, dy: isize)
     let Some(cur) = layout.nodes.iter().find(|n| n.id == cur_id) else {
         return Some(layout.nodes[0].id.clone());
     };
-    let cx = (cur.x + CARD_W / 2) as isize;
+    let cx = (cur.x + cur.card_w / 2) as isize;
     let cy = (cur.y + CARD_H / 2) as isize;
     let mut best: Option<(isize, &GraphNode)> = None;
     for cand in &layout.nodes {
         if cand.id == cur.id {
             continue;
         }
-        let tx = (cand.x + CARD_W / 2) as isize - cx;
+        let tx = (cand.x + cand.card_w / 2) as isize - cx;
         let ty = (cand.y + CARD_H / 2) as isize - cy;
         let valid = if dx < 0 {
             tx < 0
@@ -487,7 +576,6 @@ fn move_focus(layout: &GraphLayout, current: Option<&str>, dx: isize, dy: isize)
         if !valid {
             continue;
         }
-        // Prefer aligned candidates along the primary movement axis
         let primary = if dx != 0 { tx.abs() } else { ty.abs() };
         let secondary = if dx != 0 { ty.abs() } else { tx.abs() };
         let score = primary + secondary * 3;
@@ -516,6 +604,14 @@ fn next_human(layout: &GraphLayout, current: Option<&str>) -> Option<String> {
     Some(humans[idx].into())
 }
 
+fn wrap_ansi(text: &str, code: &str, color: bool) -> String {
+    if color && !code.is_empty() {
+        format!("{code}{text}\x1b[0m")
+    } else {
+        text.into()
+    }
+}
+
 pub fn render_frame(
     state: &State,
     view_state: &mut ViewState,
@@ -524,7 +620,13 @@ pub fn render_frame(
 ) -> String {
     let w = term_w.max(36);
     let h = term_h.max(12);
-    let layout = build_layout(state, view_state.active_only, view_state.collapse_done);
+    let card_w = card_width_for(w);
+    let layout = build_layout(
+        state,
+        view_state.active_only,
+        view_state.collapse_done,
+        card_w,
+    );
 
     if view_state
         .selected
@@ -541,12 +643,13 @@ pub fn render_frame(
 
     if view_state.detail_open {
         let mut out = String::new();
-        out.push_str(&pad_or_trim(
-            " [DETAIL] Enter/Esc: back  f: jump  y: ack",
-            w,
+        out.push_str(&wrap_ansi(
+            &pad_or_trim(" [DETAIL] Enter/Esc: back  f: jump  y: approve/ack", w),
+            "\x1b[1;36m",
+            view_state.color,
         ));
         out.push('\n');
-        out.push_str(&"=".repeat(w));
+        out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
         out.push('\n');
         let nodes = state.nodes(today());
         let body = view_state
@@ -561,7 +664,6 @@ pub fn render_frame(
         return out;
     }
 
-    // Header (2 lines) + Footer (4 lines) = 6 lines reserved
     let vp_h = h.saturating_sub(6).max(4);
     let vp_w = w;
     ensure_camera_follows(&layout, view_state, vp_w, vp_h);
@@ -593,20 +695,24 @@ pub fn render_frame(
     }
 
     let header = format!(
-        "[!]Human:{human_cnt} [*]Run:{run_cnt} [✓]Hid:{} {}",
+        " [!]Human:{human_cnt}  [*]Run:{run_cnt}  [✓]Hid:{}  {}",
         layout.hidden_done,
         off_tags.join(" ")
     );
 
     let mut out = String::new();
-    out.push_str(&pad_or_trim(&header, w));
+    out.push_str(&wrap_ansi(
+        &pad_or_trim(&header, w),
+        "\x1b[1;37;44m",
+        view_state.color,
+    ));
     out.push('\n');
-    out.push_str(&"=".repeat(w));
+    out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
     out.push('\n');
 
     if layout.nodes.is_empty() {
         out.push_str(&pad_or_trim(
-            " (no issues to display; press c to toggle done)",
+            " (no issues to display; press c to toggle done, or run `daglite graph --demo`)",
             w,
         ));
         out.push('\n');
@@ -616,16 +722,27 @@ pub fn render_frame(
         }
     } else {
         let grid = render_canvas(&layout, view_state.selected.as_deref());
+        // Center canvas horizontally when narrower than viewport
+        let left_pad = vp_w.saturating_sub(grid.w) / 2;
         for vy in 0..vp_h {
             let gy = view_state.cam_y + vy;
             let mut row = String::new();
             let mut col_used = 0;
+            if left_pad > 0 {
+                row.push_str(&" ".repeat(left_pad));
+                col_used += left_pad;
+            }
+            let mut active_style = Style::Plain;
             if gy < grid.h {
                 let mut gx = view_state.cam_x;
                 while col_used < vp_w && gx < grid.w {
                     let ch = grid.cells[gy][gx];
+                    let st = grid.styles[gy][gx];
                     if ch == '\0' {
-                        // Left edge clipped the second half of a wide char
+                        if view_state.color && active_style != Style::Plain {
+                            row.push_str("\x1b[0m");
+                            active_style = Style::Plain;
+                        }
                         row.push(' ');
                         col_used += 1;
                         gx += 1;
@@ -633,14 +750,26 @@ pub fn render_frame(
                     }
                     let cw = ch.width().unwrap_or(1);
                     if col_used + cw > vp_w {
+                        if view_state.color && active_style != Style::Plain {
+                            row.push_str("\x1b[0m");
+                            active_style = Style::Plain;
+                        }
                         row.push(' ');
                         col_used += 1;
                         break;
+                    }
+                    if view_state.color && st != active_style {
+                        row.push_str("\x1b[0m");
+                        row.push_str(st.ansi());
+                        active_style = st;
                     }
                     row.push(ch);
                     col_used += cw;
                     gx += cw;
                 }
+            }
+            if view_state.color && active_style != Style::Plain {
+                row.push_str("\x1b[0m");
             }
             if col_used < vp_w {
                 row.push_str(&" ".repeat(vp_w - col_used));
@@ -650,15 +779,14 @@ pub fn render_frame(
         }
     }
 
-    out.push_str(&"-".repeat(w));
+    out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
     out.push('\n');
 
-    // Bottom inspector (2 lines) + keybar (1 line)
     if let Some(sel_id) = view_state.selected.as_deref()
         && let Some(issue) = state.issues.get(sel_id)
     {
         let st = word(state.issue_state(sel_id));
-        let title_line = format!("[{st}/{}] {}", word(issue.priority), issue.title);
+        let title_line = format!(" [{st}/{}] {}", word(issue.priority), issue.title);
         let detail = issue
             .description
             .as_deref()
@@ -669,8 +797,12 @@ pub fn render_frame(
                     .find(|a| a.issue == sel_id && a.answer.is_none())
                     .map(|a| a.ask.as_str())
             })
-            .unwrap_or("Enter for details");
-        out.push_str(&pad_or_trim(&title_line, w));
+            .unwrap_or("Enter で詳細・完了条件を確認");
+        out.push_str(&wrap_ansi(
+            &pad_or_trim(&title_line, w),
+            "\x1b[1m",
+            view_state.color,
+        ));
         out.push('\n');
         out.push_str(&pad_or_trim(
             view_state.status_msg.as_deref().unwrap_or(detail),
@@ -678,7 +810,7 @@ pub fn render_frame(
         ));
         out.push('\n');
     } else {
-        out.push_str(&pad_or_trim("No selection", w));
+        out.push_str(&pad_or_trim(" No selection", w));
         out.push('\n');
         out.push_str(&pad_or_trim(
             view_state.status_msg.as_deref().unwrap_or(""),
@@ -687,15 +819,28 @@ pub fn render_frame(
         out.push('\n');
     }
 
-    let keys = "[hjkl]Move [n]Human [Enter]Info [f]Jump [y]Ack [c]Done [q]Quit";
-    out.push_str(&pad_or_trim(keys, w));
+    let keys = " [hjkl/↑↓←→]Move [n]Human [Enter]Info [f]Jump [y]Approve/Ack [c]Done [q]Quit";
+    out.push_str(&wrap_ansi(
+        &pad_or_trim(keys, w),
+        "\x1b[90m",
+        view_state.color,
+    ));
     out
 }
 
-fn terminal_size() -> (usize, usize) {
-    if let Ok(output) = Command::new("stty")
-        .args(["-f", "/dev/tty", "size"])
+/// Run `stty` with `/dev/tty` attached to stdin so it works identically on both
+/// GNU coreutils `stty` (which rejects `-f`) and macOS BSD `stty`.
+fn stty_on_tty(args: &[&str]) -> Option<std::process::Output> {
+    let tty = OpenOptions::new().read(true).open("/dev/tty").ok()?;
+    Command::new("stty")
+        .args(args)
+        .stdin(Stdio::from(tty))
         .output()
+        .ok()
+}
+
+fn terminal_size() -> (usize, usize) {
+    if let Some(output) = stty_on_tty(&["size"])
         && output.status.success()
     {
         let text = String::from_utf8_lossy(&output.stdout);
@@ -723,15 +868,10 @@ struct RawModeGuard {
 
 impl RawModeGuard {
     fn enter() -> Self {
-        let saved = Command::new("stty")
-            .args(["-f", "/dev/tty", "-g"])
-            .output()
-            .ok()
+        let saved = stty_on_tty(&["-g"])
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        let _ = Command::new("stty")
-            .args(["-f", "/dev/tty", "raw", "-echo"])
-            .status();
+        let _ = stty_on_tty(&["raw", "-echo", "min", "1", "time", "0"]);
         Self { saved }
     }
 }
@@ -739,33 +879,183 @@ impl RawModeGuard {
 impl Drop for RawModeGuard {
     fn drop(&mut self) {
         if let Some(saved) = &self.saved {
-            let _ = Command::new("stty")
-                .args(["-f", "/dev/tty", saved])
-                .status();
+            let _ = stty_on_tty(&[saved]);
         } else {
-            let _ = Command::new("stty")
-                .args(["-f", "/dev/tty", "sane"])
-                .status();
+            let _ = stty_on_tty(&["sane"]);
         }
     }
 }
 
+pub fn demo_state() -> State {
+    let mk = |id: &str,
+              title: &str,
+              desc: &str,
+              prio: Priority,
+              blocked_by: Vec<&str>,
+              assignee: Option<&str>,
+              human_gate: bool| Event {
+        id: id.into(),
+        ts: id.into(),
+        by: By::Human,
+        body: Body::IssueCreated {
+            requested_by: Requester::Human,
+            completion_criteria: vec![Criterion {
+                text: if human_gate {
+                    "人間が承認する".into()
+                } else {
+                    "自動テスト通過".into()
+                },
+                check: (!human_gate).then(|| "cargo test".into()),
+                human: human_gate,
+            }],
+            fields: IssueFields {
+                title: Some(title.into()),
+                description: Some(desc.into()),
+                priority: Some(prio),
+                blocked_by: (!blocked_by.is_empty())
+                    .then(|| blocked_by.into_iter().map(Into::into).collect()),
+                assignee: assignee.map(|h| AgentRef {
+                    harness: h.into(),
+                    model: None,
+                    session: Some(format!("sess-{id}")),
+                }),
+                ..IssueFields::default()
+            },
+        },
+    };
+    let events = vec![
+        mk(
+            "d1",
+            "要件整理",
+            "認証リファクタの範囲と移行方針を確定",
+            Priority::P1,
+            vec![],
+            Some("claude"),
+            false,
+        ),
+        Event {
+            id: "d1_close".into(),
+            ts: "d1_close".into(),
+            by: By::Agent,
+            body: Body::IssueClosed { issue: "d1".into() },
+        },
+        mk(
+            "d2",
+            "認証方式の選定",
+            "仮説A(JWT) vs 仮説B(Session) の比較完了。方針の承認待ち",
+            Priority::P0,
+            vec!["d1"],
+            Some("claude"),
+            true,
+        ),
+        mk(
+            "d3",
+            "DBスキーマ変更",
+            "sessionsテーブルのマイグレーションとロールバック手順を実装中",
+            Priority::P1,
+            vec!["d1"],
+            Some("codex"),
+            false,
+        ),
+        Event {
+            id: "d3_run".into(),
+            ts: "d3_run".into(),
+            by: By::Ingest,
+            body: Body::AgentStatusObserved {
+                issue: "d3".into(),
+                pane: "wR1:p1".into(),
+                agent: Some("codex".into()),
+                status: AgentStatus::Working,
+            },
+        },
+        mk(
+            "d4",
+            "キャッシュ層設計",
+            "Redis vs ローカルLRUのベンチマークPRを作成済み",
+            Priority::P2,
+            vec!["d1"],
+            Some("pi"),
+            false,
+        ),
+        Event {
+            id: "d4_pr".into(),
+            ts: "d4_pr".into(),
+            by: By::Ingest,
+            body: Body::PrObserved {
+                issue: "d4".into(),
+                state: PrState::Open,
+            },
+        },
+        mk(
+            "d5",
+            "APIハンドラ実装",
+            "認証ミドルウェアとトークン検証エンドポイントを実装",
+            Priority::P1,
+            vec!["d2", "d3"],
+            None,
+            false,
+        ),
+        mk(
+            "d6",
+            "E2Eテスト追加",
+            "ログイン〜リフレッシュ〜失効までの統合テストを追加",
+            Priority::P1,
+            vec!["d4", "d5"],
+            None,
+            false,
+        ),
+    ];
+    State::fold(&events).expect("demo state folds cleanly")
+}
+
 pub fn render_once(
-    store: &Store,
+    store: Option<&Store>,
     width: usize,
     height: usize,
     collapse_done: bool,
+    color: bool,
 ) -> Result<(), String> {
-    let state = State::fold(&store.events()?)?;
+    let state = match store {
+        Some(store) => State::fold(&store.events()?)?,
+        None => demo_state(),
+    };
     let mut vs = ViewState {
         collapse_done,
+        color,
         ..ViewState::default()
     };
     println!("{}", render_frame(&state, &mut vs, width, height));
     Ok(())
 }
 
-pub fn run_interactive(store: &mut Store) -> Result<(), String> {
+fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
+    let mut first = [0u8; 1];
+    match tty_in.read(&mut first) {
+        Ok(0) => return Ok(None),
+        Ok(_) => {}
+        Err(e) => return Err(format!("read key: {e}")),
+    }
+    if first[0] != 0x1b {
+        return Ok(Some(first[0] as char));
+    }
+    // Check if an escape sequence follows within 20ms using non-blocking stty timeout
+    let mut seq = [0u8; 2];
+    let _ = stty_on_tty(&["raw", "-echo", "min", "0", "time", "1"]);
+    let n = tty_in.read(&mut seq).unwrap_or(0);
+    let _ = stty_on_tty(&["raw", "-echo", "min", "1", "time", "0"]);
+    if n == 2 && (seq[0] == b'[' || seq[0] == b'O') {
+        return Ok(Some(match seq[1] {
+            b'A' => 'k',
+            b'B' => 'j',
+            b'C' => 'l',
+            b'D' => 'h',
+            _ => '\0',
+        }));
+    }
+    Ok(Some('\x1b'))
+}
+
+pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
     let mut tty_in = OpenOptions::new()
         .read(true)
         .open("/dev/tty")
@@ -775,41 +1065,34 @@ pub fn run_interactive(store: &mut Store) -> Result<(), String> {
     let _ = write!(out, "\x1b[?1049h\x1b[?25l");
     let _ = out.flush();
 
-    let mut vs = ViewState::default();
+    let mut vs = ViewState {
+        collapse_done: store.is_some(),
+        ..ViewState::default()
+    };
     let mut jump_target: Option<String> = None;
 
     let result = loop {
-        let state = match store.events().and_then(|ev| State::fold(&ev)) {
-            Ok(s) => s,
-            Err(e) => break Err(e),
+        let state = match &store {
+            Some(s) => match s.events().and_then(|ev| State::fold(&ev)) {
+                Ok(s) => s,
+                Err(e) => break Err(e),
+            },
+            None => demo_state(),
         };
         let (w, h) = terminal_size();
         let frame = render_frame(&state, &mut vs, w, h);
         let _ = write!(out, "\x1b[H\x1b[2J{}", frame.replace('\n', "\r\n"));
         let _ = out.flush();
 
-        let mut buf = [0u8; 3];
-        let n = match tty_in.read(&mut buf[..1]) {
-            Ok(0) => break Ok(()),
-            Ok(n) => n,
-            Err(e) => break Err(format!("read key: {e}")),
+        let key = match read_key(&mut tty_in) {
+            Ok(Some(k)) => k,
+            Ok(None) => break Ok(()),
+            Err(e) => break Err(e),
         };
         vs.status_msg = None;
-        let key = if buf[0] == 0x1b && n == 1 {
-            // Check for arrow escape sequence
-            let _ = tty_in.read(&mut buf[1..3]);
-            match &buf {
-                b"\x1b[A" => 'k',
-                b"\x1b[B" => 'j',
-                b"\x1b[C" => 'l',
-                b"\x1b[D" => 'h',
-                _ => '\x1b',
-            }
-        } else {
-            buf[0] as char
-        };
 
-        let layout = build_layout(&state, vs.active_only, vs.collapse_done);
+        let card_w = card_width_for(w.max(36));
+        let layout = build_layout(&state, vs.active_only, vs.collapse_done, card_w);
         match key {
             'q' | '\x03' => break Ok(()),
             '\x1b' => {
@@ -828,21 +1111,50 @@ pub fn run_interactive(store: &mut Store) -> Result<(), String> {
             'a' => vs.active_only = !vs.active_only,
             'c' => vs.collapse_done = !vs.collapse_done,
             'r' => {
-                vs.status_msg = match ingest::reconcile(store, None) {
-                    Ok(()) => Some("Reconciled.".into()),
-                    Err(e) => Some(format!("Reconcile error: {e}")),
-                };
+                if let Some(s) = store.as_deref_mut() {
+                    vs.status_msg = match ingest::reconcile(s, None) {
+                        Ok(()) => Some("Reconciled.".into()),
+                        Err(e) => Some(format!("Reconcile error: {e}")),
+                    };
+                } else {
+                    vs.status_msg = Some("Demo mode (read-only).".into());
+                }
             }
             'y' => {
-                if let Some(id) = vs.selected.clone() {
-                    vs.status_msg = match store.append(By::Human, Body::Acked { issue: id }) {
-                        Ok(_) => Some("Acked.".into()),
-                        Err(e) => Some(format!("Ack error: {e}")),
-                    };
+                if let (Some(s), Some(id)) = (store.as_deref_mut(), vs.selected.clone()) {
+                    let is_waiting = state.issue_state(&id) == IssueState::WaitingHuman;
+                    let has_human_gate = state
+                        .issues
+                        .get(&id)
+                        .is_some_and(|i| i.completion_criteria.iter().any(|c| c.human));
+                    if is_waiting && has_human_gate {
+                        vs.status_msg = match s.append(
+                            By::Human,
+                            Body::IssueApproved {
+                                issue: id.clone(),
+                                note: None,
+                            },
+                        ) {
+                            Ok(_) => {
+                                let _ = ingest::notify_coordinator(s, &id, "approved");
+                                Some("Approved & notified coordinator.".into())
+                            }
+                            Err(e) => Some(format!("Approve error: {e}")),
+                        };
+                    } else {
+                        vs.status_msg = match s.append(By::Human, Body::Acked { issue: id }) {
+                            Ok(_) => Some("Acked.".into()),
+                            Err(e) => Some(format!("Ack error: {e}")),
+                        };
+                    }
+                } else {
+                    vs.status_msg = Some("Demo mode (read-only).".into());
                 }
             }
             'f' => {
-                if let Some(id) = vs.selected.clone() {
+                if store.is_some()
+                    && let Some(id) = vs.selected.clone()
+                {
                     jump_target = Some(id);
                     break Ok(());
                 }
@@ -856,8 +1168,8 @@ pub fn run_interactive(store: &mut Store) -> Result<(), String> {
     drop(_raw);
 
     result?;
-    if let Some(issue) = jump_target {
-        view::jump(store, &issue)?;
+    if let (Some(s), Some(issue)) = (store, jump_target) {
+        view::jump(s, &issue)?;
     }
     Ok(())
 }
@@ -865,75 +1177,30 @@ pub fn run_interactive(store: &mut Store) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use daglite_core::event::{Criterion, Event, IssueFields, Priority, Requester};
     use unicode_width::UnicodeWidthStr;
-
-    fn sample_state() -> State {
-        let mk = |id: &str, title: &str, prio: Priority, blocked_by: Vec<&str>| Event {
-            id: id.into(),
-            ts: id.into(),
-            by: By::Human,
-            body: Body::IssueCreated {
-                requested_by: Requester::Human,
-                completion_criteria: vec![Criterion {
-                    text: "done".into(),
-                    check: None,
-                    human: false,
-                }],
-                fields: IssueFields {
-                    title: Some(title.into()),
-                    priority: Some(prio),
-                    blocked_by: (!blocked_by.is_empty())
-                        .then(|| blocked_by.into_iter().map(Into::into).collect()),
-                    ..IssueFields::default()
-                },
-            },
-        };
-        let events = vec![
-            mk("i1", "要件整理", Priority::P1, vec![]),
-            mk("i2", "認証方式選定", Priority::P0, vec!["i1"]),
-            mk("i3", "DBスキーマ", Priority::P1, vec!["i1"]),
-            mk("i4", "キャッシュ設計", Priority::P2, vec!["i1"]),
-            mk("i5", "E2Eテスト", Priority::P1, vec!["i2", "i3", "i4"]),
-            Event {
-                id: "e_ask".into(),
-                ts: "e_ask".into(),
-                by: By::Agent,
-                body: Body::AskOpened {
-                    issue: "i2".into(),
-                    ask: "JWT or Session?".into(),
-                },
-            },
-        ];
-        State::fold(&events).unwrap()
-    }
 
     #[test]
     fn builds_layered_2d_layout_and_tracks_offscreen_human_nodes_on_mobile_width() {
-        let state = sample_state();
-        let layout = build_layout(&state, false, false);
-        assert_eq!(layout.nodes.len(), 5);
-        assert_eq!(layout.edges.len(), 6);
-        let y1 = layout.nodes.iter().find(|n| n.id == "i1").unwrap().y;
-        let y2 = layout.nodes.iter().find(|n| n.id == "i2").unwrap().y;
-        let y5 = layout.nodes.iter().find(|n| n.id == "i5").unwrap().y;
-        assert!(
-            y1 < y2 && y2 < y5,
-            "expected layered y order: {y1}, {y2}, {y5}"
-        );
+        let state = demo_state();
+        let layout = build_layout(&state, false, false, card_width_for(50));
+        assert_eq!(layout.nodes.len(), 6);
+        assert_eq!(layout.edges.len(), 7);
+        let y1 = layout.nodes.iter().find(|n| n.id == "d1").unwrap().y;
+        let y2 = layout.nodes.iter().find(|n| n.id == "d2").unwrap().y;
+        let y5 = layout.nodes.iter().find(|n| n.id == "d5").unwrap().y;
+        let y6 = layout.nodes.iter().find(|n| n.id == "d6").unwrap().y;
+        assert!(y1 < y2 && y2 < y5 && y5 < y6);
 
-        // On mobile width (50 cols), 3 parallel nodes (i2, i3, i4) exceed viewport width
         assert!(layout.canvas_w > 50);
         let mut vs = ViewState {
-            selected: Some("i4".into()),
+            selected: Some("d4".into()),
             collapse_done: false,
+            color: false,
             ..ViewState::default()
         };
-        let frame = render_frame(&state, &mut vs, 50, 22);
-        // Camera panned right to i4, so i2 (WaitingHuman on the left) shows as offscreen left
+        let frame = render_frame(&state, &mut vs, 50, 24);
         assert!(frame.contains("◀!1"), "{frame}");
-        assert!(frame.contains("キャッシュ設計"), "{frame}");
-        // Every line fits within 50 display columns
+        assert!(frame.contains("キャッシュ層設計"), "{frame}");
         for line in frame.lines() {
             assert!(
                 line.width() <= 50,
@@ -945,17 +1212,18 @@ mod tests {
 
     #[test]
     fn next_human_jumps_and_camera_follows_to_keep_card_visible() {
-        let state = sample_state();
-        let layout = build_layout(&state, false, false);
+        let state = demo_state();
+        let layout = build_layout(&state, false, false, card_width_for(50));
         let mut vs = ViewState {
-            selected: Some("i4".into()),
+            selected: Some("d4".into()),
             collapse_done: false,
+            color: false,
             ..ViewState::default()
         };
         vs.selected = next_human(&layout, vs.selected.as_deref());
-        assert_eq!(vs.selected.as_deref(), Some("i2"));
-        ensure_camera_follows(&layout, &mut vs, 50, 16);
-        let off = offscreen_counts(&layout, vs.cam_x, vs.cam_y, 50, 16);
+        assert_eq!(vs.selected.as_deref(), Some("d2"));
+        ensure_camera_follows(&layout, &mut vs, 50, 18);
+        let off = offscreen_counts(&layout, vs.cam_x, vs.cam_y, 50, 18);
         assert_eq!(off.left_human + off.right_human, 0);
     }
 }

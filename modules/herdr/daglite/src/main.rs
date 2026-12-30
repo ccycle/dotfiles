@@ -56,6 +56,11 @@ enum Command {
     Graph {
         #[arg(
             long,
+            help = "Open with a built-in multi-node sample DAG without touching the DB"
+        )]
+        demo: bool,
+        #[arg(
+            long,
             help = "Render a single frame to stdout and exit (useful for snapshots/tests)"
         )]
         render: bool,
@@ -65,6 +70,8 @@ enum Command {
         height: usize,
         #[arg(long, help = "Include done issues in --render output")]
         show_done: bool,
+        #[arg(long, help = "Disable ANSI colors in --render output")]
+        no_color: bool,
     },
 }
 
@@ -95,12 +102,24 @@ fn run(command: Command) -> Result<(), String> {
         }
         Command::OpenGraph => view::open_entrypoint("graph"),
         Command::Graph {
+            demo,
             render: true,
             width,
             height,
             show_done,
-        } => graph_view::render_once(&store()?, width, height, !show_done),
-        Command::Graph { render: false, .. } => graph_view::run_interactive(&mut store()?),
+            no_color,
+        } => {
+            let s = (!demo).then(store).transpose()?;
+            graph_view::render_once(s.as_ref(), width, height, !show_done && !demo, !no_color)
+        }
+        Command::Graph {
+            demo,
+            render: false,
+            ..
+        } => {
+            let mut s = (!demo).then(store).transpose()?;
+            graph_view::run_interactive(s.as_mut())
+        }
     }
 }
 
