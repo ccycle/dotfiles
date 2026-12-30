@@ -1,5 +1,3 @@
-query> @human
-enter: jump  ctrl-x: ack  esc: close
-\* WAIT p2 Fix the login redirect
-requested by: human
-\[no verdict\] login e2e passes
+query> type:criterion
+\---- all profiles build.*…
+\---- 更新後も.*…

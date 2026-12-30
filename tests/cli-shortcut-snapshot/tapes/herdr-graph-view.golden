@@ -3,14 +3,14 @@
 
  ┌Session graph query───────────────────────────────────────────────────────────────────────────────────────┐
  │╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
- ││ query> @human ╭────────────────────────────────────────────────╮ │ │
- ││ 1/1 ──────────────────────────────────────────── │ Fix the login redirect │ │ │
+ ││ query> type:criterion ╭────────────────────────────────────────────────╮ │ │
+ ││ 5/5 ──────────────────────────────────────────── │ Fix the login redirect │ │ │
  ││ enter: jump ctrl-x: ack esc: close │ │ │ │
- ││ ▌ * WAIT p2 Fix the login redirect │ state: waiting_human │ │ │
- ││ │ requested by: human │ │ │
- ││ │ │ │ │
- ││ │ completion criteria: │ │ │
- ││ │ [no verdict] login e2e passes │ │ │
+ ││ ▌ WAIT p2 Fix the login redirect │ state: waiting_human │ │ │
+ ││ ▌ * ---- login e2e passes │ requested by: human │ │ │
+ ││ ▌ todo p2 Bump flake inputs │ │ │ │
+ ││ ▌ * ---- all profiles build on every supported… │ completion criteria: │ │ │
+ ││ ▌ * ---- 更新後もすべてのプロファイルがビルド… │ [no verdict] login e2e passes │ │ │
  ││ │ │ │ │
  ││ │ attributes: type:issue state:waiting_human pr: │ │ │
  ││ │ ↳ none priority:p2 │ │ │
