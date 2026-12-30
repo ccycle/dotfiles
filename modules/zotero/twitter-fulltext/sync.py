@@ -1,6 +1,7 @@
 import datetime
 import gzip
 import html
+import http.client
 import json
 import os
 import re
@@ -22,6 +23,8 @@ WAYBACK_DELAY_SECONDS = 5.0
 WAYBACK_MAX_CAPTURES = 3
 WAYBACK_MIMETYPES = {"text/html", "application/json"}
 ZOTERO_WRITE_BATCH = 50
+ZOTERO_ATTEMPTS = 4
+ZOTERO_RETRY_SECONDS = 2.0
 LIST_TAGS = {"unordered-list-item": "ul", "ordered-list-item": "ol"}
 BLOCK_TAGS = {"header-one": "h2", "header-two": "h3", "header-three": "h4", "blockquote": "blockquote", "code-block": "pre"}
 
@@ -32,13 +35,30 @@ def request(method, url, headers, body=None):
         return r.headers, r.read()
 
 
+def zotero_request(method, url, headers, body):
+    for attempt in range(1, ZOTERO_ATTEMPTS + 1):
+        try:
+            h, raw = request(method, url, headers, body)
+            time.sleep(float(h.get("Backoff", 0)))
+            return h, raw
+        except (OSError, http.client.HTTPException) as e:
+            answered = isinstance(e, urllib.error.HTTPError)
+            permanent = answered and e.code != 429 and e.code < 500
+            if method != "GET" or permanent or attempt == ZOTERO_ATTEMPTS:
+                raise
+            asked = answered and (e.headers.get("Retry-After") or e.headers.get("Backoff"))
+            delay = float(asked) if asked else ZOTERO_RETRY_SECONDS * 2 ** (attempt - 1)
+            print(f"Zotero: {type(e).__name__}: {e}; retrying in {delay:g}s", file=sys.stderr)
+            time.sleep(delay)
+
+
 def zotero(key, method, path, body=None):
     headers = {"Zotero-API-Key": key, "Zotero-API-Version": "3"}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    h, raw = request(method, ZOTERO + path, headers, data)
+    h, raw = zotero_request(method, ZOTERO + path, headers, data)
     return h, json.loads(raw)
 
 

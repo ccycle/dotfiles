@@ -166,5 +166,41 @@ except Exception as e:
     kept = f"{type(e).__name__}: {e}"
 check("deleted post inside a thread is left out of the note", kept == ["2041139541202047468"])
 
+slept = []
+sync.time.sleep = slept.append
+
+
+def zotero_answers(method, *answers):
+    queue, calls = list(answers), []
+    slept.clear()
+
+    def request(*args):
+        calls.append(args)
+        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    sync.request = request
+    try:
+        result = sync.zotero("test-key", method, "/items", None if method == "GET" else [])[1]
+    except Exception as e:
+        result = type(e)
+    return result, len(calls)
+
+
+def status(code, headers={}):
+    return urllib.error.HTTPError("https://api.zotero.org/items", code, "error", headers, None)
+
+
+ok = ({}, b"[1]")
+check("a 502 followed by success returns the answer", zotero_answers("GET", status(502), ok) == ([1], 2))
+check("a persistent 502 raises after a bounded number of attempts", zotero_answers("GET", status(502)) == (urllib.error.HTTPError, 4) and slept == [2, 4, 8])
+check("timeouts and connection errors are retried", zotero_answers("GET", TimeoutError(), urllib.error.URLError("refused"), ok) == ([1], 3))
+check("429 waits as long as Retry-After asks", zotero_answers("GET", status(429, {"Retry-After": "7"}), ok) == ([1], 2) and 7 in slept)
+check("Backoff on a successful answer is honored", zotero_answers("GET", ({"Backoff": "9"}, b"[1]")) == ([1], 1) and slept == [9])
+check("a 4xx other than 429 is not retried", zotero_answers("GET", status(403), ok) == (urllib.error.HTTPError, 1))
+check("a write is never retried", zotero_answers("POST", status(502), ok) == (urllib.error.HTTPError, 1))
+
 sys.exit(failures)
 EOF
