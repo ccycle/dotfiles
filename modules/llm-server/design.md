@@ -89,19 +89,29 @@ volume:
    uses ~34 GiB and the paged SSD KV cache is capped at `kvCacheDiskSize`
    (64 GB).
 
-## Why Paged SSD + Hot RAM KV Cache and `--memory-guard off`
+## Why Paged SSD + Hot RAM KV Cache, `--memory-guard-gb 44`, and Concurrency Cap
 
-oMLX persists KV cache blocks in two tiers: an 8 GB in-memory hot cache
+oMLX persists KV cache blocks in two tiers: a 4 GB in-memory hot cache
 (`--hot-cache-max-size`) and a 64 GB paged SSD cold cache
 (`--paged-ssd-cache-dir`, `--paged-ssd-cache-max-size`). Prefix caches
-survive model evictions and restarts.
+survive model evictions and restarts. Reducing the hot RAM cache from 8 GB to
+4 GB frees 4 GB of headroom for concurrent KV caches and always-on services
+while keeping the NVMe paged SSD cache at 64 GB.
 
 On this 64 GB host, `--memory-guard safe` computed a 32.5 GB process ceiling
 (measured in `/var/tmp/llm-server.log`), which is below
-`Qwen4-35B-A3B-MLX-4bit` (33.0 GiB weights, 42 GB peak footprint). Passing
-`--memory-guard off` avoids premature eviction while the kernel
-`iogpu.wired_limit_mb` cap (48 GiB via [modules/gpu-wired-limit](../gpu-wired-limit/design.md))
-enforces the memory ceiling for always-on services.
+`Qwen4-35B-A3B-MLX-4bit` (~33.5 GiB weights), whereas `--memory-guard off`
+with the default `max_concurrent_requests = 8` and `chunked_prefill = false`
+allowed concurrent long-context prefills to exhaust host RAM and freeze the
+machine. Instead, `mac-mini-m4-pro` uses `--memory-guard-gb 44` (4 GiB below
+the 48 GiB `iogpu.wired_limit_mb` cap in
+[modules/gpu-wired-limit](../gpu-wired-limit/design.md)),
+`--max-concurrent-requests 2`, and `scheduler.chunked_prefill = true` /
+`scheduler.concurrent_priority = "prefill"` synced into `settings.json` before
+launch. Stress-tested on 2026-12-30 with four simultaneous 23K-token distinct
+prompts (92.5K cold prompt tokens): peak wired memory stayed at 38.9 GiB,
+swapouts remained 0, system-wide free memory stayed at 29–30%, and both
+2-request batches completed at 84.6–94.6 tok/s aggregate without host stalls.
 
 ## Why Both HTTP and HTTPS (`ca.caddy` Pattern)
 

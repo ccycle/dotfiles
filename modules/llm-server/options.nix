@@ -75,8 +75,14 @@ in
 
     hotCacheMaxSize = mkOption {
       type = types.strMatching "[0-9]+(MB|GB)";
-      default = "8GB";
-      description = "Maximum in-memory hot KV cache size (--hot-cache-max-size), e.g. \"8GB\".";
+      default = "4GB";
+      description = "Maximum in-memory hot KV cache size (--hot-cache-max-size), e.g. \"4GB\".";
+    };
+
+    maxConcurrentRequests = mkOption {
+      type = types.ints.positive;
+      default = 2;
+      description = "Maximum requests processed simultaneously (--max-concurrent-requests); excess requests queue in oMLX.";
     };
 
     memoryGuard = mkOption {
@@ -88,6 +94,28 @@ in
       ];
       default = "safe";
       description = "oMLX memory guard tier (--memory-guard).";
+    };
+
+    memoryGuardGb = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      description = "Custom memory guard ceiling in GB (--memory-guard-gb). When set, overrides memoryGuard by enabling custom-tier memory protection at this ceiling.";
+    };
+
+    chunkedPrefill = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Enable chunked prefill (scheduler.chunked_prefill in settings.json) to bound transient memory spikes during long concurrent prefills.";
+    };
+
+    concurrentPriority = mkOption {
+      type = types.enum [
+        "prefill"
+        "balanced"
+        "decode"
+      ];
+      default = "prefill";
+      description = "Scheduler priority between concurrent prefill and decode (scheduler.concurrent_priority in settings.json).";
     };
   };
 
@@ -131,6 +159,24 @@ in
 
         mkdir -p "${cfg.modelsDir}" "${cfg.basePath}" "${cfg.kvCacheDir}"
 
+        settings_file="${cfg.basePath}/settings.json"
+        tmp_settings="${cfg.basePath}/.settings.json.tmp.$$"
+        if [ -f "$settings_file" ]; then
+          ${pkgs.jq}/bin/jq \
+            --argjson chunked ${if cfg.chunkedPrefill then "true" else "false"} \
+            --arg priority "${cfg.concurrentPriority}" \
+            '.scheduler.chunked_prefill = $chunked | .scheduler.concurrent_priority = $priority' \
+            "$settings_file" > "$tmp_settings"
+        else
+          ${pkgs.jq}/bin/jq -n \
+            --argjson chunked ${if cfg.chunkedPrefill then "true" else "false"} \
+            --arg priority "${cfg.concurrentPriority}" \
+            '{scheduler: {chunked_prefill: $chunked, concurrent_priority: $priority}}' \
+            > "$tmp_settings"
+        fi
+        chmod 600 "$tmp_settings"
+        mv "$tmp_settings" "$settings_file"
+
         exec ${omlx}/bin/omlx serve \
           --host 127.0.0.1 \
           --port ${toString cfg.port} \
@@ -140,7 +186,13 @@ in
           --paged-ssd-cache-dir "${cfg.kvCacheDir}" \
           --paged-ssd-cache-max-size "${cfg.kvCacheDiskSize}" \
           --hot-cache-max-size "${cfg.hotCacheMaxSize}" \
-          --memory-guard "${cfg.memoryGuard}"
+          --max-concurrent-requests ${toString cfg.maxConcurrentRequests} \
+          ${
+            if cfg.memoryGuardGb != null then
+              "--memory-guard-gb ${toString cfg.memoryGuardGb}"
+            else
+              ''--memory-guard "${cfg.memoryGuard}"''
+          }
       '';
     };
 

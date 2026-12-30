@@ -145,11 +145,16 @@
     basePath = "/Users/ccycle/Library/Caches/omlx-home";
     kvCacheDir = "/Users/ccycle/Library/Caches/omlx-kv-cache";
     kvCacheDiskSize = "64GB";
-    hotCacheMaxSize = "8GB";
-    # --memory-guard safe computed a 32.5 GB process ceiling on this 64 GB host,
-    # below Qwen4 (33 GiB weights, 42 GB peak footprint). Kernel iogpu.wired_limit_mb
-    # (48 GiB via custom.gpuWiredLimit) enforces the memory boundary instead.
-    memoryGuard = "off";
+    hotCacheMaxSize = "4GB";
+    maxConcurrentRequests = 2;
+    # --memory-guard safe computed a 32.5 GB ceiling on this 64 GB host (below
+    # Qwen4's ~33.5 GiB weights), while --memory-guard off allowed concurrent
+    # long-context prefills to starve host RAM and freeze the machine. A 44 GB
+    # custom ceiling sits 4 GiB below iogpu.wired_limit_mb (48 GiB) so oMLX
+    # throttles/requeues before macOS hits swap or Metal OOM.
+    memoryGuardGb = 44;
+    chunkedPrefill = true;
+    concurrentPriority = "prefill";
   };
   custom.gpuWiredLimit = {
     enable = true;
