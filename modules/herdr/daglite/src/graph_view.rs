@@ -259,20 +259,84 @@ pub fn build_layout(
         let l = *layers.get(id.as_str()).unwrap_or(&0);
         by_layer.entry(l).or_default().push(id.as_str());
     }
+    fn rank_key<'a>(state: &State, id: &'a str) -> (u8, u8, &'a str) {
+        let human_rank = u8::from(state.issue_state(id) != IssueState::WaitingHuman);
+        (human_rank, state.issues[id].priority as u8, id)
+    }
+    let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut roots: Vec<&str> = Vec::new();
+    for id in &visible_ids {
+        let layer = layers[id.as_str()];
+        let tree_parent = state.issues[id]
+            .parent
+            .as_deref()
+            .filter(|p| visible_set.contains(p))
+            .or_else(|| {
+                parents
+                    .get(id.as_str())
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .find(|b| layers[b] + 1 == layer)
+            });
+        match tree_parent {
+            Some(p) => children.entry(p).or_default().push(id.as_str()),
+            None => roots.push(id.as_str()),
+        }
+    }
+    for list in children.values_mut() {
+        list.sort_by_key(|id| rank_key(state, id));
+    }
+    roots.sort_by_key(|id| rank_key(state, id));
+
+    fn place_subtree<'a>(
+        id: &'a str,
+        children: &BTreeMap<&'a str, Vec<&'a str>>,
+        x_of: &mut BTreeMap<&'a str, usize>,
+        slots: &mut usize,
+        slot_w: usize,
+    ) {
+        x_of.insert(id, usize::MAX);
+        let mut child_xs = Vec::new();
+        for &c in children.get(id).into_iter().flatten() {
+            if !x_of.contains_key(c) {
+                place_subtree(c, children, x_of, slots, slot_w);
+                child_xs.push(x_of[c]);
+            }
+        }
+        let x = match (child_xs.first(), child_xs.last()) {
+            (Some(lo), Some(hi)) => (lo + hi) / 2,
+            _ => {
+                *slots += 1;
+                1 + (*slots - 1) * slot_w
+            }
+        };
+        x_of.insert(id, x);
+    }
+    let mut x_of: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut slots = 0usize;
+    for &r in &roots {
+        place_subtree(r, &children, &mut x_of, &mut slots, card_w + GAP_X);
+    }
+    let mut in_parent_cycle: Vec<&str> = visible_ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !x_of.contains_key(id))
+        .collect();
+    in_parent_cycle.sort_by_key(|id| rank_key(state, id));
+    for r in in_parent_cycle {
+        if !x_of.contains_key(r) {
+            place_subtree(r, &children, &mut x_of, &mut slots, card_w + GAP_X);
+        }
+    }
     for list in by_layer.values_mut() {
-        list.sort_by_key(|id| {
-            let st = state.issue_state(id);
-            let human_rank = u8::from(st != IssueState::WaitingHuman);
-            let prio = state.issues[*id].priority as u8;
-            (human_rank, prio, *id)
-        });
+        list.sort_by_key(|id| x_of[id]);
     }
 
-    let max_cols = by_layer.values().map(Vec::len).max().unwrap_or(0);
-    let total_w = if max_cols == 0 {
+    let total_w = if slots == 0 {
         card_w + 2
     } else {
-        max_cols * card_w + (max_cols - 1) * GAP_X + 2
+        slots * card_w + (slots - 1) * GAP_X + 2
     };
     let num_layers = by_layer.len();
     let total_h = if num_layers == 0 {
@@ -283,10 +347,8 @@ pub fn build_layout(
 
     let mut nodes = Vec::new();
     for (layer_idx, (_, ids)) in by_layer.into_iter().enumerate() {
-        let row_w = ids.len() * card_w + ids.len().saturating_sub(1) * GAP_X;
-        let offset_x = (total_w.saturating_sub(row_w)) / 2;
         let y = 1 + layer_idx * (CARD_H + GAP_Y);
-        for (col, id) in ids.into_iter().enumerate() {
+        for id in ids {
             let issue = &state.issues[id];
             let st = state.issue_state(id);
             let badge = if st == IssueState::WaitingHuman {
@@ -305,7 +367,7 @@ pub fn build_layout(
                 priority_label: word(issue.priority),
                 badge,
                 acked: issue.acked,
-                x: offset_x + col * (card_w + GAP_X),
+                x: x_of[id],
                 y,
                 card_w,
             });
@@ -1506,6 +1568,79 @@ mod tests {
                 line.width() <= 50,
                 "line width {} > 50: {line:?}",
                 line.width()
+            );
+        }
+    }
+
+    fn tree_state(child_counts: &[usize]) -> State {
+        let issue = |id: String, parent: Option<String>| Event {
+            id: id.clone(),
+            ts: id.clone(),
+            by: By::Human,
+            body: Body::IssueCreated {
+                requested_by: Requester::Human,
+                completion_criteria: vec![Criterion {
+                    text: "done".into(),
+                    check: None,
+                    human: false,
+                }],
+                fields: IssueFields {
+                    title: Some(id),
+                    parent,
+                    ..IssueFields::default()
+                },
+            },
+        };
+        let mut events = Vec::new();
+        for (p, &n) in child_counts.iter().enumerate() {
+            events.push(issue(format!("p{p}"), None));
+            for c in 0..n {
+                events.push(issue(format!("p{p}c{c}"), Some(format!("p{p}"))));
+            }
+        }
+        State::fold(&events).expect("tree state folds cleanly")
+    }
+
+    #[test]
+    fn tree_layout_centers_parents_and_keeps_their_edge_fans_apart() {
+        let state = tree_state(&[4, 1, 0, 6, 3, 2]);
+        let layout = build_layout(&state, false, false, card_width_for(80));
+        let center = |id: &str| {
+            let n = layout.nodes.iter().find(|n| n.id == id).unwrap();
+            n.x + n.card_w / 2
+        };
+        let mut fans: Vec<(String, usize, usize)> = Vec::new();
+        for parent in layout.nodes.iter().filter(|n| !n.id.contains('c')) {
+            let child_xs: Vec<usize> = layout
+                .edges
+                .iter()
+                .filter(|e| e.from == parent.id)
+                .map(|e| center(&e.to))
+                .collect();
+            let Some((&lo, &hi)) = child_xs.iter().min().zip(child_xs.iter().max()) else {
+                continue;
+            };
+            let pc = center(&parent.id);
+            assert_eq!(
+                pc,
+                (lo + hi) / 2,
+                "{} not centered over its children",
+                parent.id
+            );
+            fans.push((parent.id.clone(), lo.min(pc), hi.max(pc)));
+        }
+        assert_eq!(fans.len(), 5);
+        for (i, a) in fans.iter().enumerate() {
+            for b in &fans[i + 1..] {
+                assert!(a.2 < b.1 || b.2 < a.1, "fans overlap: {a:?} {b:?}");
+            }
+        }
+        let mut cards: Vec<(usize, usize)> = layout.nodes.iter().map(|n| (n.y, n.x)).collect();
+        cards.sort();
+        for w in cards.windows(2) {
+            assert!(
+                w[0].0 != w[1].0 || w[0].1 + card_width_for(80) < w[1].1,
+                "cards overlap: {w:?}"
             );
         }
     }

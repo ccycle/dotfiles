@@ -53,6 +53,7 @@ The task model has three layers, each with one responsibility.
 - **An empty query shows the whole DAG.** Empty or whitespace-only text matches every node, so clearing the query box is the overview. The cost: that list is long, and clearing the box no longer signals a missing query.
 - **Saved queries are built in.** Only `@human` exists; a user-defined table waits for a second query worth naming.
 - **Titles, not ids, in the text output.** Ids are in `--json` for agents.
+- **The 2D graph places each parent over its own children.** All edges into one layer turn on the same row, so the fans of different parents share that row. If each layer were centered on its own, those fans would overlap and merge into one line. A tree layout keeps each subtree in its own columns, so fans never meet. An issue with no parent hangs under its first blocker in the layer above. The cost: the canvas is one card slot per leaf, wider than the widest layer, and a `blocked_by` edge that leaves its subtree can still cross others.
 
 ## Issues
 
