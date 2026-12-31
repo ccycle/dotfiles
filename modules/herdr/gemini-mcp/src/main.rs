@@ -971,7 +971,7 @@ mod tests {
         let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
         assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
         let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 15);
 
         let schemas = serde_json::Value::Array(tools.clone()).to_string();
         for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
@@ -1021,6 +1021,12 @@ mod tests {
         );
         assert_eq!(by_name("run_shell")["annotations"]["destructiveHint"], true);
         assert_eq!(by_name("run_shell")["annotations"]["readOnlyHint"], false);
+        let clone = by_name("clone_repository");
+        assert_eq!(clone["annotations"]["destructiveHint"], true);
+        assert_eq!(
+            clone["inputSchema"]["required"],
+            serde_json::json!(["root", "repo"])
+        );
         let readonly_fj = by_name("run_readonly_fj");
         assert_eq!(
             readonly_fj["annotations"],

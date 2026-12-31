@@ -292,6 +292,17 @@ pub struct RebasePushReq {
     commit_message: Option<String>,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CloneReq {
+    #[schemars(description = "A clone root exactly as list_workspaces shows it under Clone Roots")]
+    root: String,
+    #[schemars(
+        description = "Repository name under the root's Forgejo owner (letters, digits, '-', '_', '.'; no leading '.' or '-')"
+    )]
+    repo: String,
+}
+
 #[tool_router]
 impl HerdrTools {
     pub fn new(
@@ -360,9 +371,25 @@ impl HerdrTools {
         let herdr_ws = run_cmd(cwd, "herdr", &["workspace", "list"]).await;
         let herdr_agents = run_cmd(cwd, "herdr", &["agent", "list"]).await;
 
+        let roots: Vec<_> = self
+            .workspaces
+            .roots()
+            .map_err(|e| McpError::internal_error(format!("{e:#}"), None))?
+            .iter()
+            .map(|r| {
+                format!(
+                    "- {} (https://{}/{})",
+                    r.configured.display(),
+                    r.host,
+                    r.owner
+                )
+            })
+            .collect();
+
         let text = format!(
-            "## Allowed Workspaces\n{}\n\n## Herdr Workspaces\n{}\n\n## Herdr Agents\n{}",
+            "## Allowed Workspaces\n{}\n\n## Clone Roots\n{}\n\n## Herdr Workspaces\n{}\n\n## Herdr Agents\n{}",
             names.join("\n"),
+            roots.join("\n"),
             herdr_ws,
             herdr_agents,
         );
@@ -960,6 +987,83 @@ impl HerdrTools {
     async fn run_fj(&self, Parameters(req): Parameters<FjReq>) -> Result<CallToolResult, McpError> {
         self.run_fj_command("run_fj", FjMode::Mutating, req).await
     }
+
+    #[tool(
+        description = "Clone https://<host>/<owner>/<repo>.git from a clone root's own Forgejo owner into <root>/<repo>, which then appears as a workspace named <repo> (verify=none). Refuses when the target exists.",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
+    async fn clone_repository(
+        &self,
+        Parameters(req): Parameters<CloneReq>,
+    ) -> Result<CallToolResult, McpError> {
+        let (url, target) = self.clone_plan(&req)?;
+        let out = git_clone(&url, &target).await?;
+        tracing::info!(url = %url, target = %target.display(), "clone_repository completed");
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "cloned {url} into {} (workspace {})\n{out}",
+            target.display(),
+            req.repo
+        ))]))
+    }
+}
+
+impl HerdrTools {
+    fn clone_plan(&self, req: &CloneReq) -> Result<(String, PathBuf), McpError> {
+        validate_repo_name(&req.repo)?;
+        let roots = self
+            .workspaces
+            .roots()
+            .map_err(|e| McpError::internal_error(format!("{e:#}"), None))?;
+        let root = roots
+            .iter()
+            .find(|r| r.configured == Path::new(&req.root))
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("not a configured root: {:?}", req.root), None)
+            })?;
+        let target = root.path.join(&req.repo);
+        if target.symlink_metadata().is_ok() {
+            return Err(McpError::invalid_params(
+                format!("{} already exists", target.display()),
+                None,
+            ));
+        }
+        let url = format!("https://{}/{}/{}.git", root.host, root.owner, req.repo);
+        Ok((url, target))
+    }
+}
+
+fn validate_repo_name(repo: &str) -> Result<(), McpError> {
+    let ok = !repo.is_empty()
+        && repo.len() <= 100
+        && !repo.starts_with(['.', '-'])
+        && repo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(McpError::invalid_params(
+            format!(
+                "repo must be one name segment ([A-Za-z0-9._-], no leading '.' or '-'): {repo:?}"
+            ),
+            None,
+        ))
+    }
+}
+
+async fn git_clone(url: &str, target: &Path) -> Result<String, McpError> {
+    let cwd = target
+        .parent()
+        .ok_or_else(|| McpError::internal_error("clone target has no parent", None))?;
+    let args = [
+        std::ffi::OsStr::new("clone"),
+        std::ffi::OsStr::new("--"),
+        std::ffi::OsStr::new(url),
+        target.as_os_str(),
+    ];
+    let mut cmd = command(cwd, "git", args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    run_checked(cmd, "git clone", Duration::from_secs(300)).await
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1612,7 +1716,7 @@ async fn resolve_linked_worktree(root: &Path, branch: &str) -> Result<PathBuf, M
     Ok(canon)
 }
 
-fn forgejo_host_repo(remote_url: &str) -> Option<(String, String)> {
+pub(crate) fn forgejo_host_repo(remote_url: &str) -> Option<(String, String)> {
     let rest = remote_url.strip_prefix("https://")?;
     let mut parts = rest.split('/');
     let (host, owner, repo) = (parts.next()?, parts.next()?, parts.next()?);
@@ -2328,6 +2432,80 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&head.stdout).trim(), "feat-a");
+    }
+
+    #[tokio::test]
+    async fn clone_repository_validates_and_clones_empty_repo() {
+        let fx = fixture("clone");
+        let root = fx.base.join("forge.example/alice");
+        std::fs::create_dir_all(root.join("exists")).unwrap();
+        fx.write_workspaces_raw(&format!(
+            "version = 1\n[[root]]\npath = \"{}\"\n",
+            root.display()
+        ));
+        let root_str = root.display().to_string();
+        let req = |root: &str, repo: &str| CloneReq {
+            root: root.into(),
+            repo: repo.into(),
+        };
+
+        for bad in ["", ".hidden", "-flag", "a/b", "..", "a b", "x\u{0}"] {
+            let err = fx.tools.clone_plan(&req(&root_str, bad)).unwrap_err();
+            assert!(
+                err.message.contains("one name segment"),
+                "{bad:?}: {}",
+                err.message
+            );
+        }
+        for bad_root in [
+            "/nope",
+            "forge.example/alice",
+            &fx.base.display().to_string(),
+        ] {
+            let err = fx.tools.clone_plan(&req(bad_root, "new")).unwrap_err();
+            assert!(
+                err.message.contains("not a configured root"),
+                "{}",
+                err.message
+            );
+        }
+        let err = fx
+            .tools
+            .clone_repository(Parameters(req(&root_str, "exists")))
+            .await
+            .unwrap_err();
+        assert!(err.message.contains("already exists"), "{}", err.message);
+        assert!(
+            serde_json::from_value::<CloneReq>(
+                serde_json::json!({"root": root_str, "repo": "x", "url": "https://evil/x"})
+            )
+            .is_err()
+        );
+
+        let (url, target) = fx.tools.clone_plan(&req(&root_str, "empty")).unwrap();
+        assert_eq!(url, "https://forge.example/alice/empty.git");
+        assert_eq!(target, root.canonicalize().unwrap().join("empty"));
+
+        let bare = fx.base.join("remote/empty.git");
+        std::fs::create_dir_all(&bare).unwrap();
+        git(&bare, &["init", "-q", "--bare"]);
+        git_clone(&format!("file://{}", bare.display()), &target)
+            .await
+            .unwrap();
+        git(
+            &target,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://forge.example/alice/empty.git",
+            ],
+        );
+        let ws = fx.tools.resolve_workspace("empty").unwrap();
+        assert_eq!(ws.root, target);
+        assert_eq!(ws.verify_profile, VerifyProfile::None);
+        let err = fx.tools.clone_plan(&req(&root_str, "empty")).unwrap_err();
+        assert!(err.message.contains("already exists"), "{}", err.message);
     }
 
     #[test]

@@ -111,6 +111,8 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 - `dispatch_worktree` hands a prompt to [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh), and `create_worktree` runs `herdr worktree create`, so Gemini can start parallel work without a local agent.
 - `commit_and_create_forgejo_pr` commits a linked worktree, pushes it to `origin`, and opens a Forgejo PR following the [forgejo-create-pr skill](../../agents/skills/forgejo-create-pr/SKILL.md). It never merges, force-pushes, or skips hooks.
 - `rebase_and_push_worktree` fetches `origin/<base>`, optionally commits pending changes when `commit_message` is provided, rebases a linked worktree onto `origin/<base>` (automatically running `git rebase --abort` on conflict), and updates the remote branch with `git push --force-with-lease`. It rejects the main checkout and protected branches (`main`, `master`) and checks `signing-ready.sh` before touching the worktree.
+- `clone_repository` clones `https://<host>/<owner>/<repo>.git` into a clone root (see below), so Gemini can start on a repository that is not checked out yet. The argv is fixed (`git clone -- <url> <root>/<repo>`, no `--recursive`), host and owner come from the root rather than the caller, and an existing target is refused.
+  It runs outside Seatbelt, like the `fj` tools, so the host-scoped git credential helper works; limiting it to the root's own host and owner keeps those credentials pointed at the owner's forge and keeps the server from fetching arbitrary URLs into the home directory.
 - `run_readonly_fj` and `run_fj` run allow-listed `fj` subcommands directly (outside the shell Seatbelt sandbox, with `-H <host>` derived from `origin` and `--style minimal`) so Forgejo operations can use the sops-nix agent token without exposing `/run/secrets.d` to arbitrary shell scripts. `run_readonly_fj` (`readOnlyHint: true`) allows read-only queries (`pr view/search/status`, `pr review ... list`, `issue view/search/templates`, `repo view/readme/star-status/watch-status`, `release/tag list/view`, `actions tasks`, `whoami`, `version`). `run_fj` (`destructiveHint: true`) allows PR/issue updates and repository creation (`pr edit/comment/assign/unassign/close`, `issue create/edit/comment/assign/unassign/close`, `repo create`) while keeping `pr merge`, `repo delete`, `auth`, and `actions secrets/variables` out of the allow-list. Both reject `-H`/`--host`, `-C`/`--cwd`, `-R`/`--remote`, and `-r`/`--repo` before `--`, and `repo create` additionally rejects `-p`/`--push` and `-S`/`--ssh` so it cannot push the workspace's branch or mutate local remotes.
 
 ### Workspaces file
@@ -123,6 +125,14 @@ The registered workspaces live in a TOML file outside git (`services.herdrGemini
   `apply_patch_and_verify` and the git tools write under the root outside Seatbelt, so a root containing the config directory would let a patch rewrite the allowlist itself.
 - These rules are hardcoded rather than listed in the file, because whoever can edit the file could edit such a list too. For the same reason the file is rejected when group- or world-writable.
 - The shell tools deny reads and writes of the file's directory, so neither a script nor a patch can change which workspaces exist.
+
+#### Clone roots
+
+A `[[root]]` entry names a ghq-style `<ghq root>/<host>/<owner>` directory, so every repository of that Forgejo owner is usable without a file edit per repository.
+
+- On each lookup, every direct child that is a git checkout whose `origin` is `https://<host>/<owner>/...` (the root's last two path components) becomes a workspace named after the directory. Children that fail a check (not a checkout, another origin, a symlink leading out of the root, a protected path) are skipped; the root itself passes the same fail-closed checks as a workspace path except the `.git` requirement, and a bad root fails the load.
+- Discovered workspaces always get `verify = "none"`. `apply_patch_and_verify` runs the verify profile outside Seatbelt right after applying the caller's patch, so a profile on a repository nobody reviewed into the file would run caller-written code (`build.rs`, npm scripts, `check.sh`) unsandboxed. Their tests go through `run_shell` instead.
+- An explicit `[[workspace]]` wins over a discovered one with the same name, which is how the owner grants a verify profile to a discovered repository.
 
 ### Input boundaries
 
