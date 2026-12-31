@@ -113,6 +113,17 @@ Web Gemini prompts for manual confirmation on write-capable MCP calls, so tools 
 - `rebase_and_push_worktree` fetches `origin/<base>`, optionally commits pending changes when `commit_message` is provided, rebases a linked worktree onto `origin/<base>` (automatically running `git rebase --abort` on conflict), and updates the remote branch with `git push --force-with-lease`. It rejects the main checkout and protected branches (`main`, `master`) and checks `signing-ready.sh` before touching the worktree.
 - `run_readonly_fj` and `run_fj` run allow-listed `fj` subcommands directly (outside the shell Seatbelt sandbox, with `-H <host>` derived from `origin` and `--style minimal`) so Forgejo operations can use the sops-nix agent token without exposing `/run/secrets.d` to arbitrary shell scripts. `run_readonly_fj` (`readOnlyHint: true`) allows read-only queries (`pr view/search/status`, `pr review ... list`, `issue view/search/templates`, `repo view/readme/star-status/watch-status`, `release/tag list/view`, `actions tasks`, `whoami`, `version`). `run_fj` (`destructiveHint: true`) allows PR/issue updates and repository creation (`pr edit/comment/assign/unassign/close`, `issue create/edit/comment/assign/unassign/close`, `repo create`) while keeping `pr merge`, `repo delete`, `auth`, and `actions secrets/variables` out of the allow-list. Both reject `-H`/`--host`, `-C`/`--cwd`, `-R`/`--remote`, and `-r`/`--repo` before `--`, and `repo create` additionally rejects `-p`/`--push` and `-S`/`--ssh` so it cannot push the workspace's branch or mutate local remotes.
 
+### Workspaces file
+
+The registered workspaces live in a TOML file outside git (`services.herdrGeminiMcp.workspacesFile`), so the owner adds a repository by editing it, with no PR, deploy, or restart.
+
+- The file is read on every workspace lookup, with no cache: an edit applies on the next call, and there is no invalidation to get wrong. The file is a few lines, so the cost is a read and a `canonicalize` per call.
+- Any problem fails the call with a message naming the file, and the server refuses to start while the file is invalid. A half-valid file never yields a partial workspace list.
+- Each root must be an absolute path to a git checkout, may not be `$HOME` or `/`, and may not contain or sit inside the file's own directory or any path the shell tools deny.
+  `apply_patch_and_verify` and the git tools write under the root outside Seatbelt, so a root containing the config directory would let a patch rewrite the allowlist itself.
+- These rules are hardcoded rather than listed in the file, because whoever can edit the file could edit such a list too. For the same reason the file is rejected when group- or world-writable.
+- The shell tools deny reads and writes of the file's directory, so neither a script nor a patch can change which workspaces exist.
+
 ### Input boundaries
 
 Every tool except the two shell tools takes typed fields and runs fixed argument vectors without a shell, so no input becomes a flag or a command string.
@@ -133,7 +144,7 @@ Investigation, benchmarks, and verification scripts need arbitrary commands, whi
   The hint is only honest because the sandbox enforces it.
 - `run_readonly_shell` denies every file write except `/dev/null`, `/dev/tty`, and `/dev/dtracehelper`.
   `run_shell` allows writes except under `/Volumes`, so external and backup volumes stay out of reach.
-- Both deny reads and writes of credential stores: `~/.ssh`, `~/.config/sops`, both rbw data directories, `~/.gnupg`, `~/.aws`, this server's state directory (OAuth state and MCP sessions), and `/run/secrets.d`, where sops-nix places the admin secret file readable by the owner.
+- Both deny reads and writes of credential stores: `~/.ssh`, `~/.config/sops`, both rbw data directories, `~/.gnupg`, `~/.aws`, this server's state directory (OAuth state and MCP sessions), the workspaces file's directory, and `/run/secrets.d`, where sops-nix places the admin secret file readable by the owner.
   Seatbelt matches real paths, so each path is listed both as configured and canonicalized.
 - The profile starts from `(allow default)` rather than deny-by-default: a deny-by-default profile has to enumerate every system path that zsh, git, cargo, and nix read, and breaks on each toolchain change.
   The consequence is that "read-only" means no file writes only. Network access, Unix-socket IPC (such as `herdr` or `launchctl` commands), and signals to the owner's processes stay allowed.

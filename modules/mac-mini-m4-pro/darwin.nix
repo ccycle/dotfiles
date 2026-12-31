@@ -199,12 +199,7 @@
     port = 8765;
     publicBaseUrl = "https://mac-mini-m4-pro.tail769068.ts.net:8443";
     enableShellTool = true;
-    allowedWorkspaces = {
-      dotfiles = {
-        path = "/Users/ccycle/repositories/github.com/ccycle/dotfiles";
-        verifyProfile = "nix";
-      };
-    };
+    workspacesFile = "/Users/ccycle/.config/herdr-gemini-mcp/workspaces.toml";
   };
 
   services.scheduledJobs.web.enable = true;

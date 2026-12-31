@@ -1,8 +1,9 @@
 mod oauth;
 mod session_store;
 mod tools;
+mod workspaces;
 
-use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 use anyhow::Context;
 use axum::{
@@ -23,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 pub struct AppConfig {
     pub public_base_url: String,
     pub admin_secret: String,
-    pub workspaces: HashMap<String, tools::WorkspaceConfig>,
+    pub workspaces: workspaces::WorkspacesFile,
     pub scripts: tools::ScriptPaths,
     pub shell: tools::ShellConfig,
 }
@@ -76,55 +77,6 @@ fn read_admin_secret() -> anyhow::Result<String> {
     read_required_env("MCP_ADMIN_SECRET")
 }
 
-fn parse_workspaces(
-    raw_workspaces: &str,
-    raw_verify: Option<&str>,
-) -> anyhow::Result<HashMap<String, tools::WorkspaceConfig>> {
-    let mut verify_map: HashMap<String, tools::VerifyProfile> = HashMap::new();
-    if let Some(spec) = raw_verify {
-        for pair in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            let (name, kind) = pair
-                .split_once('=')
-                .with_context(|| format!("invalid HERDR_VERIFY_PROFILES entry: {pair}"))?;
-            let profile = tools::VerifyProfile::parse(kind.trim())?;
-            verify_map.insert(name.trim().to_string(), profile);
-        }
-    }
-
-    let mut out = HashMap::new();
-    for pair in raw_workspaces
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let (name, path) = pair
-            .split_once('=')
-            .with_context(|| format!("invalid HERDR_ALLOWED_WORKSPACES entry: {pair}"))?;
-        let name = name.trim().to_string();
-        let path = PathBuf::from(path.trim());
-        anyhow::ensure!(
-            path.is_absolute(),
-            "workspace path must be absolute: {}",
-            path.display()
-        );
-        let verify_profile = verify_map.remove(&name).with_context(|| {
-            format!("missing verify profile in HERDR_VERIFY_PROFILES for workspace: {name}")
-        })?;
-        out.insert(
-            name,
-            tools::WorkspaceConfig {
-                root: path,
-                verify_profile,
-            },
-        );
-    }
-    anyhow::ensure!(
-        !out.is_empty(),
-        "HERDR_ALLOWED_WORKSPACES must list at least one workspace"
-    );
-    Ok(out)
-}
-
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -141,16 +93,27 @@ async fn main() -> anyhow::Result<()> {
         .context("invalid MCP_BIND_ADDR socket address")?;
     let state_path = PathBuf::from(read_required_env("MCP_STATE_PATH")?);
     let session_store_path = read_required_abs_path("MCP_SESSION_STORE_PATH")?;
-    let raw_workspaces = read_required_env("HERDR_ALLOWED_WORKSPACES")?;
-    let raw_verify = std::env::var("HERDR_VERIFY_PROFILES").ok();
-    let workspaces = parse_workspaces(&raw_workspaces, raw_verify.as_deref())?;
+    let workspaces_path = read_required_abs_path("HERDR_WORKSPACES_FILE")?;
+    let home = read_required_abs_path("HOME")?;
     let scripts = tools::ScriptPaths {
         dispatch: read_required_abs_path("HERDR_DISPATCH_SCRIPT")?,
         signing_ready: read_required_abs_path("FORGEJO_SIGNING_READY_SCRIPT")?,
     };
     let shell = tools::ShellConfig::new(
         read_required_bool("MCP_ENABLE_SHELL_TOOL")?,
-        &read_required_abs_path("HOME")?,
+        &home,
+        &workspaces_path,
+    );
+    let workspaces = workspaces::WorkspacesFile {
+        path: workspaces_path,
+        home,
+        denied_paths: shell.denied_paths.clone(),
+    };
+    let loaded = workspaces.load()?;
+    tracing::info!(
+        "loaded {} workspace(s) from {}",
+        loaded.len(),
+        workspaces.path.display()
     );
 
     let oauth_store = oauth::OAuthStore::load_or_init(state_path)?;
@@ -365,14 +328,11 @@ mod tests {
     }
 
     fn test_state(dir: &std::path::Path) -> AppState {
-        let mut workspaces = HashMap::new();
-        workspaces.insert(
-            "demo".into(),
-            tools::WorkspaceConfig {
-                root: dir.to_path_buf(),
-                verify_profile: tools::VerifyProfile::None,
-            },
-        );
+        let workspaces = workspaces::WorkspacesFile {
+            path: dir.join("workspaces.toml"),
+            home: dir.to_path_buf(),
+            denied_paths: Vec::new(),
+        };
         AppState {
             config: Arc::new(AppConfig {
                 public_base_url: "https://host.tailnet.ts.net".into(),

@@ -26,6 +26,8 @@ use tokio::{
     process::Command,
 };
 
+use crate::workspaces::WorkspacesFile;
+
 const MAX_READ_FILES: usize = 10;
 const MAX_FILE_BYTES: usize = 64 * 1024;
 const PROTECTED_BRANCHES: [&str; 2] = ["main", "master"];
@@ -45,24 +47,13 @@ const SECRET_HOME_PATHS: [&str; 7] = [
 ];
 const SECRET_SYSTEM_PATHS: [&str; 1] = ["/run/secrets.d"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum VerifyProfile {
     Cargo,
     Nix,
     Npm,
     None,
-}
-
-impl VerifyProfile {
-    pub fn parse(raw: &str) -> anyhow::Result<Self> {
-        match raw {
-            "cargo" => Ok(Self::Cargo),
-            "nix" => Ok(Self::Nix),
-            "npm" => Ok(Self::Npm),
-            "none" => Ok(Self::None),
-            other => anyhow::bail!("unknown verify profile: {other}"),
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -84,11 +75,12 @@ pub struct ShellConfig {
 }
 
 impl ShellConfig {
-    pub fn new(enabled: bool, home: &Path) -> Self {
+    pub fn new(enabled: bool, home: &Path, workspaces_file: &Path) -> Self {
         let configured = SECRET_HOME_PATHS
             .iter()
             .map(|rel| home.join(rel))
-            .chain(SECRET_SYSTEM_PATHS.iter().map(PathBuf::from));
+            .chain(SECRET_SYSTEM_PATHS.iter().map(PathBuf::from))
+            .chain(workspaces_file.parent().map(Path::to_path_buf));
         let mut denied_paths = Vec::new();
         for path in configured {
             if let Ok(real) = std::fs::canonicalize(&path)
@@ -107,7 +99,7 @@ impl ShellConfig {
 
 #[derive(Clone)]
 pub struct HerdrTools {
-    workspaces: Arc<HashMap<String, WorkspaceConfig>>,
+    workspaces: Arc<WorkspacesFile>,
     scripts: Arc<ScriptPaths>,
     shell: Arc<ShellConfig>,
     tool_router: ToolRouter<Self>,
@@ -303,7 +295,7 @@ pub struct RebasePushReq {
 #[tool_router]
 impl HerdrTools {
     pub fn new(
-        workspaces: Arc<HashMap<String, WorkspaceConfig>>,
+        workspaces: Arc<WorkspacesFile>,
         scripts: Arc<ScriptPaths>,
         shell: Arc<ShellConfig>,
     ) -> Self {
@@ -315,8 +307,14 @@ impl HerdrTools {
         }
     }
 
-    fn resolve_workspace(&self, name: &str) -> Result<&WorkspaceConfig, McpError> {
-        self.workspaces.get(name).ok_or_else(|| {
+    fn load_workspaces(&self) -> Result<HashMap<String, WorkspaceConfig>, McpError> {
+        self.workspaces
+            .load()
+            .map_err(|e| McpError::internal_error(format!("{e:#}"), None))
+    }
+
+    fn resolve_workspace(&self, name: &str) -> Result<WorkspaceConfig, McpError> {
+        self.load_workspaces()?.remove(name).ok_or_else(|| {
             McpError::invalid_params(format!("unregistered workspace: {name}"), None)
         })
     }
@@ -341,8 +339,8 @@ impl HerdrTools {
 
     #[tool(description = "List allowed workspaces and current Herdr workspaces/agents")]
     async fn list_workspaces(&self) -> Result<CallToolResult, McpError> {
-        let mut names: Vec<_> = self
-            .workspaces
+        let workspaces = self.load_workspaces()?;
+        let mut names: Vec<_> = workspaces
             .iter()
             .map(|(name, cfg)| {
                 format!(
@@ -354,8 +352,7 @@ impl HerdrTools {
             .collect();
         names.sort();
 
-        let cwd = self
-            .workspaces
+        let cwd = workspaces
             .values()
             .next()
             .map(|cfg| cfg.root.as_path())
@@ -960,10 +957,7 @@ impl HerdrTools {
         description = "Run an allow-listed mutating `fj` command against the workspace's Forgejo origin (pr edit/comment/assign/unassign/close, issue create/edit/comment/assign/unassign/close, repo create). Never merges PRs or deletes repositories. Runs outside the shell sandbox so Forgejo credentials work without exposing them to shell scripts.",
         annotations(read_only_hint = false, destructive_hint = true)
     )]
-    async fn run_fj(
-        &self,
-        Parameters(req): Parameters<FjReq>,
-    ) -> Result<CallToolResult, McpError> {
+    async fn run_fj(&self, Parameters(req): Parameters<FjReq>) -> Result<CallToolResult, McpError> {
         self.run_fj_command("run_fj", FjMode::Mutating, req).await
     }
 }
@@ -1013,7 +1007,11 @@ fn validate_fj_args(mode: FjMode, args: &[String]) -> Result<(), McpError> {
             ["pr", "search" | "view" | "status", ..] => true,
             ["pr", "review", rest @ ..] => rest.contains(&"list"),
             ["issue", "search" | "view" | "templates", ..] => true,
-            ["repo", "view" | "readme" | "star-status" | "watch-status", ..] => true,
+            [
+                "repo",
+                "view" | "readme" | "star-status" | "watch-status",
+                ..,
+            ] => true,
             ["release", "list" | "view", ..] => true,
             ["tag", "list" | "view", ..] => true,
             ["actions", "tasks", ..] => true,
@@ -1021,13 +1019,15 @@ fn validate_fj_args(mode: FjMode, args: &[String]) -> Result<(), McpError> {
         },
         FjMode::Mutating => matches!(
             sub.as_slice(),
-            ["pr", "edit" | "comment" | "assign" | "unassign" | "close", ..]
-                | [
-                    "issue",
-                    "create" | "edit" | "comment" | "assign" | "unassign" | "close",
-                    ..
-                ]
-                | ["repo", "create", ..]
+            [
+                "pr",
+                "edit" | "comment" | "assign" | "unassign" | "close",
+                ..
+            ] | [
+                "issue",
+                "create" | "edit" | "comment" | "assign" | "unassign" | "close",
+                ..
+            ] | ["repo", "create", ..]
         ),
     };
     if !allowed {
@@ -1797,6 +1797,7 @@ async fn run_cmd(cwd: &Path, bin: &str, args: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn patch_rejects_git_metadata_writes() {
@@ -1854,26 +1855,86 @@ mod tests {
         git(&repo, &["worktree", "add", "-q", "-b", "feat-a", "../wt"]);
         std::fs::write(base.join("wt/ok.txt"), "linked-worktree").unwrap();
 
-        let mut map = HashMap::new();
-        map.insert(
-            "demo".into(),
-            WorkspaceConfig {
-                root: repo,
-                verify_profile: VerifyProfile::None,
-            },
-        );
+        let home = base.join("home");
+        let workspaces_file = home.join(".config/herdr-gemini-mcp/workspaces.toml");
+        std::fs::create_dir_all(workspaces_file.parent().unwrap()).unwrap();
         let scripts = ScriptPaths {
             dispatch: "/nonexistent/dispatch.sh".into(),
             signing_ready: "/nonexistent/signing-ready.sh".into(),
         };
-        let shell = ShellConfig {
-            enabled: true,
-            denied_paths: vec![std::fs::canonicalize(&base).unwrap().join("secret.txt")],
+        let mut shell = ShellConfig::new(true, &home, &workspaces_file);
+        shell
+            .denied_paths
+            .push(std::fs::canonicalize(&base).unwrap().join("secret.txt"));
+        let workspaces = WorkspacesFile {
+            path: workspaces_file,
+            home,
+            denied_paths: shell.denied_paths.clone(),
         };
-        Fixture {
+        let fx = Fixture {
             base,
-            tools: HerdrTools::new(Arc::new(map), Arc::new(scripts), Arc::new(shell)),
+            tools: HerdrTools::new(Arc::new(workspaces), Arc::new(scripts), Arc::new(shell)),
+        };
+        fx.write_workspaces(&[("demo", "repo")]);
+        fx
+    }
+
+    impl Fixture {
+        fn write_workspaces(&self, entries: &[(&str, &str)]) {
+            let body: String = entries
+                .iter()
+                .map(|(name, dir)| {
+                    format!(
+                        "[[workspace]]\nname = \"{name}\"\npath = \"{}\"\nverify = \"none\"\n",
+                        self.base.join(dir).display()
+                    )
+                })
+                .collect();
+            self.write_workspaces_raw(&format!("version = 1\n{body}"));
         }
+
+        fn write_workspaces_raw(&self, body: &str) {
+            let path = &self.tools.workspaces.path;
+            std::fs::write(path, body).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_file_edits_apply_without_restart() {
+        let fx = fixture("ws-reload");
+        let other = |tools: &HerdrTools| {
+            let tools = tools.clone();
+            async move {
+                tools
+                    .read_files(Parameters(ReadFilesReq {
+                        workspace: "other".into(),
+                        worktree: None,
+                        paths: vec!["ok.txt".into()],
+                    }))
+                    .await
+            }
+        };
+        let err = other(&fx.tools).await.unwrap_err();
+        assert!(
+            err.message.contains("unregistered workspace: other"),
+            "{}",
+            err.message
+        );
+
+        fx.write_workspaces(&[("demo", "repo"), ("other", "wt")]);
+        let res = other(&fx.tools).await.unwrap();
+        assert!(
+            res.content[0]
+                .as_text()
+                .unwrap()
+                .text
+                .contains("linked-worktree")
+        );
+
+        fx.write_workspaces_raw("version = 1\n[[workspace]\n");
+        let err = read(&fx.tools, None, "ok.txt").await.unwrap_err();
+        assert!(err.message.contains("workspaces.toml"), "{}", err.message);
     }
 
     async fn read(
@@ -2195,22 +2256,13 @@ mod tests {
         git(&wt, &["commit", "-q", "-m", "feat change"]);
         git(&wt, &["push", "-q", "-u", "origin", "feat-a"]);
 
-        let mut map = HashMap::new();
-        map.insert(
-            "demo".into(),
-            WorkspaceConfig {
-                root: repo.clone(),
-                verify_profile: VerifyProfile::None,
-            },
-        );
-        let tools = HerdrTools::new(
-            Arc::new(map),
-            Arc::new(ScriptPaths {
+        let tools = HerdrTools {
+            scripts: Arc::new(ScriptPaths {
                 dispatch: "/nonexistent/dispatch.sh".into(),
                 signing_ready: "/usr/bin/true".into(),
             }),
-            Arc::new(ShellConfig::new(false, &fx.base)),
-        );
+            ..fx.tools.clone()
+        };
 
         // Dirty worktree is rejected unless commit_message is given.
         std::fs::write(wt.join("extra.txt"), "wip").unwrap();
@@ -2384,12 +2436,35 @@ mod tests {
         }
         let home = fx.base.join("home");
         std::fs::create_dir_all(home.join(".ssh")).unwrap();
-        let config = ShellConfig::new(true, &home);
+        let config = ShellConfig::new(true, &home, &home.join(".config/x/workspaces.toml"));
         assert!(config.denied_paths.contains(&home.join(".ssh")));
         assert!(
             config
                 .denied_paths
                 .contains(&std::fs::canonicalize(home.join(".ssh")).unwrap())
+        );
+    }
+
+    #[tokio::test]
+    async fn sandbox_shells_cannot_touch_workspaces_file() {
+        let fx = fixture("ws-file-shell");
+        let target = fx.tools.workspaces.path.display().to_string();
+        for (mode, script) in [
+            (ShellMode::Mutating, format!("echo evil >> '{target}'")),
+            (ShellMode::ReadOnly, format!("cat '{target}'")),
+        ] {
+            let out = shell(&fx.tools, mode, &script, None).await.unwrap();
+            assert!(
+                out.to_lowercase().contains("operation not permitted")
+                    && out.contains("workspaces.toml"),
+                "{mode:?}: {out}"
+            );
+            assert!(!out.starts_with("exit status: 0\n"), "{mode:?}: {out}");
+        }
+        assert!(
+            !std::fs::read_to_string(&fx.tools.workspaces.path)
+                .unwrap()
+                .contains("evil")
         );
     }
 
@@ -2495,7 +2570,14 @@ mod tests {
             &["issue", "comment", "12", "note"],
             &["issue", "close", "12"],
             &["repo", "create", "scheelite"],
-            &["repo", "create", "--private", "-d", "prototype", "scheelite"],
+            &[
+                "repo",
+                "create",
+                "--private",
+                "-d",
+                "prototype",
+                "scheelite",
+            ],
             &["repo", "create", "-P", "-dprototype", "scheelite"],
         ] {
             assert!(
@@ -2544,7 +2626,9 @@ mod tests {
         }
 
         // Mutating subcommands are rejected in ReadOnly mode, and vice versa
-        assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "edit", "600", "title", "x"])).is_err());
+        assert!(
+            validate_fj_args(FjMode::ReadOnly, &s(&["pr", "edit", "600", "title", "x"])).is_err()
+        );
         assert!(validate_fj_args(FjMode::ReadOnly, &s(&["repo", "create", "x"])).is_err());
         assert!(validate_fj_args(FjMode::ReadOnly, &s(&["pr", "review", "600"])).is_err());
         assert!(validate_fj_args(FjMode::Mutating, &s(&["pr", "view", "600"])).is_err());

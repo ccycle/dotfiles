@@ -22,27 +22,9 @@ with lib;
       description = "Expose the Seatbelt-sandboxed run_readonly_shell and run_shell tools; when false both refuse every call.";
     };
 
-    allowedWorkspaces = mkOption {
-      type = types.attrsOf (
-        types.submodule {
-          options = {
-            path = mkOption {
-              type = types.str;
-              description = "Absolute path to the allowed workspace root.";
-            };
-            verifyProfile = mkOption {
-              type = types.enum [
-                "cargo"
-                "nix"
-                "npm"
-                "none"
-              ];
-              description = "Allowlisted verification command profile for apply_patch_and_verify.";
-            };
-          };
-        }
-      );
-      description = "Allowed workspaces mapped by name to local path and verification profile.";
+    workspacesFile = mkOption {
+      type = types.str;
+      description = "Absolute path to the owner-managed workspaces TOML, read on every workspace lookup so edits apply without a restart.";
     };
   };
 }
