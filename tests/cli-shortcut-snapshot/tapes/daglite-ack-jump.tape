@@ -5,7 +5,7 @@ start_herdr
 run_line 'herdr plugin link "$GRAPH_DEMO_ROOT/plugin" >/dev/null && herdr worktree create --cwd "$GRAPH_DEMO_REPO" --branch demo-blocked --path "$GRAPH_DEMO_ROOT/demo-blocked" --label demo-blocked --no-focus --trust-repository >/dev/null && clear'
 settle
 prefix
-keys ctrl+g
+keys shift+i
 wait_screen 'Fix the login redirect' 30
 keys ctrl+u
 type_text 'type:issue'

@@ -5,7 +5,7 @@ start_herdr
 run_line 'herdr plugin link "$GRAPH_DEMO_ROOT/plugin" >/dev/null && clear'
 settle
 prefix
-keys ctrl+g
+keys shift+i
 wait_screen 'query> @human' 30
 wait_screen 'Fix the login redirect' 30
 wait_screen 'login e2e passes' 30

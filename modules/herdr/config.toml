@@ -169,6 +169,12 @@ command = "herdr-attachments.sync-all"
 [[keys.command]]
 key = "prefix+ctrl+g"
 type = "plugin_action"
+description = "session graph: 2D DAG view"
+command = "daglite.open-graph"
+
+[[keys.command]]
+key = "prefix+shift+i"
+type = "plugin_action"
 description = "session graph: what needs the human"
 command = "daglite.open-view"
 
