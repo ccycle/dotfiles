@@ -14,10 +14,15 @@ if [[ ${1-} == --deliver ]]; then
   }
   pane=$("$(dirname "$0")/open-top.sh" --background 2>"$file.log") || {
     [[ -n $pane ]] && grep -q '"agent_not_ready"' "$file.log" || fail "could not start a new top agent"
+    {
+      "$herdr" pane read "$pane" --source detection --lines 40
+      "$herdr" agent explain "$pane"
+    } >>"$file.log" 2>&1 || true
     "$herdr" agent wait "$pane" --until idle --timeout 300000 >>"$file.log" 2>&1 || fail "new top agent in $pane did not become ready"
   }
   out=$("$herdr" agent prompt "$pane" "$(<"$file")" 2>&1) || fail "$out"
-  rm "$file" "$file.log"
+  rm "$file"
+  grep -q '"agent_not_ready"' "$file.log" || rm "$file.log"
   exit 0
 fi
 

@@ -115,6 +115,7 @@ prefix+t ([prompt-top.sh](prompt-top.sh)) captures a request in a popup and subm
 The popup takes a single line with `read -e`.
 Holding several drafts in an fzf-based popup was tried and dropped as too heavy for how rarely more than one prompt is sent.
 The popup finds a killed delivery's kept text by checking that no delivery process names it, not by asking the delivery lock, because a queued delivery does not hold the lock.
+A delivery that finds the new agent not ready keeps its log even when the prompt is then sent, because the screen herdr saw as blocked cannot be recovered afterwards.
 
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
 The agent kind is therefore not checked at build time.

@@ -30,6 +30,7 @@ cat >"$tmp/bin/herdr" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$CALLS"
 case $1 in notification) exit 0 ;; esac
+case "$1 $2" in "pane read") echo blocking-screen; exit 0 ;; "agent explain") echo matched-rule; exit 0 ;; esac
 [ "$1 $2" != "agent prompt" ] || printf '%s' "$4" >"$CALLS.text"
 [ "$1 $2" != "agent wait" ] || [ -z "${STAYS_BLOCKED-}" ] || { echo timeout >&2; exit 1; }
 [ -z "${BLOCKED-}" ] || { echo agent_blocked >&2; exit 1; }
@@ -169,16 +170,24 @@ for text in '--help' '-x' '--' '--wait now' '[[root]] key = "v"' "it's \\n a \\p
   check "text reaches herdr agent prompt unchanged: $text" eval '[ "$(cat "$CALLS.text")" = "$text" ]'
 done
 
+snapshot_kept() {
+  grep -qx blocking-screen "$unsent"/prompt.test00.log && grep -qx matched-rule "$unsent"/prompt.test00.log
+}
+
 NOT_READY=1 deliver 'after a slow start'
 check "a top agent not ready at start is waited on, then prompted" eval '[ "$(cat "$CALLS")" = "open-top --background
+pane read w2:p1 --source detection --lines 40
+agent explain w2:p1
 agent wait w2:p1 --until idle --timeout 300000
 agent prompt w2:p1 after a slow start" ]'
-check "the waited-on prompt is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
+check "the waited-on prompt is not kept" [ ! -e "$unsent/prompt.test00" ]
+check "delivered after the wait: the blocking screen is kept" snapshot_kept
 
 NOT_READY=1 STAYS_BLOCKED=1 deliver 'never ready'
 check "a top agent that never becomes ready is not prompted" bash -c '! grep -q "^agent prompt" "$0"' "$CALLS"
 check "never-ready: failure is notified" grep -q '^notification show .*did not become ready' "$CALLS"
 check "never-ready: text is kept" grep -qx 'never ready' "$unsent"/prompt.test00.failed
+check "never-ready: the blocking screen is kept" snapshot_kept
 
 rm -f "$unsent"/*
 HERDR_BIN_PATH= run 'idea' "$enter"
