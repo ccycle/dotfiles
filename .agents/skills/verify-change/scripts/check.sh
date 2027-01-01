@@ -127,7 +127,7 @@ function check_herdr_tapes() {
   fi
   echo "=== ⌨️ Running herdr shortcut tapes ==="
   local tape failed_tapes=()
-  for tape in "${REPO_ROOT}"/tests/cli-shortcut-snapshot/tapes/herdr-*.tape; do
+  for tape in "${REPO_ROOT}"/tests/cli-shortcut-snapshot/tapes/{herdr,daglite}-*.tape; do
     if ! "${REPO_ROOT}/.agents/skills/cli-shortcut-snapshot/scripts/run.sh" --check "${tape}"; then
       failed_tapes+=("${tape#"${REPO_ROOT}/"}")
     fi

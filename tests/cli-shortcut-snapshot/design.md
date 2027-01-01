@@ -142,7 +142,7 @@ It was the slowest workflow (run p90 594s) and the flakiest (10 of 50 runs faile
 The runner-specific setup it needed (a browser sandbox override, `LANG`, `__NIX_DARWIN_SET_ENVIRONMENT_DONE`, plugins in the runner's `HOME`) is in that workflow's git history.
 
 Locally, [verify-change](../../.agents/skills/verify-change/scripts/check.sh)
-runs every herdr tape in `--check` mode whenever the change touches
+runs every herdr and daglite tape in `--check` mode whenever the change touches
 anything under [modules/herdr](../../modules/herdr/) or this suite.
 Before that gate existed the tapes were manual-only, and a config change that
 stopped drawing the sidebar broke `herdr-reviewr-toggle.assertions` without

@@ -87,8 +87,8 @@ To try a worktree's unmerged keybindings and the scripts they call, start a thro
 ## Known Constraints
 
 - CI does not run the tapes. Locally,
-  [verify-change](../verify-change/SKILL.md) runs every herdr tape in
-  `--check` mode when the change touches the herdr config, herdr-attachments, or this suite.
+  [verify-change](../verify-change/SKILL.md) runs every herdr and daglite tape in
+  `--check` mode when the change touches modules/herdr or this suite.
 - `--check` needs the checkout directory named after its branch (herdr worktree layout).
 - For herdr, the tape must launch `herdr --session $SESSION_NAME` as its
   own foreground process (`start_herdr`). Keys sent to the herdr that owns a pane
