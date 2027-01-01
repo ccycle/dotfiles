@@ -3,18 +3,18 @@
 
  ┌Session graph query───────────────────────────────────────────────────────────────────────────────────────┐
  │╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮ │
- ││ query> type:criterion ╭────────────────────────────────────────────────╮ │ │
- ││ 5/5 ──────────────────────────────────────────── │ Fix the login redirect │ │ │
- ││ enter: jump ctrl-x: ack esc: close │ │ │ │
- ││ ▌ WAIT p2 Fix the login redirect │ state: waiting_human │ │ │
- ││ ▌ * ---- login e2e passes │ requested by: human │ │ │
- ││ ▌ todo p2 Bump flake inputs │ │ │ │
- ││ ▌ * ---- all profiles build on every supported… │ completion criteria: │ │ │
- ││ ▌ * ---- 更新後もすべてのプロファイルがビルド… │ [no verdict] login e2e passes │ │ │
+ ││ query> type:check ╭────────────────────────────────────────────────╮ │ │
+ ││ 5/5 ──────────────────────────────────────────── │ Fix the login redirect 1/9 │ │ │
+ ││ enter: jump ctrl-x: defer esc: close │ │ │ │
+ ││ ▌ HUMAN p2 Fix the login redirect │ status: needs_human │ │ │
+ ││ ▌ * ------ login e2e passes │ requested by: human │ │ │
+ ││ ▌ READY p2 Bump flake inputs │ │ │ │
+ ││ ▌ * ------ all profiles build on every support… │ acceptance checks: │ │ │
+ ││ ▌ * ------ 更新後もすべてのプロファイルがビル… │ [pending] login e2e passes │ │ │
  ││ │ │ │ │
- ││ │ attributes: type:issue state:waiting_human pr: │ │ │
- ││ │ ↳ none priority:p2 │ │ │
- ││ │ │ │ │
+ ││ │ attributes: type:issue status:needs_human pull │ │ │
+ ││ │ ↳ _request:none priority:p2 wait_reason:unansw │ │ │
+ ││ │ ↳ ered_question │ │ │
  ││ ╰────────────────────────────────────────────────╯ │ │
  │╰───────────────────────────────────────────────────────────────────────────────────────────────────────╯ │
  │ │
