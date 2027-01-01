@@ -114,29 +114,38 @@ function check_herdr_config() {
   echo ""
 }
 
-function check_herdr_tapes() {
+function check_shortcut_tapes() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    echo "=== ⌨️ Skipping herdr shortcut tapes in CI (local only: run check.sh or cli-shortcut-snapshot before pushing) ==="
+    echo "=== ⌨️ Skipping shortcut tapes in CI (local only: run check.sh or cli-shortcut-snapshot before pushing) ==="
     echo ""
     return 0
   fi
-  if ! has_changes_matching "${HERDR_TAPES_GATE_REGEX}"; then
-    echo "=== ⌨️ Skipping herdr shortcut tapes (no change matches ${HERDR_TAPES_GATE_REGEX}) ==="
+  local run_herdr=0 run_secret=0
+  if has_changes_matching "${HERDR_TAPES_GATE_REGEX}"; then run_herdr=1; fi
+  if has_changes_matching "${SECRET_TAPES_GATE_REGEX}"; then run_secret=1; fi
+  if [ "${run_herdr}${run_secret}" = "00" ]; then
+    echo "=== ⌨️ Skipping shortcut tapes (no change matches ${HERDR_TAPES_GATE_REGEX} or ${SECRET_TAPES_GATE_REGEX}) ==="
     echo ""
     return 0
   fi
-  echo "=== ⌨️ Running herdr shortcut tapes ==="
-  local tape failed_tapes=()
-  for tape in "${REPO_ROOT}"/tests/cli-shortcut-snapshot/tapes/{herdr,daglite}-*.tape; do
+  echo "=== ⌨️ Running shortcut tapes ==="
+  local tape name failed_tapes=()
+  for tape in "${REPO_ROOT}"/tests/cli-shortcut-snapshot/tapes/*.tape; do
+    name="${tape#"${REPO_ROOT}/"}"
+    case "${tape##*/}" in
+    secret-*) [ "${run_secret}" -eq 1 ] || continue ;;
+    *) [ "${run_herdr}" -eq 1 ] || continue ;;
+    esac
+    echo "--- ${name}"
     if ! "${REPO_ROOT}/.agents/skills/cli-shortcut-snapshot/scripts/run.sh" --check "${tape}"; then
-      failed_tapes+=("${tape#"${REPO_ROOT}/"}")
+      failed_tapes+=("${name}")
     fi
   done
   if [ "${#failed_tapes[@]}" -ne 0 ]; then
-    printf '❌ herdr tape failed: %s\n' "${failed_tapes[@]}" >&2
+    printf '❌ shortcut tape failed: %s\n' "${failed_tapes[@]}" >&2
     return 1
   fi
-  echo "✅ All herdr shortcut tapes passed."
+  echo "✅ All shortcut tapes passed."
   echo ""
 }
 
@@ -189,6 +198,7 @@ function check_recipients() {
 SCRIPT_TESTS_GATE_REGEX='(^|/)scripts/|^hooks/|^modules/claude/hooks/|\.sh$|\.py$|^modules/herdr/(attachments|graph|pr-state)/|^modules/herdr/config\.toml$|^\.forgejo/workflows/script-tests\.yaml$'
 
 HERDR_TAPES_GATE_REGEX='^modules/herdr/|^tests/cli-shortcut-snapshot/|^\.agents/skills/cli-shortcut-snapshot/scripts/(run|rewrite-config)\.sh$'
+SECRET_TAPES_GATE_REGEX='^\.agents/skills/credentials-manager/scripts/|^tests/cli-shortcut-snapshot/|^\.agents/skills/cli-shortcut-snapshot/scripts/(run|rewrite-config)\.sh$'
 
 function has_changes_matching() {
   local gate_regex="$1"
@@ -503,7 +513,7 @@ check_script_tests "${SCRIPT_TESTS_MODE}"
 # 3. Build every compatible profile (or only the one given as [profile])
 if [ "$BUILD" -eq 0 ]; then
   echo "=== 🏗️ Skipping profile builds (--no-build; verify.yaml builds every profile on push) ==="
-  check_herdr_tapes
+  check_shortcut_tapes
   echo "🎉 Static checks passed. Push and let CI build the profiles."
   exit 0
 fi
@@ -538,6 +548,6 @@ if [ "${#failed_builds[@]}" -ne 0 ]; then
 fi
 
 check_macos_defaults_drift
-check_herdr_tapes
+check_shortcut_tapes
 
 echo "🎉 All checks passed! You are safe to commit."
