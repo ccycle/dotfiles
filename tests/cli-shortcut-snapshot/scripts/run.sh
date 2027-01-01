@@ -103,7 +103,7 @@ while IFS= read -r pattern; do
   [[ -z ${pattern// /} ]] && continue
   if ! grep -qE -- "$pattern" "$FRAME"; then
     echo "FAIL: pattern not found: $pattern" >&2
-    failed=1
+    failed=$((failed + 1))
   fi
 done <"$ASSERTIONS_FILE"
 
@@ -111,6 +111,9 @@ if [ "$failed" -ne 0 ]; then
   echo "" >&2
   echo "Last frame was:" >&2
   cat "$FRAME" >&2
+  golden_state="not compared"
+  [ "$UPDATE_GOLDEN" = no ] || golden_state="not written"
+  echo "FAIL: ${TAPE_NAME} — ${failed} assertion(s) not found (listed above); golden ${golden_state}" >&2
   exit 1
 fi
 

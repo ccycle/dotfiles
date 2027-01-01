@@ -97,5 +97,17 @@ else
   failures=$((failures + 1))
 fi
 
+printf 'missing-one\nframe\nmissing-two\n' >"$suite/tapes/fake.assertions"
+for mode in "--check:not compared" "--update-golden:not written"; do
+  last="$(PATH="$root/bin:$PATH" FAKE_ROOT="$root" TAPE_RC=0 \
+    "$suite/scripts/run.sh" "${mode%%:*}" "$suite/tapes/fake.tape" 2>&1 >/dev/null | tail -n 1)"
+  if [ "$last" = "FAIL: fake — 2 assertion(s) not found (listed above); golden ${mode#*:}" ]; then
+    echo "ok   ${mode%%:*}: a failed assertion ends stderr with the summary"
+  else
+    echo "FAIL ${mode%%:*}: last stderr line is: $last"
+    failures=$((failures + 1))
+  fi
+done
+
 [ "$failures" -eq 0 ] || exit 1
 echo "all passed"
