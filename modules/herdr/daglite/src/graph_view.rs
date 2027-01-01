@@ -66,7 +66,30 @@ pub struct GraphLayout {
     pub edges: Vec<GraphEdge>,
     pub canvas_w: usize,
     pub canvas_h: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Tree {
+    pub ids: Vec<String>,
+    pub root: String,
+    pub title: String,
+    pub status: IssueStatus,
+    pub done: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Forest {
+    pub trees: Vec<Tree>,
     pub hidden_completed: usize,
+}
+
+impl Forest {
+    fn tree_of(&self, id: &str) -> Option<usize> {
+        self.trees
+            .iter()
+            .position(|t| t.ids.iter().any(|i| i == id))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -92,6 +115,7 @@ pub struct ViewState {
     pub detail_scroll: usize,
     pub color: bool,
     pub status_msg: Option<String>,
+    pub sidebar: Option<bool>,
 }
 
 impl Default for ViewState {
@@ -106,12 +130,17 @@ impl Default for ViewState {
             detail_scroll: 0,
             color: true,
             status_msg: None,
+            sidebar: None,
         }
     }
 }
 
+const NARROW_W: usize = 64;
+const SIDEBAR_W: usize = 24;
+const BACKTAB: char = '\u{E000}';
+
 fn card_width_for(term_w: usize) -> usize {
-    if term_w < 64 {
+    if term_w < NARROW_W {
         22
     } else if term_w < 100 {
         24
@@ -178,27 +207,119 @@ fn pad_or_trim(text: &str, max_width: usize) -> String {
     out
 }
 
-pub fn build_layout(
-    snap: &Snapshot,
-    active_only: bool,
-    collapse_completed: bool,
-    card_w: usize,
-) -> GraphLayout {
-    let mut visible_ids: Vec<String> = Vec::new();
-    let mut hidden_completed = 0usize;
-    for id in snap.issues.keys() {
-        let st = snap.status_of(id);
-        if (active_only || collapse_completed) && st == IssueStatus::Completed {
-            hidden_completed += 1;
+fn rank_key<'a>(snap: &Snapshot, id: &'a str) -> (u8, u8, &'a str) {
+    let human_rank = u8::from(!snap.status_of(id).is_needs_human());
+    (human_rank, snap.issues[id].priority as u8, id)
+}
+
+fn urgency(status: &IssueStatus) -> u8 {
+    match status {
+        IssueStatus::NeedsHuman { .. } => 0,
+        IssueStatus::InProgress => 1,
+        IssueStatus::InReview => 2,
+        IssueStatus::Ready => 3,
+        IssueStatus::Blocked { .. } => 4,
+        IssueStatus::Stale => 5,
+        IssueStatus::Deferred => 6,
+        IssueStatus::Completed => 7,
+    }
+}
+
+fn components<'a>(snap: &'a Snapshot, ids: &BTreeSet<&'a str>) -> Vec<Vec<&'a str>> {
+    let mut adj: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for &id in ids {
+        let issue = &snap.issues[id];
+        for n in issue.parent_id.iter().chain(&issue.blocked_by) {
+            if let Some(&n) = ids.get(n.as_str()) {
+                adj.entry(id).or_default().push(n);
+                adj.entry(n).or_default().push(id);
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for &start in ids {
+        if !seen.insert(start) {
             continue;
         }
-        visible_ids.push(id.clone());
+        let mut comp = vec![start];
+        let mut i = 0;
+        while i < comp.len() {
+            for &n in adj.get(comp[i]).into_iter().flatten() {
+                if seen.insert(n) {
+                    comp.push(n);
+                }
+            }
+            i += 1;
+        }
+        comp.sort_unstable();
+        out.push(comp);
     }
+    out
+}
+
+pub fn forest(snap: &Snapshot, active_only: bool, collapse_completed: bool) -> Forest {
+    let hide = active_only || collapse_completed;
+    let all: BTreeSet<&str> = snap.issues.keys().map(String::as_str).collect();
+    let visible: BTreeSet<&str> = all
+        .iter()
+        .copied()
+        .filter(|id| !(hide && snap.status_of(id) == IssueStatus::Completed))
+        .collect();
+    let whole = components(snap, &all);
+    let mut trees: Vec<Tree> = components(snap, &visible)
+        .into_iter()
+        .map(|ids| {
+            let has_visible_parent = |id: &&str| {
+                let i = &snap.issues[*id];
+                i.parent_id
+                    .iter()
+                    .chain(&i.blocked_by)
+                    .any(|p| visible.contains(p.as_str()))
+            };
+            let root = ids
+                .iter()
+                .copied()
+                .filter(|id| !has_visible_parent(id))
+                .min_by_key(|id| rank_key(snap, id))
+                .or_else(|| ids.iter().copied().min_by_key(|id| rank_key(snap, id)))
+                .expect("a component is never empty");
+            let status = ids
+                .iter()
+                .map(|id| snap.status_of(id))
+                .min_by_key(urgency)
+                .expect("a component is never empty");
+            let unfiltered = whole
+                .iter()
+                .find(|c| c.contains(&root))
+                .expect("every visible issue is in an unfiltered component");
+            let done = unfiltered
+                .iter()
+                .filter(|id| snap.status_of(id) == IssueStatus::Completed)
+                .count();
+            Tree {
+                ids: ids.iter().map(|s| s.to_string()).collect(),
+                root: root.into(),
+                title: snap.issues[root].title.clone(),
+                status,
+                done,
+                total: unfiltered.len(),
+            }
+        })
+        .collect();
+    trees.sort_by(|a, b| rank_key(snap, &a.root).cmp(&rank_key(snap, &b.root)));
+    Forest {
+        trees,
+        hidden_completed: all.len() - visible.len(),
+    }
+}
+
+pub fn build_layout(snap: &Snapshot, visible_ids: &[String], card_w: usize) -> GraphLayout {
     let visible_set: BTreeSet<&str> = visible_ids.iter().map(String::as_str).collect();
 
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut parents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for id in &visible_ids {
+    for id in visible_ids {
         let issue = &snap.issues[id];
         if let Some(p) = issue.parent_id.as_deref()
             && visible_set.contains(p)
@@ -250,22 +371,18 @@ pub fn build_layout(
         d
     }
     let mut visiting = BTreeSet::new();
-    for id in &visible_ids {
+    for id in visible_ids {
         depth_of(id.as_str(), &parents, &mut layers, &mut visiting);
     }
 
     let mut by_layer: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
-    for id in &visible_ids {
+    for id in visible_ids {
         let l = *layers.get(id.as_str()).unwrap_or(&0);
         by_layer.entry(l).or_default().push(id.as_str());
     }
-    fn rank_key<'a>(snap: &Snapshot, id: &'a str) -> (u8, u8, &'a str) {
-        let human_rank = u8::from(!snap.status_of(id).is_needs_human());
-        (human_rank, snap.issues[id].priority as u8, id)
-    }
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut roots: Vec<&str> = Vec::new();
-    for id in &visible_ids {
+    for id in visible_ids {
         let layer = layers[id.as_str()];
         let tree_parent = snap.issues[id]
             .parent_id
@@ -380,7 +497,6 @@ pub fn build_layout(
         edges,
         canvas_w: total_w,
         canvas_h: total_h,
-        hidden_completed,
     }
 }
 
@@ -645,21 +761,82 @@ fn move_focus(layout: &GraphLayout, current: Option<&str>, dx: isize, dy: isize)
         .or_else(|| Some(cur.id.clone()))
 }
 
-fn next_human(layout: &GraphLayout, current: Option<&str>) -> Option<String> {
-    let humans: Vec<&str> = layout
+fn first_focus(layout: &GraphLayout) -> Option<String> {
+    layout
         .nodes
         .iter()
+        .find(|n| n.status.is_needs_human())
+        .or_else(|| layout.nodes.first())
+        .map(|n| n.id.clone())
+}
+
+fn selected_tree(
+    snap: &Snapshot,
+    forest: &Forest,
+    view_state: &mut ViewState,
+    card_w: usize,
+) -> (usize, GraphLayout) {
+    let ti = view_state
+        .selected
+        .as_deref()
+        .and_then(|s| forest.tree_of(s))
+        .or_else(|| forest.trees.iter().position(|t| t.status.is_needs_human()))
+        .unwrap_or(0);
+    let layout = build_layout(
+        snap,
+        forest.trees.get(ti).map_or(&[][..], |t| &t.ids),
+        card_w,
+    );
+    if view_state
+        .selected
+        .as_deref()
+        .is_none_or(|s| !layout.nodes.iter().any(|n| n.id == s))
+    {
+        view_state.selected = first_focus(&layout);
+    }
+    (ti, layout)
+}
+
+fn switch_tree(
+    snap: &Snapshot,
+    forest: &Forest,
+    current: usize,
+    forward: bool,
+    card_w: usize,
+) -> Option<String> {
+    let n = forest.trees.len();
+    if n == 0 {
+        return None;
+    }
+    let next = if forward {
+        (current + 1) % n
+    } else {
+        (current + n - 1) % n
+    };
+    first_focus(&build_layout(snap, &forest.trees[next].ids, card_w))
+}
+
+fn next_human(
+    snap: &Snapshot,
+    forest: &Forest,
+    current: Option<&str>,
+    card_w: usize,
+) -> Option<String> {
+    let humans: Vec<String> = forest
+        .trees
+        .iter()
+        .flat_map(|t| build_layout(snap, &t.ids, card_w).nodes)
         .filter(|n| n.status.is_needs_human())
-        .map(|n| n.id.as_str())
+        .map(|n| n.id)
         .collect();
     if humans.is_empty() {
         return current.map(Into::into);
     }
     let idx = current
-        .and_then(|c| humans.iter().position(|h| *h == c))
+        .and_then(|c| humans.iter().position(|h| h == c))
         .map(|i| (i + 1) % humans.len())
         .unwrap_or(0);
-    Some(humans[idx].into())
+    Some(humans[idx].clone())
 }
 
 fn wrap_ansi(text: &str, code: &str, color: bool) -> String {
@@ -996,6 +1173,27 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
     out
 }
 
+fn sidebar_lines(forest: &Forest, selected: usize, rows: usize, color: bool) -> Vec<String> {
+    let first = selected.saturating_sub(rows.saturating_sub(1));
+    (0..rows)
+        .map(|i| {
+            let Some(t) = forest.trees.get(first + i) else {
+                return " ".repeat(SIDEBAR_W);
+            };
+            let is_sel = first + i == selected;
+            let prog = format!("{}/{}", t.done, t.total);
+            let title_w = SIDEBAR_W.saturating_sub(4 + prog.len());
+            let line = format!(
+                "{}{} {} {prog}",
+                if is_sel { '▶' } else { ' ' },
+                status_icon(&t.status),
+                pad_or_trim(&t.title, title_w),
+            );
+            wrap_ansi(&line, status_style(&t.status, is_sel).ansi(), color)
+        })
+        .collect()
+}
+
 pub fn render_frame(
     snap: &Snapshot,
     view_state: &mut ViewState,
@@ -1005,44 +1203,29 @@ pub fn render_frame(
     let w = term_w.max(36);
     let h = term_h.max(12);
     let card_w = card_width_for(w);
-    let layout = build_layout(
-        snap,
-        view_state.active_only,
-        view_state.collapse_completed,
-        card_w,
-    );
-
-    if view_state
-        .selected
-        .as_deref()
-        .is_none_or(|s| !layout.nodes.iter().any(|n| n.id == s))
-    {
-        view_state.selected = layout
-            .nodes
-            .iter()
-            .find(|n| n.status.is_needs_human())
-            .or_else(|| layout.nodes.first())
-            .map(|n| n.id.clone());
-    }
+    let forest = forest(snap, view_state.active_only, view_state.collapse_completed);
+    let (tree_idx, layout) = selected_tree(snap, &forest, view_state, card_w);
 
     if view_state.detail_open {
         return render_detail(snap, view_state, w, h);
     }
 
+    let show_sidebar = view_state.sidebar.unwrap_or(w >= NARROW_W) && w > SIDEBAR_W + 12;
     let vp_h = h.saturating_sub(6).max(4);
-    let vp_w = w;
+    let vp_w = if show_sidebar { w - SIDEBAR_W - 1 } else { w };
     ensure_camera_follows(&layout, view_state, vp_w, vp_h);
     let off = offscreen_counts(&layout, view_state.cam_x, view_state.cam_y, vp_w, vp_h);
 
-    let human_cnt = layout
-        .nodes
+    let statuses: Vec<IssueStatus> = forest
+        .trees
         .iter()
-        .filter(|n| n.status.is_needs_human())
-        .count();
-    let run_cnt = layout
-        .nodes
+        .flat_map(|t| &t.ids)
+        .map(|id| snap.status_of(id))
+        .collect();
+    let human_cnt = statuses.iter().filter(|s| s.is_needs_human()).count();
+    let run_cnt = statuses
         .iter()
-        .filter(|n| n.status == IssueStatus::InProgress)
+        .filter(|s| **s == IssueStatus::InProgress)
         .count();
 
     let mut off_tags = Vec::new();
@@ -1060,8 +1243,10 @@ pub fn render_frame(
     }
 
     let header = format!(
-        " [!]Human:{human_cnt}  [*]Run:{run_cnt}  [✓]Hid:{}  {}",
-        layout.hidden_completed,
+        " [!]Human:{human_cnt}  [*]Run:{run_cnt}  [✓]Hid:{}  Tree:{}/{}  {}",
+        forest.hidden_completed,
+        (tree_idx + 1).min(forest.trees.len()),
+        forest.trees.len(),
         off_tags.join(" ")
     );
 
@@ -1075,16 +1260,13 @@ pub fn render_frame(
     out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
     out.push('\n');
 
+    let mut rows: Vec<String> = Vec::with_capacity(vp_h);
     if layout.nodes.is_empty() {
-        out.push_str(&pad_or_trim(
+        rows.push(pad_or_trim(
             " (no issues to display; press c to toggle completed, or run `daglite graph --demo`)",
-            w,
+            vp_w,
         ));
-        out.push('\n');
-        for _ in 1..vp_h {
-            out.push_str(&" ".repeat(w));
-            out.push('\n');
-        }
+        rows.resize(vp_h, " ".repeat(vp_w));
     } else {
         let grid = render_canvas(&layout, view_state.selected.as_deref());
         let left_pad = vp_w.saturating_sub(grid.w) / 2;
@@ -1138,9 +1320,22 @@ pub fn render_frame(
             if col_used < vp_w {
                 row.push_str(&" ".repeat(vp_w - col_used));
             }
-            out.push_str(&row);
-            out.push('\n');
+            rows.push(row);
         }
+    }
+
+    let sidebar = if show_sidebar {
+        sidebar_lines(&forest, tree_idx, vp_h, view_state.color)
+    } else {
+        Vec::new()
+    };
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(side) = sidebar.get(i) {
+            out.push_str(side);
+            out.push_str(&wrap_ansi("│", Style::Edge.ansi(), view_state.color));
+        }
+        out.push_str(row);
+        out.push('\n');
     }
 
     out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", view_state.color));
@@ -1182,7 +1377,7 @@ pub fn render_frame(
         out.push('\n');
     }
 
-    let keys = " [hjkl/↑↓←→]Move [n]Human [Enter]Info [f]Jump [y]Approve [d]Defer [c]Done [q]Quit";
+    let keys = " [hjkl/↑↓←→]Move [Tab]Tree [s]List [n]Human [Enter]Info [f]Jump [y]Approve [d]Defer [c]Done [q]Quit";
     out.push_str(&wrap_ansi(
         &pad_or_trim(keys, w),
         "\x1b[90m",
@@ -1394,6 +1589,33 @@ pub fn demo_snapshot() -> Snapshot {
         false,
         false,
     );
+    add(
+        "d7",
+        "ドキュメント整備",
+        "移行ガイドと運用手順書を更新",
+        Priority::P2,
+        vec![],
+        Some("codex"),
+        false,
+        false,
+        true,
+        false,
+    );
+    add(
+        "d8",
+        "移行ガイド執筆",
+        "旧トークンからの移行手順。公開範囲の確認待ち",
+        Priority::P2,
+        vec![],
+        Some("claude"),
+        true,
+        false,
+        false,
+        false,
+    );
+    if let Some(d8) = snap.issues.get_mut("d8") {
+        d8.parent_id = Some("d7".into());
+    }
     snap
 }
 
@@ -1437,6 +1659,7 @@ fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
             b'B' => 'j',
             b'C' => 'l',
             b'D' => 'h',
+            b'Z' => BACKTAB,
             _ => '\0',
         }));
     }
@@ -1480,7 +1703,8 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
         vs.status_msg = None;
 
         let card_w = card_width_for(w.max(36));
-        let layout = build_layout(&snap, vs.active_only, vs.collapse_completed, card_w);
+        let forest = forest(&snap, vs.active_only, vs.collapse_completed);
+        let (tree_idx, layout) = selected_tree(&snap, &forest, &mut vs, card_w);
         match key {
             'q' | '\x03' => break Ok(()),
             '\x1b' => {
@@ -1514,7 +1738,11 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
                     vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, 1);
                 }
             }
-            'n' => vs.selected = next_human(&layout, vs.selected.as_deref()),
+            'n' => vs.selected = next_human(&snap, &forest, vs.selected.as_deref(), card_w),
+            '\t' | BACKTAB if !vs.detail_open => {
+                vs.selected = switch_tree(&snap, &forest, tree_idx, key == '\t', card_w)
+            }
+            's' => vs.sidebar = Some(!vs.sidebar.unwrap_or(w.max(36) >= NARROW_W)),
             'a' => vs.active_only = !vs.active_only,
             'c' => vs.collapse_completed = !vs.collapse_completed,
             'r' => {
@@ -1624,7 +1852,9 @@ mod tests {
     #[test]
     fn builds_layered_2d_layout_and_tracks_offscreen_human_nodes_on_mobile_width() {
         let snap = demo_snapshot();
-        let layout = build_layout(&snap, false, false, card_width_for(50));
+        let forest = forest(&snap, false, false);
+        let tree = &forest.trees[forest.tree_of("d1").unwrap()];
+        let layout = build_layout(&snap, &tree.ids, card_width_for(50));
         assert_eq!(layout.nodes.len(), 6);
         assert_eq!(layout.edges.len(), 7);
         let y1 = layout.nodes.iter().find(|n| n.id == "d1").unwrap().y;
@@ -1670,7 +1900,8 @@ mod tests {
     #[test]
     fn tree_layout_centers_parents_and_keeps_their_edge_fans_apart() {
         let snap = tree_snapshot(&[4, 1, 0, 6, 3, 2]);
-        let layout = build_layout(&snap, false, false, card_width_for(80));
+        let ids: Vec<String> = snap.issues.keys().cloned().collect();
+        let layout = build_layout(&snap, &ids, card_width_for(80));
         let center = |id: &str| {
             let n = layout.nodes.iter().find(|n| n.id == id).unwrap();
             n.x + n.card_w / 2
@@ -1714,15 +1945,16 @@ mod tests {
     #[test]
     fn next_human_jumps_and_camera_follows_to_keep_card_visible() {
         let snap = demo_snapshot();
-        let layout = build_layout(&snap, false, false, card_width_for(50));
+        let forest = forest(&snap, false, false);
         let mut vs = ViewState {
             selected: Some("d4".into()),
             collapse_completed: false,
             color: false,
             ..ViewState::default()
         };
-        vs.selected = next_human(&layout, vs.selected.as_deref());
+        vs.selected = next_human(&snap, &forest, vs.selected.as_deref(), card_width_for(50));
         assert_eq!(vs.selected.as_deref(), Some("d2"));
+        let (_, layout) = selected_tree(&snap, &forest, &mut vs, card_width_for(50));
         ensure_camera_follows(&layout, &mut vs, 50, 18);
         let off = offscreen_counts(&layout, vs.cam_x, vs.cam_y, 50, 18);
         assert_eq!(off.left_human + off.right_human, 0);
@@ -1783,5 +2015,132 @@ mod tests {
         assert!(frame.contains("── 完了条件 (親: title-top)"), "{frame}");
         assert!(frame.contains("[○ PENDING] top-check"), "{frame}");
         assert!(!frame.contains("(Checks)"), "{frame}");
+    }
+
+    fn top_level(id: &str, blocked_by: &[&str]) -> Issue {
+        let mut issue = make_issue(id, None, id, &["pending"]);
+        issue.blocked_by = blocked_by.iter().map(|b| (*b).into()).collect();
+        issue
+    }
+
+    fn insert(snap: &mut Snapshot, issue: Issue) {
+        snap.issues.insert(issue.id.clone(), issue);
+    }
+
+    fn tree_ids(forest: &Forest) -> Vec<Vec<String>> {
+        let mut ids: Vec<Vec<String>> = forest.trees.iter().map(|t| t.ids.clone()).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn blocked_by_joins_top_level_issues_into_one_tree() {
+        let mut snap = Snapshot::default();
+        insert(&mut snap, top_level("a", &[]));
+        insert(&mut snap, top_level("b", &["a"]));
+        insert(&mut snap, top_level("c", &[]));
+        let forest = forest(&snap, false, false);
+        assert_eq!(
+            tree_ids(&forest),
+            vec![vec!["a".to_string(), "b".into()], vec!["c".into()]]
+        );
+        assert_eq!(forest.trees[forest.tree_of("b").unwrap()].root, "a");
+    }
+
+    #[test]
+    fn hidden_completed_tree_leaves_the_sidebar() {
+        let mut snap = Snapshot::default();
+        insert(&mut snap, top_level("a", &[]));
+        let mut done = top_level("z", &[]);
+        done.closed = true;
+        insert(&mut snap, done);
+        assert_eq!(forest(&snap, false, true).trees.len(), 1);
+        assert_eq!(forest(&snap, false, false).trees.len(), 2);
+    }
+
+    fn split_sidebar(frame: &str) -> (String, String) {
+        let mut side = String::new();
+        let mut graph = String::new();
+        for line in frame.lines() {
+            if let Some((l, r)) = line.split_once('│') {
+                side.push_str(l);
+                side.push('\n');
+                graph.push_str(r);
+                graph.push('\n');
+            }
+        }
+        (side, graph)
+    }
+
+    #[test]
+    fn graph_area_shows_only_the_selected_tree_and_sidebar_lists_all() {
+        let mut snap = Snapshot::default();
+        insert(&mut snap, top_level("a", &[]));
+        insert(&mut snap, top_level("b", &["a"]));
+        insert(&mut snap, top_level("c", &[]));
+        insert(&mut snap, make_issue("d", Some("c"), "d", &[]));
+        let mut vs = ViewState {
+            selected: Some("a".into()),
+            collapse_completed: false,
+            color: false,
+            ..ViewState::default()
+        };
+        let frame = render_frame(&snap, &mut vs, 100, 24);
+        let (side, graph) = split_sidebar(&frame);
+        assert!(
+            graph.contains("title-a") && graph.contains("title-b"),
+            "{frame}"
+        );
+        assert!(
+            !graph.contains("title-c") && !graph.contains("title-d"),
+            "{frame}"
+        );
+        assert!(
+            side.contains("title-a") && side.contains("title-c"),
+            "{frame}"
+        );
+        assert!(frame.contains("Tree:"), "{frame}");
+        for line in frame.lines() {
+            assert!(line.width() <= 100, "{line:?}");
+        }
+
+        let mut narrow = ViewState {
+            color: false,
+            collapse_completed: false,
+            ..ViewState::default()
+        };
+        let frame = render_frame(&snap, &mut narrow, 50, 24);
+        assert!(split_sidebar(&frame).0.trim().is_empty(), "{frame}");
+    }
+
+    #[test]
+    fn next_human_switches_to_the_tree_holding_it() {
+        let snap = demo_snapshot();
+        let forest = forest(&snap, false, false);
+        assert_eq!(forest.trees.len(), 2);
+        let cw = card_width_for(120);
+        let mut vs = ViewState {
+            selected: Some("d2".into()),
+            collapse_completed: false,
+            color: false,
+            ..ViewState::default()
+        };
+        let (before, _) = selected_tree(&snap, &forest, &mut vs, cw);
+        vs.selected = next_human(&snap, &forest, vs.selected.as_deref(), cw);
+        assert_eq!(vs.selected.as_deref(), Some("d8"));
+        let (after, layout) = selected_tree(&snap, &forest, &mut vs, cw);
+        assert_ne!(before, after);
+        assert!(layout.nodes.iter().all(|n| n.id == "d7" || n.id == "d8"));
+    }
+
+    #[test]
+    fn tab_cycles_trees() {
+        let snap = demo_snapshot();
+        let forest = forest(&snap, false, false);
+        let cw = card_width_for(120);
+        let first = switch_tree(&snap, &forest, 0, true, cw).unwrap();
+        assert_eq!(forest.tree_of(&first), Some(1));
+        let back = switch_tree(&snap, &forest, 0, false, cw).unwrap();
+        assert_eq!(forest.tree_of(&back), Some(1));
     }
 }

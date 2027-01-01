@@ -8,3 +8,5 @@ prefix
 keys ctrl+g
 wait_screen 'Fix the login redirect' 30
 wait_screen 'Bump flake inputs' 30
+keys tab
+wait_screen 'Tree:2/2' 30
