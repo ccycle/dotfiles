@@ -55,8 +55,10 @@ CREATE TABLE IF NOT EXISTS issue_checks (
     gate_type TEXT NOT NULL CHECK (gate_type IN ('command', 'human', 'agent')),
     command TEXT,
     outcome TEXT CHECK (outcome IN ('passed', 'failed', 'inconclusive')),
+    note TEXT,
     UNIQUE (issue_id, position),
-    CHECK ((gate_type = 'command') = (command IS NOT NULL))
+    CHECK ((gate_type = 'command') = (command IS NOT NULL)),
+    CHECK (outcome != 'inconclusive' OR note IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS issue_sessions (
@@ -81,41 +83,9 @@ CREATE TABLE IF NOT EXISTS issue_runners (
     issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     slot_id TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('idle', 'working', 'blocked', 'done', 'unknown')),
+    run_seq INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (issue_id, slot_id)
-);
-
-CREATE TABLE IF NOT EXISTS issue_attempts (
-    id TEXT PRIMARY KEY,
-    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    slot_id TEXT NOT NULL,
-    agent TEXT,
-    trigger TEXT NOT NULL CHECK (trigger IN ('initial', 'rework', 'follow_up')),
-    started_at TEXT NOT NULL,
-    ended_at TEXT,
-    outcome TEXT
-);
-
-CREATE TABLE IF NOT EXISTS issue_hypotheses (
-    id TEXT PRIMARY KEY,
-    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    attempt_id TEXT NOT NULL REFERENCES issue_attempts(id) ON DELETE CASCADE,
-    statement TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'supported', 'refuted', 'inconclusive')),
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS verifications (
-    id TEXT PRIMARY KEY,
-    target_type TEXT NOT NULL CHECK (target_type IN ('check', 'hypothesis')),
-    target_id TEXT NOT NULL,
-    method TEXT NOT NULL,
-    evidence TEXT NOT NULL,
-    tier TEXT NOT NULL CHECK (tier IN ('verified', 'reported', 'heuristic', 'asserted')),
-    outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'inconclusive')),
-    reason TEXT,
-    created_at TEXT NOT NULL,
-    CHECK ((outcome = 'inconclusive') = (reason IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -168,6 +138,45 @@ fn enter_wal(connection: &Connection) -> Result<(), String> {
             result => return result.map_err(sql),
         }
     }
+}
+
+fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool, String> {
+    let mut stmt = connection
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(sql)?;
+    let cols = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(sql)?;
+    for col in cols {
+        if col.map_err(sql)? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn migrate_schema(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch(
+            "DROP TABLE IF EXISTS issue_hypotheses;
+             DROP TABLE IF EXISTS verifications;
+             DROP TABLE IF EXISTS issue_attempts;",
+        )
+        .map_err(sql)?;
+    if !has_column(connection, "issue_checks", "note")? {
+        connection
+            .execute("ALTER TABLE issue_checks ADD COLUMN note TEXT", [])
+            .map_err(sql)?;
+    }
+    if !has_column(connection, "issue_runners", "run_seq")? {
+        connection
+            .execute(
+                "ALTER TABLE issue_runners ADD COLUMN run_seq INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(sql)?;
+    }
+    Ok(())
 }
 
 fn sql(error: rusqlite::Error) -> String {
@@ -290,6 +299,7 @@ impl Store {
             .map_err(sql)?;
         enter_wal(&connection)?;
         connection.execute_batch(SCHEMA).map_err(sql)?;
+        migrate_schema(&connection)?;
         Ok(Store(connection))
     }
 
@@ -432,7 +442,7 @@ impl Store {
             let mut stmt = self
                 .0
                 .prepare(
-                    "SELECT id, issue_id, description, gate_type, command, outcome
+                    "SELECT id, issue_id, description, gate_type, command, outcome, note
                      FROM issue_checks ORDER BY issue_id, position",
                 )
                 .map_err(sql)?;
@@ -445,11 +455,13 @@ impl Store {
                         r.get::<_, String>(3)?,
                         r.get::<_, Option<String>>(4)?,
                         r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
                     ))
                 })
                 .map_err(sql)?;
             for row in rows {
-                let (id, issue_id, description, gate_type, command, outcome) = row.map_err(sql)?;
+                let (id, issue_id, description, gate_type, command, outcome, note) =
+                    row.map_err(sql)?;
                 let gate = CheckGate::from_parts(&gate_type, command)?;
                 let outcome = outcome
                     .as_deref()
@@ -461,6 +473,7 @@ impl Store {
                         description,
                         gate,
                         outcome,
+                        note,
                     });
                 }
             }
@@ -501,7 +514,7 @@ impl Store {
         {
             let mut stmt = self
                 .0
-                .prepare("SELECT issue_id, slot_id, status FROM issue_runners")
+                .prepare("SELECT issue_id, slot_id, status, run_seq FROM issue_runners")
                 .map_err(sql)?;
             let rows = stmt
                 .query_map([], |r| {
@@ -509,14 +522,17 @@ impl Store {
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
                     ))
                 })
                 .map_err(sql)?;
             for row in rows {
-                let (issue_id, slot_id, status) = row.map_err(sql)?;
+                let (issue_id, slot_id, status, run_seq) = row.map_err(sql)?;
                 let status: RunnerStatus = parse_word(&status)?;
                 if let Some(issue) = snap.issues.get_mut(&issue_id) {
-                    issue.runners.insert(slot_id, status);
+                    issue
+                        .runners
+                        .insert(slot_id, RunnerState { status, run_seq });
                 }
             }
         }
@@ -553,140 +569,6 @@ impl Store {
                         answer,
                         asked_at,
                         answered_at,
-                    },
-                );
-            }
-        }
-
-        // 7. issue_attempts
-        {
-            let mut stmt = self
-                .0
-                .prepare(
-                    "SELECT id, issue_id, slot_id, agent, trigger, started_at, ended_at, outcome
-                     FROM issue_attempts ORDER BY id",
-                )
-                .map_err(sql)?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, Option<String>>(6)?,
-                        r.get::<_, Option<String>>(7)?,
-                    ))
-                })
-                .map_err(sql)?;
-            for row in rows {
-                let (id, issue_id, slot_id, agent, trigger, started_at, ended_at, outcome) =
-                    row.map_err(sql)?;
-                snap.attempts.insert(
-                    id.clone(),
-                    Attempt {
-                        id,
-                        issue_id,
-                        slot_id,
-                        agent,
-                        trigger: parse_word(&trigger)?,
-                        started_at,
-                        ended_at,
-                        outcome,
-                    },
-                );
-            }
-        }
-
-        // 8. issue_hypotheses
-        {
-            let mut stmt = self
-                .0
-                .prepare(
-                    "SELECT id, issue_id, attempt_id, statement, status
-                     FROM issue_hypotheses ORDER BY id",
-                )
-                .map_err(sql)?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                    ))
-                })
-                .map_err(sql)?;
-            for row in rows {
-                let (id, issue_id, attempt_id, statement, status) = row.map_err(sql)?;
-                snap.hypotheses.insert(
-                    id.clone(),
-                    Hypothesis {
-                        id,
-                        issue_id,
-                        attempt_id,
-                        statement,
-                        status: parse_word(&status)?,
-                    },
-                );
-            }
-        }
-
-        // 9. verifications
-        {
-            let mut stmt = self
-                .0
-                .prepare(
-                    "SELECT id, target_type, target_id, method, evidence, tier, outcome, reason, created_at
-                     FROM verifications ORDER BY id",
-                )
-                .map_err(sql)?;
-            let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, String>(6)?,
-                        r.get::<_, Option<String>>(7)?,
-                        r.get::<_, String>(8)?,
-                    ))
-                })
-                .map_err(sql)?;
-            for row in rows {
-                let (
-                    id,
-                    target_type,
-                    target_id,
-                    method,
-                    evidence,
-                    tier,
-                    outcome,
-                    reason,
-                    created_at,
-                ) = row.map_err(sql)?;
-                let target = match target_type.as_str() {
-                    "check" => VerificationTarget::Check(target_id),
-                    "hypothesis" => VerificationTarget::Hypothesis(target_id),
-                    other => return Err(format!("unknown verification target_type: {other}")),
-                };
-                snap.verifications.insert(
-                    id.clone(),
-                    Verification {
-                        id,
-                        target,
-                        method,
-                        evidence,
-                        tier: parse_word(&tier)?,
-                        outcome: parse_word(&outcome)?,
-                        reason,
-                        created_at,
                     },
                 );
             }
@@ -1217,6 +1099,54 @@ impl Store {
         Ok(event_id)
     }
 
+    pub fn set_check_outcome(
+        &mut self,
+        actor: Actor,
+        check_id: &str,
+        outcome: CheckOutcome,
+        note: Option<String>,
+    ) -> Result<String, String> {
+        if outcome == CheckOutcome::Inconclusive
+            && note.as_deref().is_none_or(|n| n.trim().is_empty())
+        {
+            return Err("inconclusive outcome requires --note explaining why".into());
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sql)?;
+        let issue_id: String = tx
+            .query_row(
+                "SELECT issue_id FROM issue_checks WHERE id = ?1",
+                [check_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql)?
+            .ok_or_else(|| format!("unknown check {check_id}"))?;
+        let now = now_iso();
+        tx.execute(
+            "UPDATE issue_checks SET outcome = ?1, note = ?2 WHERE id = ?3",
+            params![word(outcome), note, check_id],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            "UPDATE issues SET updated_at = ?1 WHERE id = ?2",
+            params![now, issue_id],
+        )
+        .map_err(sql)?;
+        let event_id = record_event(
+            &tx,
+            Some(&issue_id),
+            actor,
+            "check_updated",
+            json!({ "check_id": check_id, "outcome": outcome, "note": note }),
+            &now,
+        )?;
+        tx.commit().map_err(sql)?;
+        Ok(event_id)
+    }
+
     pub fn attach_session(
         &mut self,
         actor: Actor,
@@ -1335,177 +1265,10 @@ impl Store {
         Ok(event_id)
     }
 
-    pub fn add_hypothesis(
-        &mut self,
-        actor: Actor,
-        attempt_id: &str,
-        statement: String,
-    ) -> Result<String, String> {
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(sql)?;
-        let issue_id: String = tx
-            .query_row(
-                "SELECT issue_id FROM issue_attempts WHERE id = ?1",
-                [attempt_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(sql)?
-            .ok_or_else(|| format!("unknown attempt {attempt_id}"))?;
-        let id = new_id();
-        let now = now_iso();
-        tx.execute(
-            "INSERT INTO issue_hypotheses (id, issue_id, attempt_id, statement, status, created_at)
-             VALUES (?1, ?2, ?3, ?4, 'open', ?5)",
-            params![id, issue_id, attempt_id, statement, now],
-        )
-        .map_err(sql)?;
-        record_event(
-            &tx,
-            Some(&issue_id),
-            actor,
-            "hypothesis_added",
-            json!({ "hypothesis_id": id, "attempt_id": attempt_id, "statement": statement }),
-            &now,
-        )?;
-        tx.commit().map_err(sql)?;
-        Ok(id)
-    }
-
-    pub fn update_hypothesis(
-        &mut self,
-        actor: Actor,
-        hypothesis_id: &str,
-        status: HypothesisStatus,
-    ) -> Result<String, String> {
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(sql)?;
-        let issue_id: String = tx
-            .query_row(
-                "SELECT issue_id FROM issue_hypotheses WHERE id = ?1",
-                [hypothesis_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(sql)?
-            .ok_or_else(|| format!("unknown hypothesis {hypothesis_id}"))?;
-        let now = now_iso();
-        tx.execute(
-            "UPDATE issue_hypotheses SET status = ?1 WHERE id = ?2",
-            params![word(status), hypothesis_id],
-        )
-        .map_err(sql)?;
-        let event_id = record_event(
-            &tx,
-            Some(&issue_id),
-            actor,
-            "hypothesis_updated",
-            json!({ "hypothesis_id": hypothesis_id, "status": status }),
-            &now,
-        )?;
-        tx.commit().map_err(sql)?;
-        Ok(event_id)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_verification(
-        &mut self,
-        actor: Actor,
-        target: VerificationTarget,
-        method: String,
-        evidence: String,
-        tier: EvidenceTier,
-        outcome: CheckOutcome,
-        reason: Option<String>,
-    ) -> Result<String, String> {
-        if evidence.is_empty() || evidence.contains(char::is_whitespace) {
-            return Err(
-                "evidence must be a pointer (commit, pull request, file:line, or path), not prose"
-                    .into(),
-            );
-        }
-        if (outcome == CheckOutcome::Inconclusive) != reason.is_some() {
-            return Err("a reason is required for inconclusive outcomes and only for them".into());
-        }
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(sql)?;
-        let (target_type, target_id, issue_id) = match &target {
-            VerificationTarget::Check(check_id) => {
-                let issue_id: String = tx
-                    .query_row(
-                        "SELECT issue_id FROM issue_checks WHERE id = ?1",
-                        [check_id],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(sql)?
-                    .ok_or_else(|| format!("unknown check {check_id}"))?;
-                tx.execute(
-                    "UPDATE issue_checks SET outcome = ?1 WHERE id = ?2",
-                    params![word(outcome), check_id],
-                )
-                .map_err(sql)?;
-                ("check", check_id.clone(), issue_id)
-            }
-            VerificationTarget::Hypothesis(hyp_id) => {
-                let issue_id: String = tx
-                    .query_row(
-                        "SELECT issue_id FROM issue_hypotheses WHERE id = ?1",
-                        [hyp_id],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(sql)?
-                    .ok_or_else(|| format!("unknown hypothesis {hyp_id}"))?;
-                ("hypothesis", hyp_id.clone(), issue_id)
-            }
-        };
-        let id = new_id();
-        let now = now_iso();
-        tx.execute(
-            "INSERT INTO verifications (id, target_type, target_id, method, evidence, tier, outcome, reason, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                id,
-                target_type,
-                target_id,
-                method,
-                evidence,
-                word(tier),
-                word(outcome),
-                reason,
-                now
-            ],
-        )
-        .map_err(sql)?;
-        record_event(
-            &tx,
-            Some(&issue_id),
-            actor,
-            "verification_recorded",
-            json!({
-                "verification_id": id,
-                "target": target,
-                "outcome": outcome,
-                "tier": tier
-            }),
-            &now,
-        )?;
-        tx.commit().map_err(sql)?;
-        Ok(id)
-    }
-
     pub fn observe_runner(
         &mut self,
         issue_id: &str,
         slot_id: &str,
-        agent: Option<String>,
         status: RunnerStatus,
     ) -> Result<Option<String>, String> {
         let tx = self
@@ -1513,82 +1276,44 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(sql)?;
         ensure_issue_exists(&tx, issue_id)?;
-        let current: Option<String> = tx
+        let current: Option<(String, i64)> = tx
             .query_row(
-                "SELECT status FROM issue_runners WHERE issue_id = ?1 AND slot_id = ?2",
+                "SELECT status, run_seq FROM issue_runners WHERE issue_id = ?1 AND slot_id = ?2",
                 params![issue_id, slot_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(sql)?;
         let next_word = word(status);
-        if current.as_deref() == Some(next_word.as_str()) {
+        if current.as_ref().map(|(s, _)| s.as_str()) == Some(next_word.as_str()) {
             return Ok(None);
         }
+        let was_busy = current
+            .as_ref()
+            .is_some_and(|(s, _)| s == "working" || s == "blocked");
+        let is_busy = matches!(status, RunnerStatus::Working | RunnerStatus::Blocked);
+        let prev_seq = current.map_or(0, |(_, seq)| seq);
+        let next_seq = if !was_busy && is_busy {
+            prev_seq + 1
+        } else {
+            prev_seq
+        };
         let now = now_iso();
         tx.execute(
-            "INSERT INTO issue_runners (issue_id, slot_id, status, updated_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(issue_id, slot_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
-            params![issue_id, slot_id, next_word, now],
+            "INSERT INTO issue_runners (issue_id, slot_id, status, run_seq, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(issue_id, slot_id) DO UPDATE
+               SET status = excluded.status, run_seq = excluded.run_seq, updated_at = excluded.updated_at",
+            params![issue_id, slot_id, next_word, next_seq, now],
         )
         .map_err(sql)?;
-
-        let open_attempt: Option<String> = tx
-            .query_row(
-                "SELECT id FROM issue_attempts WHERE issue_id = ?1 AND slot_id = ?2 AND ended_at IS NULL LIMIT 1",
-                params![issue_id, slot_id],
-                |r| r.get(0),
+        if !was_busy && is_busy {
+            tx.execute(
+                "UPDATE issues SET deferred = 0, updated_at = ?1 WHERE id = ?2",
+                params![now, issue_id],
             )
-            .optional()
             .map_err(sql)?;
-        let busy = matches!(status, RunnerStatus::Working | RunnerStatus::Blocked);
-        match open_attempt {
-            Some(attempt_id) if !busy => {
-                tx.execute(
-                    "UPDATE issue_attempts SET ended_at = ?1, outcome = ?2 WHERE id = ?3",
-                    params![now, next_word, attempt_id],
-                )
-                .map_err(sql)?;
-            }
-            None if busy => {
-                let prior_attempts: i64 = tx
-                    .query_row(
-                        "SELECT COUNT(*) FROM issue_attempts WHERE issue_id = ?1",
-                        [issue_id],
-                        |r| r.get(0),
-                    )
-                    .map_err(sql)?;
-                let has_failed_check: i64 = tx
-                    .query_row(
-                        "SELECT COUNT(*) FROM issue_checks WHERE issue_id = ?1 AND outcome = 'failed'",
-                        [issue_id],
-                        |r| r.get(0),
-                    )
-                    .map_err(sql)?;
-                let trigger = if prior_attempts == 0 {
-                    AttemptTrigger::Initial
-                } else if has_failed_check > 0 {
-                    AttemptTrigger::Rework
-                } else {
-                    AttemptTrigger::FollowUp
-                };
-                let attempt_id = new_id();
-                tx.execute(
-                    "INSERT INTO issue_attempts (id, issue_id, slot_id, agent, trigger, started_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![attempt_id, issue_id, slot_id, agent, word(trigger), now],
-                )
-                .map_err(sql)?;
-                tx.execute(
-                    "UPDATE issues SET deferred = 0, updated_at = ?1 WHERE id = ?2",
-                    params![now, issue_id],
-                )
-                .map_err(sql)?;
-            }
-            _ => {}
         }
-
         let event_id = record_event(
             &tx,
             Some(issue_id),
@@ -1749,7 +1474,7 @@ mod tests {
     }
 
     #[test]
-    fn defer_resume_and_new_attempt_clear_deferred_state() {
+    fn defer_resume_and_new_run_clear_deferred_state() {
         let (dir, mut store) = temp_store("daglite-defer");
         let issue = store
             .create_issue(
@@ -1782,24 +1507,23 @@ mod tests {
             }
         );
 
-        // Defer again, then start a new runner attempt -> deferred clears automatically
         store.defer_issue(Actor::Human, &issue).unwrap();
         store
-            .observe_runner(&issue, "w1:p1", Some("claude".into()), RunnerStatus::Working)
+            .observe_runner(&issue, "w1:p1", RunnerStatus::Working)
             .unwrap();
         let snap = store.snapshot().unwrap();
         assert!(!snap.issues[&issue].deferred);
         assert_eq!(snap.status_of(&issue), IssueStatus::InProgress);
-        assert_eq!(snap.attempts.len(), 1);
+        assert_eq!(snap.issues[&issue].runners["w1:p1"].run_seq, 1);
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn plugin_dispatches_are_deduplicated_independently_of_domain_events() {
         let (dir, mut store) = temp_store("daglite-dispatch");
-        assert!(store.record_plugin_dispatch("reminder", "att-1").unwrap());
-        assert!(!store.record_plugin_dispatch("reminder", "att-1").unwrap());
-        assert!(store.record_plugin_dispatch("coordinator", "att-1").unwrap());
+        assert!(store.record_plugin_dispatch("reminder", "run-1").unwrap());
+        assert!(!store.record_plugin_dispatch("reminder", "run-1").unwrap());
+        assert!(store.record_plugin_dispatch("coordinator", "run-1").unwrap());
         fs::remove_dir_all(dir).unwrap();
     }
 

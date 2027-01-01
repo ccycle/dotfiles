@@ -162,7 +162,10 @@ fn hook_records_events_of_linked_workspaces_and_ignores_the_rest() {
     sandbox.run(&["hook"], Some(REMOVED));
     let snap = sandbox.snapshot();
     assert_eq!(snap["issues"][&issue]["worktree_present"], false);
-    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "unknown");
+    assert_eq!(
+        snap["issues"][&issue]["runners"]["w1:p1"]["status"],
+        "unknown"
+    );
     assert_eq!(sandbox.needs_human(), Vec::<String>::new());
 }
 
@@ -184,7 +187,10 @@ fn reconcile_records_only_what_changed() {
     sandbox.run(&["reconcile"], None);
     let first = sandbox.event_count();
     let snap = sandbox.snapshot();
-    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "blocked");
+    assert_eq!(
+        snap["issues"][&issue]["runners"]["w1:p1"]["status"],
+        "blocked"
+    );
     assert_eq!(snap["issues"][&issue]["worktree_present"], true);
     assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
     assert_eq!(first, 4);
@@ -219,7 +225,10 @@ fn a_workspace_whose_checkout_cannot_be_listed_does_not_stop_reconcile() {
     assert!(stderr.contains("workspace w0: "), "{stderr}");
     assert!(stderr.contains("not_git_worktree"), "{stderr}");
     let snap = sandbox.snapshot();
-    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "blocked");
+    assert_eq!(
+        snap["issues"][&issue]["runners"]["w1:p1"]["status"],
+        "blocked"
+    );
     assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
 }
 
@@ -291,7 +300,7 @@ fn a_resting_agent_with_unverified_checks_is_reminded_once_per_attempt() {
     let check_id = format!("{issue}#1");
     assert!(prompts[0].starts_with("w1:p1 "), "{}", prompts[0]);
     assert!(
-        prompts[0].contains(&format!("daglite verify --check {check_id} ")),
+        prompts[0].contains(&format!("daglite check pass {check_id}")),
         "{}",
         prompts[0]
     );
@@ -318,22 +327,7 @@ fn no_reminder_when_outcomes_are_recorded_the_pane_is_blocked_or_no_issue_is_reg
     assert_eq!(sandbox.prompts(), Vec::<String>::new());
 
     let check_id = format!("{issue}#1");
-    sandbox.run(
-        &[
-            "verify",
-            "--check",
-            &check_id,
-            "--method",
-            "m",
-            "--evidence",
-            "e",
-            "--tier",
-            "verified",
-            "--outcome",
-            "passed",
-        ],
-        None,
-    );
+    sandbox.run(&["check", "pass", &check_id, "--note", "m: e"], None);
     sandbox.statuses("w1", &["idle"]);
     assert_eq!(sandbox.prompts(), Vec::<String>::new());
 }
@@ -578,17 +572,11 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
 
     sb.run(
         &[
-            "verify",
-            "--check",
+            "check",
+            "pass",
             &format!("{issue}#1"),
-            "--method",
-            "cargo test",
-            "--evidence",
-            "exit:0",
-            "--tier",
-            "verified",
-            "--outcome",
-            "passed",
+            "--note",
+            "cargo test exit:0",
         ],
         None,
     );

@@ -9,7 +9,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::{ingest, view};
 use daglite_core::model::{
     Actor, Check, CheckGate, CheckOutcome, ExternalLinks, HumanWaitReason, Issue, IssueStatus,
-    Priority, PullRequestStatus, Requester, RunnerStatus, Session, Snapshot, word,
+    Priority, PullRequestStatus, Requester, RunnerState, RunnerStatus, Session, Snapshot, word,
 };
 use daglite_core::store::Store;
 
@@ -820,6 +820,13 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
                         color,
                     ));
                 }
+                if let Some(note) = &c.note {
+                    lines.push(wrap_ansi(
+                        &pad_or_trim(&format!("               note: {note}"), w),
+                        "\x1b[90m",
+                        color,
+                    ));
+                }
             }
         }
 
@@ -922,20 +929,6 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
                         ));
                     }
                 }
-            }
-        }
-
-        let hyps: Vec<_> = snap
-            .hypotheses
-            .values()
-            .filter(|h| h.issue_id == id)
-            .collect();
-        if !hyps.is_empty() {
-            lines.push(String::new());
-            lines.push(section_heading("仮説・検証 (Hypotheses)", w, color));
-            for hyp in hyps {
-                let st_w = word(hyp.status);
-                lines.push(pad_or_trim(&format!("  [{st_w}] {}", hyp.statement), w));
             }
         }
 
@@ -1270,7 +1263,13 @@ pub fn demo_snapshot() -> Snapshot {
                    pr_open: bool| {
         let mut runners = BTreeMap::new();
         if working {
-            runners.insert("wR1:p1".into(), RunnerStatus::Working);
+            runners.insert(
+                "wR1:p1".into(),
+                RunnerState {
+                    status: RunnerStatus::Working,
+                    run_seq: 1,
+                },
+            );
         }
         let sessions = harness
             .map(|h| {
@@ -1307,6 +1306,7 @@ pub fn demo_snapshot() -> Snapshot {
                         }
                     },
                     outcome: closed.then_some(CheckOutcome::Passed),
+                    note: None,
                 }],
                 sessions,
                 worktree_path: None,
@@ -1604,6 +1604,7 @@ mod tests {
                     description: (*text).into(),
                     gate: CheckGate::Agent,
                     outcome: None,
+                    note: None,
                 })
                 .collect(),
             sessions: vec![],

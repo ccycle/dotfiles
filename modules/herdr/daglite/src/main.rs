@@ -12,7 +12,7 @@ use daglite_core::store::{Store, database_path};
 #[derive(Parser)]
 #[command(
     name = "daglite",
-    about = "Track issues, acceptance checks, and verifications in a normalized DAG",
+    about = "Track issues and acceptance checks in a normalized DAG",
     mut_subcommand("issue", |issue| issue.mut_subcommand("add", |add| add.about(
         "Create an issue; prints its id. The requester is read from HERDR_PANE_ID"
     )))

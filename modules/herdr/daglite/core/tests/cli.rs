@@ -35,17 +35,11 @@ fn issue_completes_on_passed_checks_without_any_observer_source() {
     daglite(
         &state,
         &[
-            "verify",
-            "--check",
+            "check",
+            "pass",
             &format!("{issue}#1"),
-            "--method",
-            "ls report.md",
-            "--evidence",
+            "--note",
             "report.md",
-            "--tier",
-            "verified",
-            "--outcome",
-            "passed",
         ],
     );
     let snap: Value = serde_json::from_str(&daglite(&state, &["snapshot"])).unwrap();
@@ -56,7 +50,7 @@ fn issue_completes_on_passed_checks_without_any_observer_source() {
 }
 
 #[test]
-fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work() {
+fn plan_approval_unblocks_ready_issues_and_check_run_sessions_and_events_work() {
     let state = std::env::temp_dir().join(format!("daglite-core-flow-{}", ulid::Ulid::new()));
     let plan = daglite(
         &state,
@@ -172,7 +166,7 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
         ],
     );
 
-    daglite(&state, &["verify", "--check", &format!("{high}#1"), "--run"]);
+    daglite(&state, &["check", "run", &format!("{high}#1")]);
     let snap: Value = serde_json::from_str(&daglite(&state, &["snapshot"])).unwrap();
     assert_eq!(snap["issues"][high]["sessions"].as_array().unwrap().len(), 2);
     let completed = daglite(&state, &["query", "status:completed"]);
@@ -191,11 +185,7 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
         .collect();
     assert_eq!(
         kinds,
-        vec![
-            "session_attached",
-            "session_attached",
-            "verification_recorded"
-        ]
+        vec!["session_attached", "session_attached", "check_updated"]
     );
 
     std::fs::remove_dir_all(&state).unwrap();
@@ -218,12 +208,10 @@ fn human_check_promotes_to_needs_human_and_defer_hides_until_resumed() {
     let plan = plan.trim();
     assert!(daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
 
-    // Deferring moves it out of @human
     daglite(&state, &["issue", "defer", plan]);
     assert!(!daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
     assert!(daglite(&state, &["query", "status:deferred"]).contains("Approve DAG plan"));
 
-    // Resuming brings it back to @human
     daglite(&state, &["issue", "resume", plan]);
     assert!(daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
 
@@ -245,7 +233,7 @@ fn human_check_promotes_to_needs_human_and_defer_hides_until_resumed() {
     let mixed = mixed.trim();
     assert!(!daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
 
-    daglite(&state, &["verify", "--check", &format!("{mixed}#1"), "--run"]);
+    daglite(&state, &["check", "run", &format!("{mixed}#1")]);
     assert!(daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
 
     daglite(&state, &["issue", "approve", mixed]);

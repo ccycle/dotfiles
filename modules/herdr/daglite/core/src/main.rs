@@ -7,7 +7,7 @@ use daglite_core::model::Requester;
 #[derive(Parser)]
 #[command(
     name = "daglite",
-    about = "Track issues, acceptance checks, and verifications in a normalized DAG"
+    about = "Track issues and acceptance checks in a normalized DAG"
 )]
 struct Cli {
     #[command(subcommand)]

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{ArgGroup, Subcommand};
+use clap::Subcommand;
 
 use crate::model::*;
 use crate::query;
@@ -11,33 +11,11 @@ pub enum Command {
     #[command(subcommand)]
     Issue(IssueCommand),
     #[command(subcommand)]
+    Check(CheckCommand),
+    #[command(subcommand)]
     Session(SessionCommand),
-    #[command(group(ArgGroup::new("target").required(true).args(["hypothesis", "check"])))]
-    Verify {
-        #[arg(long)]
-        hypothesis: Option<String>,
-        #[arg(long, help = "<issue-id>#<n>")]
-        check: Option<String>,
-        #[arg(
-            long,
-            help = "Execute the check's declared command and record the outcome automatically"
-        )]
-        run: bool,
-        #[arg(long, help = "Command or method that was run")]
-        method: Option<String>,
-        #[arg(long, help = "Commit, pull request, file:line, or output path")]
-        evidence: Option<String>,
-        #[arg(long)]
-        tier: Option<EvidenceTier>,
-        #[arg(long)]
-        outcome: Option<CheckOutcome>,
-        #[arg(long)]
-        reason: Option<String>,
-    },
     #[command(subcommand)]
     Question(QuestionCommand),
-    #[command(subcommand)]
-    Hypothesis(HypothesisCommand),
     #[command(subcommand)]
     Observe(ObserveCommand),
     #[command(about = "List ready issues ordered by priority")]
@@ -61,6 +39,30 @@ pub enum Command {
     },
     #[command(about = "Print the current database snapshot as JSON")]
     Snapshot,
+}
+
+#[derive(Subcommand)]
+pub enum CheckCommand {
+    #[command(about = "Execute a check's declared command and record passed/failed")]
+    Run { check: String },
+    #[command(about = "Mark a check as passed")]
+    Pass {
+        check: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    #[command(about = "Mark a check as failed")]
+    Fail {
+        check: String,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    #[command(about = "Mark a check as inconclusive (escalates to needs_human)")]
+    Inconclusive {
+        check: String,
+        #[arg(long)]
+        note: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -153,7 +155,7 @@ pub enum IssueCommand {
     Start { issue: String },
     #[command(about = "Mark an issue as completed")]
     Close { issue: String },
-    #[command(about = "Defer an issue until resumed or a new agent attempt starts")]
+    #[command(about = "Defer an issue until resumed or a new agent run starts")]
     Defer { issue: String },
     #[command(about = "Resume a deferred issue")]
     Resume { issue: String },
@@ -169,19 +171,6 @@ pub enum IssueCommand {
         title: Option<String>,
         #[arg(long, value_parser = parse_description)]
         description: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum HypothesisCommand {
-    Add {
-        statement: String,
-        #[arg(long)]
-        attempt: String,
-    },
-    Set {
-        hypothesis: String,
-        status: HypothesisStatus,
     },
 }
 
@@ -210,8 +199,6 @@ pub enum ObserveCommand {
         issue: String,
         #[arg(long)]
         slot: String,
-        #[arg(long)]
-        agent: Option<String>,
         status: RunnerStatus,
     },
     PullRequest {
@@ -333,6 +320,71 @@ pub fn run(
             let id = store.approve_issue(Actor::Human, &issue, note)?;
             println!("{id}");
         }
+        Command::Check(CheckCommand::Run { check: check_id }) => {
+            let snap = store.snapshot()?;
+            let issue_id = check_id
+                .split_once('#')
+                .map(|(i, _)| i)
+                .ok_or_else(|| format!("invalid check id {check_id}; expected <issue-id>#<n>"))?;
+            let issue = snap
+                .issues
+                .get(issue_id)
+                .ok_or_else(|| format!("unknown issue {issue_id}"))?;
+            let found = issue
+                .checks
+                .iter()
+                .find(|c| c.id == check_id)
+                .ok_or_else(|| format!("unknown check {check_id}"))?;
+            let check_cmd = found.gate.command().ok_or_else(|| {
+                format!(
+                    "check {check_id} has no declared command; use `daglite check pass {check_id}` or `daglite issue approve {issue_id}`"
+                )
+            })?;
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-lc", check_cmd]);
+            if let Some(dir) = &issue.worktree_path {
+                cmd.current_dir(dir);
+            }
+            let status = cmd
+                .status()
+                .map_err(|e| format!("failed to run check command {check_cmd:?}: {e}"))?;
+            let code = status.code().unwrap_or(1);
+            let outcome = if status.success() {
+                CheckOutcome::Passed
+            } else {
+                CheckOutcome::Failed
+            };
+            let id = store.set_check_outcome(
+                Actor::Agent,
+                &check_id,
+                outcome,
+                Some(format!("exit:{code}")),
+            )?;
+            println!("{id}");
+            if !status.success() {
+                return Err(format!("check command exited with status {code}"));
+            }
+        }
+        Command::Check(CheckCommand::Pass { check, note }) => {
+            let (actor, _) = resolve_actor()?;
+            let id = store.set_check_outcome(actor, &check, CheckOutcome::Passed, note)?;
+            println!("{id}");
+        }
+        Command::Check(CheckCommand::Fail { check, note }) => {
+            let (actor, _) = resolve_actor()?;
+            let id = store.set_check_outcome(actor, &check, CheckOutcome::Failed, note)?;
+            println!("{id}");
+        }
+        Command::Check(CheckCommand::Inconclusive { check, note }) => {
+            let (actor, _) = resolve_actor()?;
+            let id = store.set_check_outcome(
+                actor,
+                &check,
+                CheckOutcome::Inconclusive,
+                Some(note),
+            )?;
+            println!("{id}");
+        }
         Command::Session(SessionCommand::Attach {
             issue,
             harness,
@@ -361,21 +413,12 @@ pub fn run(
             let id = store.answer_question(actor, &question, answer)?;
             println!("{id}");
         }
-        Command::Hypothesis(HypothesisCommand::Add { statement, attempt }) => {
-            let id = store.add_hypothesis(Actor::Agent, &attempt, statement)?;
-            println!("{id}");
-        }
-        Command::Hypothesis(HypothesisCommand::Set { hypothesis, status }) => {
-            let id = store.update_hypothesis(Actor::Agent, &hypothesis, status)?;
-            println!("{id}");
-        }
         Command::Observe(ObserveCommand::Runner {
             issue,
             slot,
-            agent,
             status,
         }) => {
-            if let Some(id) = store.observe_runner(&issue, &slot, agent, status)? {
+            if let Some(id) = store.observe_runner(&issue, &slot, status)? {
                 println!("{id}");
             }
         }
@@ -388,84 +431,6 @@ pub fn run(
             if let Some(id) = store.observe_worktree(&issue, present)? {
                 println!("{id}");
             }
-        }
-        Command::Verify {
-            check,
-            run: true,
-            ..
-        } => {
-            let check_id = check.ok_or("--run requires --check <issue-id>#<n>")?;
-            let snap = store.snapshot()?;
-            let issue_id = check_id
-                .split_once('#')
-                .map(|(i, _)| i)
-                .ok_or_else(|| format!("invalid check id {check_id}; expected <issue-id>#<n>"))?;
-            let issue = snap
-                .issues
-                .get(issue_id)
-                .ok_or_else(|| format!("unknown issue {issue_id}"))?;
-            let found = issue
-                .checks
-                .iter()
-                .find(|c| c.id == check_id)
-                .ok_or_else(|| format!("unknown check {check_id}"))?;
-            let check_cmd = found.gate.command().ok_or_else(|| {
-                format!(
-                    "check {check_id} has no declared command; use `daglite issue approve {issue_id}` for human checks"
-                )
-            })?;
-            let mut cmd = std::process::Command::new("sh");
-            cmd.args(["-lc", check_cmd]);
-            if let Some(dir) = &issue.worktree_path {
-                cmd.current_dir(dir);
-            }
-            let status = cmd
-                .status()
-                .map_err(|e| format!("failed to run check command {check_cmd:?}: {e}"))?;
-            let code = status.code().unwrap_or(1);
-            let outcome = if status.success() {
-                CheckOutcome::Passed
-            } else {
-                CheckOutcome::Failed
-            };
-            let id = store.record_verification(
-                Actor::Agent,
-                VerificationTarget::Check(check_id),
-                check_cmd.to_string(),
-                format!("exit:{code}"),
-                EvidenceTier::Verified,
-                outcome,
-                None,
-            )?;
-            println!("{id}");
-            if !status.success() {
-                return Err(format!("check command exited with status {code}"));
-            }
-        }
-        Command::Verify {
-            hypothesis,
-            check,
-            run: false,
-            method,
-            evidence,
-            tier,
-            outcome,
-            reason,
-        } => {
-            let target = hypothesis
-                .map(VerificationTarget::Hypothesis)
-                .or(check.map(VerificationTarget::Check))
-                .ok_or("--hypothesis or --check is required")?;
-            let id = store.record_verification(
-                Actor::Agent,
-                target,
-                method.ok_or("--method is required unless --run is passed")?,
-                evidence.ok_or("--evidence is required unless --run is passed")?,
-                tier.ok_or("--tier is required unless --run is passed")?,
-                outcome.ok_or("--outcome is required unless --run is passed")?,
-                reason,
-            )?;
-            println!("{id}");
         }
         Command::Ready { json: as_json } => {
             let snap = store.snapshot()?;

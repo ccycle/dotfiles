@@ -55,7 +55,6 @@ enum HerdrEvent {
         pane_id: String,
         workspace_id: String,
         agent_status: RunnerStatus,
-        agent: Option<String>,
     },
     PaneClosed {
         pane_id: String,
@@ -140,7 +139,7 @@ fn mark_runners_gone(store: &mut Store, which: impl Fn(&str, &str) -> bool) -> R
         .map(|(id, slot)| (id.clone(), slot.clone()))
         .collect();
     for (issue, slot) in lost {
-        store.observe_runner(&issue, &slot, None, RunnerStatus::Unknown)?;
+        store.observe_runner(&issue, &slot, RunnerStatus::Unknown)?;
     }
     Ok(())
 }
@@ -238,25 +237,24 @@ fn observe_pull_request(
 
 fn remind_unverified(store: &mut Store, issue: &str, slot: &str) -> Result<(), String> {
     let snap = store.snapshot()?;
-    let Some((attempt_id, pending)) = snap.unverified_agent_checks(issue, slot) else {
+    let Some((dispatch_key, pending)) = snap.unverified_agent_checks(issue, slot) else {
         return Ok(());
     };
-    let attempt_id = attempt_id.to_string();
     let commands: Vec<String> = pending
         .iter()
         .map(|c| {
             format!(
-                "{id} {desc:?}: daglite verify --check {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --outcome <passed|failed>",
+                "{id} {desc:?}: daglite check pass {id} [--note '<evidence>'] | daglite check fail {id} [--note '<reason>']",
                 id = c.id,
                 desc = c.description
             )
         })
         .collect();
-    if !store.record_plugin_dispatch("reminder", &attempt_id)? {
+    if !store.record_plugin_dispatch("reminder", &dispatch_key)? {
         return Ok(());
     }
     let text = format!(
-        "daglite: you stopped with acceptance checks that have no recorded outcome. Record each one now. {}. If a check cannot be judged: --outcome inconclusive --reason '<why>'. If you stopped to wait for the human, record the question with daglite question ask --issue {issue} '<question>' and stop.",
+        "daglite: you stopped with acceptance checks that have no recorded outcome. Record each one now. {}. If a check cannot be judged: daglite check inconclusive <id> --note '<why>'. If you stopped to wait for the human, record the question with daglite question ask --issue {issue} '<question>' and stop.",
         commands.join("; ")
     );
     let args = ["agent", "prompt", slot, &text];
@@ -301,7 +299,6 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             pane_id,
             workspace_id,
             agent_status,
-            agent,
         } => {
             let Some(workspace) = workspaces()?
                 .into_iter()
@@ -317,7 +314,7 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             else {
                 return Ok(());
             };
-            store.observe_runner(&issue, &pane_id, agent, agent_status)?;
+            store.observe_runner(&issue, &pane_id, agent_status)?;
             let reminded = remind_unverified(store, &issue, &pane_id);
             let after = store.snapshot()?;
             let status = after.status_of(&issue);
@@ -443,7 +440,7 @@ fn reconcile_issue(
         .filter(|a| workspaces.contains_key(a.workspace_id.as_str()))
         .collect();
     for agent in &live {
-        store.observe_runner(id, &agent.pane_id, agent.agent.clone(), agent.agent_status)?;
+        store.observe_runner(id, &agent.pane_id, agent.agent_status)?;
     }
     mark_runners_gone(store, |owner, slot| {
         owner == id && !agents.iter().any(|a| a.pane_id == slot)

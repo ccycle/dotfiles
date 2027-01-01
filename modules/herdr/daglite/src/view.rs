@@ -83,33 +83,9 @@ fn outcome_word(node: &TreeNode) -> &'static str {
     }
 }
 
-fn started(timestamp: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(timestamp).map_or_else(
-        |_| timestamp.into(),
-        |t| {
-            t.with_timezone(&chrono::Local)
-                .format("%m-%d %H:%M")
-                .to_string()
-        },
-    )
-}
-
 fn summary(snap: &Snapshot, node: &TreeNode) -> String {
     let id = &node.id;
-    if let Some(attempt) = snap.attempts.get(id) {
-        let run = if attempt.ended_at.is_some() {
-            "ENDED "
-        } else {
-            "ACTIVE"
-        };
-        let agent = attempt.agent.as_deref().unwrap_or("agent");
-        let trigger = word(attempt.trigger);
-        format!("{run} {trigger} {agent} {}", started(&attempt.started_at))
-    } else if let Some(hypothesis) = snap.hypotheses.get(id) {
-        format!("{} {}", word(hypothesis.status), hypothesis.statement)
-    } else if let Some(v) = snap.verifications.get(id) {
-        format!("{} {}: {}", outcome_word(node), v.method, v.evidence)
-    } else if snap.questions.contains_key(id) {
+    if snap.questions.contains_key(id) {
         let open = node.attrs.iter().any(|a| a == "open");
         let tag = if open { "Q:OPEN" } else { "Q:DONE" };
         format!("{tag} {}", node.label)
@@ -238,7 +214,12 @@ fn issue_preview(snap: &Snapshot, nodes: &[TreeNode], id: &str) -> String {
         text.push_str("\nacceptance checks:\n");
         for check in &issue.checks {
             let outcome = check.outcome.map_or("pending".into(), word);
-            text.push_str(&format!("  [{outcome}] {}\n", check.description));
+            match &check.note {
+                Some(note) => {
+                    text.push_str(&format!("  [{outcome}] {} ({note})\n", check.description))
+                }
+                None => text.push_str(&format!("  [{outcome}] {}\n", check.description)),
+            }
         }
     }
     if let Some(node) = nodes.iter().find(|n| n.id == id) {
@@ -403,8 +384,7 @@ pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use daglite_core::model::{
-        Actor, CheckGate, CheckInput, CheckOutcome, EvidenceTier, ExternalLinks, IssuePatch,
-        Priority, VerificationTarget,
+        Actor, CheckGate, CheckInput, CheckOutcome, ExternalLinks, IssuePatch, Priority,
     };
 
     fn claude() -> Session {
@@ -415,7 +395,7 @@ mod tests {
         }
     }
 
-    fn fixture() -> (std::path::PathBuf, String, String, String, String, Snapshot) {
+    fn fixture() -> (std::path::PathBuf, String, String, String, Snapshot) {
         let dir = env::temp_dir().join(format!("daglite-view-test-{}", ulid::Ulid::new()));
         let mut store = Store::open(&dir.join("daglite.db")).unwrap();
         let root = store
@@ -464,27 +444,24 @@ mod tests {
             )
             .unwrap();
         store.close_issue(Actor::Human, &child).unwrap();
-        let verif = store
-            .record_verification(
+        store
+            .set_check_outcome(
                 Actor::Agent,
-                VerificationTarget::Check(format!("{root}#1")),
-                "npm run e2e".into(),
-                "abc123".into(),
-                EvidenceTier::Verified,
+                &format!("{root}#1"),
                 CheckOutcome::Passed,
-                None,
+                Some("npm run e2e: abc123".into()),
             )
             .unwrap();
         let question = store
             .ask_question(Actor::Agent, &root, "Which callback URL?".into())
             .unwrap();
         let snap = store.snapshot().unwrap();
-        (dir, root, child, verif, question, snap)
+        (dir, root, child, question, snap)
     }
 
     #[test]
     fn pane_lines_are_short_and_carry_no_attribute_bracket() {
-        let (dir, root, child, _, _, snap) = fixture();
+        let (dir, root, child, _, snap) = fixture();
         let all = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(all.iter().all(|l| !l.contains("[type:")), "{all:#?}");
         assert_eq!(
@@ -504,7 +481,7 @@ mod tests {
 
     #[test]
     fn the_query_still_matches_attributes_not_on_the_line() {
-        let (dir, root, _, _, _, snap) = fixture();
+        let (dir, root, _, _, snap) = fixture();
         let nodes = snap.nodes(today());
         assert_eq!(lines(&snap, &nodes, "priority:p1 type:issue", 80).len(), 1);
         assert_eq!(
@@ -520,7 +497,7 @@ mod tests {
 
     #[test]
     fn the_preview_shows_requester_sessions_and_acceptance_checks() {
-        let (dir, root, child, _, _, snap) = fixture();
+        let (dir, root, child, _, snap) = fixture();
         let nodes = snap.nodes(today());
         let text = preview(&snap, &nodes, &root);
         assert!(text.contains("status: needs_human\n"), "{text}");
@@ -534,7 +511,10 @@ mod tests {
             text.contains("pull request: https://forge.example/o/r/pulls/7\n"),
             "{text}"
         );
-        assert!(text.contains("  [passed] login e2e passes\n"), "{text}");
+        assert!(
+            text.contains("  [passed] login e2e passes (npm run e2e: abc123)\n"),
+            "{text}"
+        );
         assert!(text.contains("  [pending] docs updated\n"), "{text}");
 
         let check_preview = preview(&snap, &nodes, &format!("{root}#2"));
@@ -555,7 +535,7 @@ mod tests {
 
     #[test]
     fn an_unfinished_query_shows_its_error_and_selects_nothing() {
-        let (dir, _, _, _, _, snap) = fixture();
+        let (dir, _, _, _, snap) = fixture();
         let shown = lines(&snap, &snap.nodes(today()), "status:needs_human |", 80);
         assert_eq!(shown.len(), 1);
         assert!(shown[0].contains("expected a term"), "{shown:?}");
@@ -565,7 +545,7 @@ mod tests {
 
     #[test]
     fn selecting_any_line_picks_its_top_level_issue() {
-        let (dir, root, _, _, _, snap) = fixture();
+        let (dir, root, _, _, snap) = fixture();
         for line in lines(&snap, &snap.nodes(today()), "", 80) {
             assert_eq!(selected_issue(&line), Some(root.as_str()));
         }
@@ -614,7 +594,7 @@ mod tests {
 
     #[test]
     fn every_kind_of_node_leads_with_its_status() {
-        let (dir, root, _, verif, question, snap) = fixture();
+        let (dir, root, _, question, snap) = fixture();
         let shown = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(
             shown.contains(&format!(
@@ -624,7 +604,7 @@ mod tests {
         );
         assert!(
             shown.contains(&format!(
-                "{root}\t{verif}\t*     PASS   npm run e2e: abc123"
+                "{root}\t{root}#1\t*   PASS   login e2e passes (npm run e2e: abc123)"
             )),
             "{shown:#?}"
         );

@@ -18,26 +18,6 @@ word_enum!(Actor {
     Observer,
 });
 
-word_enum!(AttemptTrigger {
-    Initial,
-    Rework,
-    FollowUp,
-});
-
-word_enum!(HypothesisStatus {
-    Open,
-    Supported,
-    Refuted,
-    Inconclusive,
-});
-
-word_enum!(EvidenceTier {
-    Verified,
-    Reported,
-    Heuristic,
-    Asserted,
-});
-
 word_enum!(RunnerStatus {
     Idle,
     Working,
@@ -178,13 +158,6 @@ pub struct ExternalLinks {
     pub workspace: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum VerificationTarget {
-    Hypothesis(String),
-    Check(String),
-}
-
 pub const MAX_TITLE_CHARS: usize = 64;
 pub const MAX_DESCRIPTION_CHARS: usize = 1024;
 
@@ -246,6 +219,13 @@ pub struct Check {
     pub description: String,
     pub gate: CheckGate,
     pub outcome: Option<CheckOutcome>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerState {
+    pub status: RunnerStatus,
+    pub run_seq: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,45 +256,12 @@ pub struct Issue {
     pub links: ExternalLinks,
     pub pull_request_status: Option<PullRequestStatus>,
     pub worktree_present: Option<bool>,
-    pub runners: BTreeMap<String, RunnerStatus>,
+    pub runners: BTreeMap<String, RunnerState>,
     pub deferred: bool,
     pub started: bool,
     pub closed: bool,
     pub created_at: String,
     pub updated_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Attempt {
-    pub id: String,
-    pub issue_id: String,
-    pub slot_id: String,
-    pub agent: Option<String>,
-    pub trigger: AttemptTrigger,
-    pub started_at: String,
-    pub ended_at: Option<String>,
-    pub outcome: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Hypothesis {
-    pub id: String,
-    pub issue_id: String,
-    pub attempt_id: String,
-    pub statement: String,
-    pub status: HypothesisStatus,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Verification {
-    pub id: String,
-    pub target: VerificationTarget,
-    pub method: String,
-    pub evidence: String,
-    pub tier: EvidenceTier,
-    pub outcome: CheckOutcome,
-    pub reason: Option<String>,
-    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -351,9 +298,6 @@ pub struct TreeNode {
 #[derive(Debug, Default, Serialize)]
 pub struct Snapshot {
     pub issues: BTreeMap<String, Issue>,
-    pub attempts: BTreeMap<String, Attempt>,
-    pub hypotheses: BTreeMap<String, Hypothesis>,
-    pub verifications: BTreeMap<String, Verification>,
     pub questions: BTreeMap<String, Question>,
 }
 
@@ -409,7 +353,7 @@ impl Snapshot {
 
     pub fn status_of(&self, id: &str) -> IssueStatus {
         let issue = &self.issues[id];
-        let has_runner = |s: RunnerStatus| issue.runners.values().any(|r| *r == s);
+        let has_runner = |s: RunnerStatus| issue.runners.values().any(|r| r.status == s);
         let all_checks_passed = issue
             .checks
             .iter()
@@ -467,7 +411,7 @@ impl Snapshot {
         }
         let root = self.root(id);
         let lost = root.worktree_present == Some(false)
-            && root.runners.values().all(|r| *r == RunnerStatus::Unknown);
+            && root.runners.values().all(|r| r.status == RunnerStatus::Unknown);
         if lost {
             return IssueStatus::Stale;
         }
@@ -510,25 +454,21 @@ impl Snapshot {
         &self,
         issue_id: &str,
         slot_id: &str,
-    ) -> Option<(&str, Vec<&Check>)> {
+    ) -> Option<(String, Vec<&Check>)> {
         let issue = self.issues.get(issue_id)?;
-        if !matches!(
-            issue.runners.get(slot_id),
-            Some(RunnerStatus::Idle | RunnerStatus::Done)
-        ) {
+        let runner = issue.runners.get(slot_id)?;
+        if !matches!(runner.status, RunnerStatus::Idle | RunnerStatus::Done)
+            || runner.run_seq <= 0
+        {
             return None;
         }
-        let (attempt_id, last) = self
-            .attempts
-            .iter()
-            .rev()
-            .find(|(_, a)| a.issue_id == issue_id && a.slot_id == slot_id)?;
         let pending: Vec<&Check> = issue
             .checks
             .iter()
             .filter(|c| !matches!(c.gate, CheckGate::Human) && c.outcome.is_none())
             .collect();
-        (last.ended_at.is_some() && !pending.is_empty()).then_some((attempt_id.as_str(), pending))
+        (!pending.is_empty())
+            .then_some((format!("{issue_id}:{slot_id}:{}", runner.run_seq), pending))
     }
 
     pub fn children(&self, issue_id: &str) -> Vec<&str> {
@@ -554,29 +494,6 @@ impl Snapshot {
             self.issue_nodes(id, 0, today, &mut nodes);
         }
         nodes
-    }
-
-    fn verification_nodes(&self, target_id: &str, depth: usize) -> Vec<TreeNode> {
-        self.verifications
-            .iter()
-            .filter(|(_, v)| match &v.target {
-                VerificationTarget::Hypothesis(t) | VerificationTarget::Check(t) => t == target_id,
-            })
-            .map(|(id, v)| {
-                let label = format!(
-                    "{} via {}: {}",
-                    word(v.outcome).to_uppercase(),
-                    v.method,
-                    v.evidence
-                );
-                let attrs = vec![
-                    "type:verification".into(),
-                    format!("recorded:{}", word(v.outcome)),
-                    format!("tier:{}", word(v.tier)),
-                ];
-                tree_node(id, Some(target_id), depth, label, attrs)
-            })
-            .collect()
     }
 
     fn issue_nodes(&self, issue_id: &str, depth: usize, today: NaiveDate, nodes: &mut Vec<TreeNode>) {
@@ -638,56 +555,17 @@ impl Snapshot {
                 format!("gate:{}", check.gate.gate_type_str()),
                 format!("outcome:{outcome}"),
             ];
+            let label = match &check.note {
+                Some(note) => format!("{} ({note})", check.description),
+                None => check.description.clone(),
+            };
             nodes.push(tree_node(
                 &check.id,
                 Some(issue_id),
                 child_depth,
-                check.description.clone(),
+                label,
                 attrs,
             ));
-            nodes.extend(self.verification_nodes(&check.id, child_depth + 1));
-        }
-        for (id, attempt) in self.attempts.iter().filter(|(_, a)| a.issue_id == issue_id) {
-            let label = format!(
-                "{} attempt by {} in {} from {}{}",
-                word(attempt.trigger),
-                attempt.agent.as_deref().unwrap_or("an agent"),
-                attempt.slot_id,
-                attempt.started_at,
-                attempt
-                    .outcome
-                    .as_ref()
-                    .map_or(String::new(), |o| format!(", ended {o}")),
-            );
-            let state = if attempt.ended_at.is_some() {
-                "ended"
-            } else {
-                "running"
-            };
-            nodes.push(tree_node(
-                id,
-                Some(issue_id),
-                child_depth,
-                label,
-                vec![
-                    "type:attempt".into(),
-                    format!("trigger:{}", word(attempt.trigger)),
-                    state.into(),
-                ],
-            ));
-            for (hid, h) in self.hypotheses.iter().filter(|(_, h)| h.attempt_id == *id) {
-                nodes.push(tree_node(
-                    hid,
-                    Some(id),
-                    child_depth + 1,
-                    h.statement.clone(),
-                    vec![
-                        "type:hypothesis".into(),
-                        format!("hypothesis:{}", word(h.status)),
-                    ],
-                ));
-                nodes.extend(self.verification_nodes(hid, child_depth + 2));
-            }
         }
         for child in children {
             self.issue_nodes(child, child_depth, today, nodes);
