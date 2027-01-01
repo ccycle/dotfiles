@@ -209,7 +209,7 @@ first_paragraph() {
 issue_args=()
 if command -v daglite >/dev/null 2>&1; then
   while IFS= read -r item; do
-    issue_args+=(--criterion "$item")
+    issue_args+=(--check "$item")
   done < <(done_when_items)
   [ ${#issue_args[@]} -gt 0 ] ||
     die "the prompt has no \"Done when:\" list; add a line \"Done when:\" followed by one \"- \" item per completion criterion, so daglite can register the issue"
@@ -218,8 +218,8 @@ if command -v daglite >/dev/null 2>&1; then
   description=$(first_paragraph)
   [ -z "$description" ] || issue_args+=(--description "$description")
   [ -z "$priority" ] || issue_args+=(--priority "$priority")
-  daglite issue check --title "${title:-$name}" ${description:+--description "$description"} ||
-    die "daglite refused the issue title (the first \"# \" heading) or description (the paragraph after it), nothing was created; if it does not know \"issue check\", the installed daglite is older than this script: rebuild"
+  daglite issue validate --title "${title:-$name}" ${description:+--description "$description"} ||
+    die "daglite refused the issue title (the first \"# \" heading) or description (the paragraph after it), nothing was created; if it does not know \"issue validate\", the installed daglite is older than this script: rebuild"
 elif [ -n "$priority" ]; then
   die "--priority needs daglite, which is not installed"
 fi
@@ -241,7 +241,7 @@ if [ ${#issue_args[@]} -gt 0 ]; then
     die "herdr worktree create returned no worktree path; the issue of $name is not registered"
   repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
   issue=$(daglite issue add "${issue_args[@]}" --worktree-path "$worktree_path" \
-    --repo "$repo_key" --branch "$name" --workspace "$ws_id") &&
+    --repository "$repo_key" --branch "$name" --workspace "$ws_id") &&
     daglite observe worktree --issue "$issue" true >/dev/null ||
     die "daglite could not register the issue of $name; its worktree exists in pane $pane_id but no agent was started"
   prompt+=$(printf '\n\nYour daglite issue is %s. Before you start, split your work into sub-issues, one per step, with `daglite issue add --parent %s --title <step>`; mark each with `daglite issue start <id>` when you begin it and `daglite issue close <id>` when it is finished.' "$issue" "$issue")
@@ -270,8 +270,8 @@ if [ -n "$issue" ]; then
   harness=$(jq -er '.result.agent.agent' <<<"$started_json") ||
     die "herdr agent start returned no agent kind for $name; its issue $issue has no assignee"
   session=$(jq -r '.result.agent.agent_session.value // empty' <<<"$started_json")
-  daglite issue edit "$issue" --assignee "$harness" ${model:+--assignee-model "$model"} ${session:+--assignee-session "$session"} >/dev/null ||
-    die "daglite could not assign issue $issue to agent $name"
+  daglite session attach --issue "$issue" --harness "$harness" ${model:+--model "$model"} ${session:+--session-id "$session"} >/dev/null ||
+    die "daglite could not attach session to issue $issue for agent $name"
 fi
 
 deliver "$name" "$prompt" ||

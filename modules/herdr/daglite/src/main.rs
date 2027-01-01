@@ -12,7 +12,7 @@ use daglite_core::store::{Store, database_path};
 #[derive(Parser)]
 #[command(
     name = "daglite",
-    about = "Record what agent sessions did and verified, and query the DAG for what the human must do now",
+    about = "Track issues, acceptance checks, and verifications in a normalized DAG",
     mut_subcommand("issue", |issue| issue.mut_subcommand("add", |add| add.about(
         "Create an issue; prints its id. The requester is read from HERDR_PANE_ID"
     )))
@@ -28,7 +28,9 @@ enum Command {
     Core(cli::Command),
     #[command(about = "Record the herdr plugin event in HERDR_PLUGIN_EVENT_JSON")]
     Hook,
-    #[command(about = "Record what changed in herdr and linked PRs since the last observation")]
+    #[command(
+        about = "Record what changed in herdr and linked pull requests since the last observation"
+    )]
     Reconcile,
     #[command(about = "Open the query view as a herdr popup pane (plugin action)")]
     OpenPane,
@@ -68,8 +70,8 @@ enum Command {
         width: usize,
         #[arg(long, default_value_t = 24)]
         height: usize,
-        #[arg(long, help = "Include done issues in --render output")]
-        show_done: bool,
+        #[arg(long, help = "Include completed issues in --render output")]
+        show_completed: bool,
         #[arg(long, help = "Disable ANSI colors in --render output")]
         no_color: bool,
     },
@@ -80,7 +82,9 @@ fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Core(command) => {
             let approved_issue = match &command {
-                cli::Command::Approve { issue, .. } => Some(issue.clone()),
+                cli::Command::Issue(cli::IssueCommand::Approve { issue, .. }) => {
+                    Some(issue.clone())
+                }
                 _ => None,
             };
             cli::run(command, &ingest::requester)?;
@@ -106,11 +110,17 @@ fn run(command: Command) -> Result<(), String> {
             render: true,
             width,
             height,
-            show_done,
+            show_completed,
             no_color,
         } => {
             let s = (!demo).then(store).transpose()?;
-            graph_view::render_once(s.as_ref(), width, height, !show_done && !demo, !no_color)
+            graph_view::render_once(
+                s.as_ref(),
+                width,
+                height,
+                !show_completed && !demo,
+                !no_color,
+            )
         }
         Command::Graph {
             demo,

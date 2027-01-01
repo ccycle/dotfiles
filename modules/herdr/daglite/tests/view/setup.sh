@@ -18,11 +18,11 @@ git init -q -b main "$root/repo"
 git -C "$root/repo" -c user.name=demo -c user.email=demo@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init
 
 export XDG_STATE_HOME="$root/state"
-blocked="$(env -u HERDR_PANE_ID "$bin" issue add --title "Fix the login redirect" --criterion "login e2e passes" --branch demo-blocked)"
-"$bin" ask open --issue "$blocked" "Which callback URL should prod use?" >/dev/null
-"$bin" observe status --issue "$blocked" --pane w99:p1 blocked >/dev/null
-working="$(env -u HERDR_PANE_ID "$bin" issue add --title "Bump flake inputs" --criterion "all profiles build on every supported system after the inputs are bumped" --criterion "更新後もすべてのプロファイルがビルドでき、ログイン画面の表示が崩れていないことを確認する" --branch demo-working)"
-"$bin" observe status --issue "$working" --pane w98:p1 working >/dev/null
+blocked="$(env -u HERDR_PANE_ID "$bin" issue add --title "Fix the login redirect" --check "login e2e passes" --branch demo-blocked)"
+"$bin" question ask --issue "$blocked" "Which callback URL should prod use?" >/dev/null
+"$bin" observe runner --issue "$blocked" --slot w99:p1 blocked >/dev/null
+working="$(env -u HERDR_PANE_ID "$bin" issue add --title "Bump flake inputs" --check "all profiles build on every supported system after the inputs are bumped" --check "更新後もすべてのプロファイルがビルドでき、ログイン画面の表示が崩れていないことを確認する" --branch demo-working)"
+"$bin" observe runner --issue "$working" --slot w98:p1 working >/dev/null
 
 printf 'export GRAPH_DEMO_ROOT=%q\n' "$root"
 printf 'export GRAPH_DEMO_REPO=%q\n' "$root/repo"

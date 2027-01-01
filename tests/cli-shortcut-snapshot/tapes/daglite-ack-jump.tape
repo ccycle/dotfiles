@@ -12,7 +12,7 @@ type_text 'type:issue'
 wait_screen 'Bump flake inputs' 15
 keys ctrl+x
 keys ctrl+u
-type_text acked
+type_text status:deferred
 wait_screen '1/1' 15
 wait_screen 'Fix the login redirect' 15
 keys enter

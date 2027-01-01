@@ -7,11 +7,10 @@ use std::process::{Command, Stdio};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{ingest, view};
-use daglite_core::event::{
-    AgentRef, AgentStatus, Body, By, Criterion, Event, IssueFields, PrState, Priority, Requester,
-    Verdict,
+use daglite_core::model::{
+    Actor, Check, CheckGate, CheckOutcome, ExternalLinks, HumanWaitReason, Issue, IssueStatus,
+    Priority, PullRequestStatus, Requester, RunnerStatus, Session, Snapshot, word,
 };
-use daglite_core::fold::{IssueState, State, word};
 use daglite_core::store::Store;
 
 const CARD_H: usize = 4;
@@ -47,10 +46,9 @@ impl Style {
 pub struct GraphNode {
     pub id: String,
     pub title: String,
-    pub state: IssueState,
+    pub status: IssueStatus,
     pub priority_label: String,
     pub badge: String,
-    pub acked: bool,
     pub x: usize,
     pub y: usize,
     pub card_w: usize,
@@ -68,7 +66,7 @@ pub struct GraphLayout {
     pub edges: Vec<GraphEdge>,
     pub canvas_w: usize,
     pub canvas_h: usize,
-    pub hidden_done: usize,
+    pub hidden_completed: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -89,7 +87,7 @@ pub struct ViewState {
     pub cam_x: usize,
     pub cam_y: usize,
     pub active_only: bool,
-    pub collapse_done: bool,
+    pub collapse_completed: bool,
     pub detail_open: bool,
     pub detail_scroll: usize,
     pub color: bool,
@@ -103,7 +101,7 @@ impl Default for ViewState {
             cam_x: 0,
             cam_y: 0,
             active_only: false,
-            collapse_done: true,
+            collapse_completed: true,
             detail_open: false,
             detail_scroll: 0,
             color: true,
@@ -122,27 +120,29 @@ fn card_width_for(term_w: usize) -> usize {
     }
 }
 
-fn state_icon(state: IssueState) -> char {
-    match state {
-        IssueState::WaitingHuman => '!',
-        IssueState::InProgress => '*',
-        IssueState::Review => 'R',
-        IssueState::Todo => '○',
-        IssueState::Done => '✓',
-        IssueState::Stale => '?',
+fn status_icon(status: &IssueStatus) -> char {
+    match status {
+        IssueStatus::NeedsHuman { .. } => '!',
+        IssueStatus::InProgress => '*',
+        IssueStatus::InReview => 'R',
+        IssueStatus::Ready => '○',
+        IssueStatus::Blocked { .. } => '⊘',
+        IssueStatus::Deferred => '⏸',
+        IssueStatus::Completed => '✓',
+        IssueStatus::Stale => '?',
     }
 }
 
-fn state_style(state: IssueState, selected: bool) -> Style {
+fn status_style(status: &IssueStatus, selected: bool) -> Style {
     if selected {
         return Style::Selected;
     }
-    match state {
-        IssueState::WaitingHuman => Style::Human,
-        IssueState::InProgress => Style::Running,
-        IssueState::Review => Style::Review,
-        IssueState::Done => Style::Done,
-        IssueState::Todo | IssueState::Stale => Style::Plain,
+    match status {
+        IssueStatus::NeedsHuman { .. } => Style::Human,
+        IssueStatus::InProgress => Style::Running,
+        IssueStatus::InReview => Style::Review,
+        IssueStatus::Completed | IssueStatus::Deferred => Style::Done,
+        IssueStatus::Ready | IssueStatus::Blocked { .. } | IssueStatus::Stale => Style::Plain,
     }
 }
 
@@ -179,17 +179,17 @@ fn pad_or_trim(text: &str, max_width: usize) -> String {
 }
 
 pub fn build_layout(
-    state: &State,
+    snap: &Snapshot,
     active_only: bool,
-    collapse_done: bool,
+    collapse_completed: bool,
     card_w: usize,
 ) -> GraphLayout {
     let mut visible_ids: Vec<String> = Vec::new();
-    let mut hidden_done = 0usize;
-    for id in state.issues.keys() {
-        let st = state.issue_state(id);
-        if (active_only || collapse_done) && st == IssueState::Done {
-            hidden_done += 1;
+    let mut hidden_completed = 0usize;
+    for id in snap.issues.keys() {
+        let st = snap.status_of(id);
+        if (active_only || collapse_completed) && st == IssueStatus::Completed {
+            hidden_completed += 1;
             continue;
         }
         visible_ids.push(id.clone());
@@ -199,8 +199,8 @@ pub fn build_layout(
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut parents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for id in &visible_ids {
-        let issue = &state.issues[id];
-        if let Some(p) = issue.parent.as_deref()
+        let issue = &snap.issues[id];
+        if let Some(p) = issue.parent_id.as_deref()
             && visible_set.contains(p)
         {
             edges.push(GraphEdge {
@@ -259,16 +259,16 @@ pub fn build_layout(
         let l = *layers.get(id.as_str()).unwrap_or(&0);
         by_layer.entry(l).or_default().push(id.as_str());
     }
-    fn rank_key<'a>(state: &State, id: &'a str) -> (u8, u8, &'a str) {
-        let human_rank = u8::from(state.issue_state(id) != IssueState::WaitingHuman);
-        (human_rank, state.issues[id].priority as u8, id)
+    fn rank_key<'a>(snap: &Snapshot, id: &'a str) -> (u8, u8, &'a str) {
+        let human_rank = u8::from(!snap.status_of(id).is_needs_human());
+        (human_rank, snap.issues[id].priority as u8, id)
     }
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut roots: Vec<&str> = Vec::new();
     for id in &visible_ids {
         let layer = layers[id.as_str()];
-        let tree_parent = state.issues[id]
-            .parent
+        let tree_parent = snap.issues[id]
+            .parent_id
             .as_deref()
             .filter(|p| visible_set.contains(p))
             .or_else(|| {
@@ -285,9 +285,9 @@ pub fn build_layout(
         }
     }
     for list in children.values_mut() {
-        list.sort_by_key(|id| rank_key(state, id));
+        list.sort_by_key(|id| rank_key(snap, id));
     }
-    roots.sort_by_key(|id| rank_key(state, id));
+    roots.sort_by_key(|id| rank_key(snap, id));
 
     fn place_subtree<'a>(
         id: &'a str,
@@ -323,7 +323,7 @@ pub fn build_layout(
         .map(String::as_str)
         .filter(|id| !x_of.contains_key(id))
         .collect();
-    in_parent_cycle.sort_by_key(|id| rank_key(state, id));
+    in_parent_cycle.sort_by_key(|id| rank_key(snap, id));
     for r in in_parent_cycle {
         if !x_of.contains_key(r) {
             place_subtree(r, &children, &mut x_of, &mut slots, card_w + GAP_X);
@@ -349,24 +349,25 @@ pub fn build_layout(
     for (layer_idx, (_, ids)) in by_layer.into_iter().enumerate() {
         let y = 1 + layer_idx * (CARD_H + GAP_Y);
         for id in ids {
-            let issue = &state.issues[id];
-            let st = state.issue_state(id);
-            let badge = if st == IssueState::WaitingHuman {
+            let issue = &snap.issues[id];
+            let status = snap.status_of(id);
+            let badge = if status.is_needs_human() {
                 "HUMAN".into()
-            } else if let Some(a) = &issue.assignee {
-                a.harness.clone()
-            } else if let Some((d, t)) = state.progress(id) {
+            } else if status == IssueStatus::Deferred {
+                "DEFERRED".into()
+            } else if let Some(s) = issue.sessions.last() {
+                s.harness.clone()
+            } else if let Some((d, t)) = snap.progress(id) {
                 format!("{d}/{t}")
             } else {
-                word(st)
+                status.name().to_string()
             };
             nodes.push(GraphNode {
                 id: id.into(),
                 title: issue.title.clone(),
-                state: st,
+                status,
                 priority_label: word(issue.priority),
                 badge,
-                acked: issue.acked,
                 x: x_of[id],
                 y,
                 card_w,
@@ -379,7 +380,7 @@ pub fn build_layout(
         edges,
         canvas_w: total_w,
         canvas_h: total_h,
-        hidden_done,
+        hidden_completed,
     }
 }
 
@@ -471,7 +472,6 @@ fn render_canvas(layout: &GraphLayout, selected: Option<&str>) -> Grid {
     let by_id: BTreeMap<&str, &GraphNode> =
         layout.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
 
-    // Draw edges using bitmask junctions so corners (┌ ┐ └ ┘ ┬ ┴ ┼) are always crisp
     let mut arrow_tips: Vec<(usize, usize)> = Vec::new();
     for edge in &layout.edges {
         let (Some(from), Some(to)) = (by_id.get(edge.from.as_str()), by_id.get(edge.to.as_str()))
@@ -491,22 +491,17 @@ fn render_canvas(layout: &GraphLayout, selected: Option<&str>) -> Grid {
                 grid.or_edge(fx, y, UP | DOWN);
             }
         } else {
-            // Vertical drop from source to mid_y
             for y in fy..mid_y {
                 grid.or_edge(fx, y, UP | DOWN);
             }
-            // Corner at (fx, mid_y)
             let hdir = if tx > fx { RIGHT } else { LEFT };
             grid.or_edge(fx, mid_y, UP | hdir);
-            // Horizontal segment between fx and tx
             let (lo, hi) = if fx < tx { (fx, tx) } else { (tx, fx) };
             for x in (lo + 1)..hi {
                 grid.or_edge(x, mid_y, LEFT | RIGHT);
             }
-            // Corner at (tx, mid_y)
             let back = if tx > fx { LEFT } else { RIGHT };
             grid.or_edge(tx, mid_y, DOWN | back);
-            // Vertical drop from mid_y + 1 to arrow row
             for y in (mid_y + 1)..ty.saturating_sub(1) {
                 grid.or_edge(tx, y, UP | DOWN);
             }
@@ -517,10 +512,9 @@ fn render_canvas(layout: &GraphLayout, selected: Option<&str>) -> Grid {
         grid.set_styled(ax, ay, '▼', Style::Edge);
     }
 
-    // Draw node cards on top of edges
     for node in &layout.nodes {
         let is_sel = selected == Some(node.id.as_str());
-        let style = state_style(node.state, is_sel);
+        let style = status_style(&node.status, is_sel);
         let (tl, tr, bl, br, h, v) = if is_sel {
             ('┏', '┓', '┗', '┛', '━', '┃')
         } else {
@@ -529,7 +523,7 @@ fn render_canvas(layout: &GraphLayout, selected: Option<&str>) -> Grid {
         let inner_w = node.card_w - 2;
         let top = format!("{tl}{}{tr}", h.to_string().repeat(inner_w));
         let bot = format!("{bl}{}{br}", h.to_string().repeat(inner_w));
-        let line1_text = format!(" {} {}", state_icon(node.state), node.title);
+        let line1_text = format!(" {} {}", status_icon(&node.status), node.title);
         let line1 = format!("{v}{}{v}", pad_or_trim(&line1_text, inner_w));
         let line2_text = format!(" {} ({})", node.badge, node.priority_label);
         let line2 = format!("{v}{}{v}", pad_or_trim(&line2_text, inner_w));
@@ -572,8 +566,8 @@ pub fn offscreen_counts(
 ) -> OffscreenCounts {
     let mut c = OffscreenCounts::default();
     for node in &layout.nodes {
-        let is_human = node.state == IssueState::WaitingHuman && !node.acked;
-        let is_run = node.state == IssueState::InProgress;
+        let is_human = node.status.is_needs_human();
+        let is_run = node.status == IssueStatus::InProgress;
         if !is_human && !is_run {
             continue;
         }
@@ -655,7 +649,7 @@ fn next_human(layout: &GraphLayout, current: Option<&str>) -> Option<String> {
     let humans: Vec<&str> = layout
         .nodes
         .iter()
-        .filter(|n| n.state == IssueState::WaitingHuman && !n.acked)
+        .filter(|n| n.status.is_needs_human())
         .map(|n| n.id.as_str())
         .collect();
     if humans.is_empty() {
@@ -718,7 +712,7 @@ fn section_heading(title: &str, w: usize, color: bool) -> String {
 }
 
 fn kv_line(label: &str, value: &str, value_ansi: &str, w: usize, color: bool) -> String {
-    let key_w = 12;
+    let key_w = 14;
     let key = wrap_ansi(
         &pad_or_trim(&format!("  {label}"), key_w),
         "\x1b[90m",
@@ -729,14 +723,25 @@ fn kv_line(label: &str, value: &str, value_ansi: &str, w: usize, color: bool) ->
     format!("{key} {val}")
 }
 
-fn state_badge_ansi(state: IssueState) -> (&'static str, &'static str) {
-    match state {
-        IssueState::WaitingHuman => ("! WAITING HUMAN", "\x1b[1;30;43m"),
-        IssueState::InProgress => ("* IN PROGRESS", "\x1b[1;30;46m"),
-        IssueState::Review => ("R IN REVIEW", "\x1b[1;37;45m"),
-        IssueState::Done => ("✓ DONE", "\x1b[1;30;42m"),
-        IssueState::Todo => ("○ TODO", "\x1b[1;37;100m"),
-        IssueState::Stale => ("? STALE", "\x1b[1;37;41m"),
+fn status_badge_ansi(status: &IssueStatus) -> (&'static str, &'static str) {
+    match status {
+        IssueStatus::NeedsHuman { .. } => ("! NEEDS HUMAN", "\x1b[1;30;43m"),
+        IssueStatus::InProgress => ("* IN PROGRESS", "\x1b[1;30;46m"),
+        IssueStatus::InReview => ("R IN REVIEW", "\x1b[1;37;45m"),
+        IssueStatus::Completed => ("✓ COMPLETED", "\x1b[1;30;42m"),
+        IssueStatus::Ready => ("○ READY", "\x1b[1;37;100m"),
+        IssueStatus::Blocked { .. } => ("⊘ BLOCKED", "\x1b[1;37;100m"),
+        IssueStatus::Deferred => ("⏸ DEFERRED", "\x1b[1;37;100m"),
+        IssueStatus::Stale => ("? STALE", "\x1b[1;37;41m"),
+    }
+}
+
+fn wait_reason_label(reason: HumanWaitReason) -> &'static str {
+    match reason {
+        HumanWaitReason::UnansweredQuestion => "Unanswered question",
+        HumanWaitReason::PendingApproval => "Pending approval",
+        HumanWaitReason::AgentBlocked => "Agent blocked",
+        HumanWaitReason::InconclusiveCheck => "Inconclusive check",
     }
 }
 
@@ -749,18 +754,17 @@ fn priority_ansi(p: Priority) -> &'static str {
     }
 }
 
-fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) -> String {
+fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize) -> String {
     let color = view_state.color;
     let mut lines: Vec<String> = Vec::new();
 
     if let Some(id) = view_state.selected.as_deref()
-        && let Some(issue) = state.issues.get(id)
+        && let Some(issue) = snap.issues.get(id)
     {
-        let st = state.issue_state(id);
-        let (st_label, st_ansi) = state_badge_ansi(st);
+        let status = snap.status_of(id);
+        let (st_label, st_ansi) = status_badge_ansi(&status);
         let prio_label = word(issue.priority).to_uppercase();
 
-        // Hero block: badge + priority + bold title
         lines.push(String::new());
         let badge_part = wrap_ansi(&format!(" {st_label} "), st_ansi, color);
         let prio_part = wrap_ansi(
@@ -778,39 +782,40 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
                 color,
             ));
         }
-        // Section: Completion criteria
+
+        // Acceptance checks on first screen (with nearest ancestor fallback for sub-issues)
         let source = std::iter::successors(Some(issue), |i| {
-            i.parent.as_ref().and_then(|p| state.issues.get(p))
+            i.parent_id.as_ref().and_then(|p| snap.issues.get(p))
         })
-        .find(|i| !i.completion_criteria.is_empty());
+        .find(|i| !i.checks.is_empty());
         if let Some(source) = source {
             lines.push(String::new());
             let heading = if std::ptr::eq(source, issue) {
-                "完了条件 (Done when)".into()
+                "完了条件 (Checks)".into()
             } else {
                 format!("完了条件 (親: {})", source.title)
             };
             lines.push(section_heading(&heading, w, color));
-            for c in &source.completion_criteria {
-                let (tag, tag_ansi) = match c.verdict {
-                    Some(Verdict::Verified) => ("[✓ VERIFIED]", "\x1b[1;32m"),
-                    Some(Verdict::NotVerified) => ("[✗ FAILED  ]", "\x1b[1;31m"),
-                    Some(Verdict::Inconclusive) => ("[? INCONCL ]", "\x1b[1;33m"),
-                    None if c.human => ("[! HUMAN   ]", "\x1b[1;33m"),
-                    None => ("[○ PENDING ]", "\x1b[90m"),
+            for c in &source.checks {
+                let (tag, tag_ansi) = match c.outcome {
+                    Some(CheckOutcome::Passed) => ("[✓ PASSED ]", "\x1b[1;32m"),
+                    Some(CheckOutcome::Failed) => ("[✗ FAILED ]", "\x1b[1;31m"),
+                    Some(CheckOutcome::Inconclusive) => ("[? UNSURE ]", "\x1b[1;33m"),
+                    None if matches!(c.gate, CheckGate::Human) => ("[! HUMAN  ]", "\x1b[1;33m"),
+                    None => ("[○ PENDING]", "\x1b[90m"),
                 };
                 let prefix = format!("  {} ", wrap_ansi(tag, tag_ansi, color));
-                let text_w = w.saturating_sub(16);
-                let wrapped = wrap_text(&c.text, text_w.max(12));
+                let text_w = w.saturating_sub(15);
+                let wrapped = wrap_text(&c.description, text_w.max(12));
                 if let Some((first, rest)) = wrapped.split_first() {
                     lines.push(format!("{prefix}{first}"));
                     for r in rest {
-                        lines.push(format!("                {r}"));
+                        lines.push(format!("               {r}"));
                     }
                 }
-                if let Some(cmd) = &c.check {
+                if let Some(cmd) = c.gate.command() {
                     lines.push(wrap_ansi(
-                        &pad_or_trim(&format!("                cmd: {cmd}"), w),
+                        &pad_or_trim(&format!("               cmd: {cmd}"), w),
                         "\x1b[90m",
                         color,
                     ));
@@ -825,31 +830,35 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
             }
         }
 
-        // Section: Overview metadata
         lines.push(String::new());
         lines.push(section_heading("概要", w, color));
+        if let Some(reason) = status.wait_reason() {
+            lines.push(kv_line(
+                "Waiting for",
+                wait_reason_label(reason),
+                "\x1b[1;33m",
+                w,
+                color,
+            ));
+        }
         let req = match &issue.requested_by {
             Requester::Human => "human".into(),
             Requester::Agent(a) => a.harness.clone(),
         };
         lines.push(kv_line("Requester", &req, "", w, color));
-        if let Some(a) = &issue.assignee {
-            let mut txt = a.harness.clone();
-            if let Some(m) = &a.model {
-                txt.push_str(&format!("/{m}"));
-            }
-            if let Some(sid) = &a.session {
-                txt.push_str(&format!(" ({sid})"));
-            }
-            lines.push(kv_line("Assignee", &txt, "\x1b[36m", w, color));
-        }
         if !issue.sessions.is_empty() {
             let sess: Vec<String> = issue
                 .sessions
                 .iter()
-                .map(|a| match &a.session {
-                    Some(sid) => format!("{}:{sid}", a.harness),
-                    None => a.harness.clone(),
+                .map(|s| {
+                    let mut txt = s.harness.clone();
+                    if let Some(m) = &s.model {
+                        txt.push_str(&format!("/{m}"));
+                    }
+                    if let Some(sid) = &s.session_id {
+                        txt.push_str(&format!(" ({sid})"));
+                    }
+                    txt
                 })
                 .collect();
             lines.push(kv_line("Sessions", &sess.join(", "), "\x1b[36m", w, color));
@@ -857,20 +866,28 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
         if let Some(wt) = &issue.worktree_path {
             lines.push(kv_line("Worktree", wt, "", w, color));
         }
-        if let Some(pr) = &issue.links.pr {
+        if let Some(pr) = &issue.links.pull_request {
             let pr_st = issue
-                .pr_state
+                .pull_request_status
                 .map(|s| format!(" [{}]", word(s)))
                 .unwrap_or_default();
-            lines.push(kv_line("PR", &format!("{pr}{pr_st}"), "\x1b[35m", w, color));
+            lines.push(kv_line(
+                "Pull request",
+                &format!("{pr}{pr_st}"),
+                "\x1b[35m",
+                w,
+                color,
+            ));
         }
         if !issue.blocked_by.is_empty() {
             let blockers: Vec<String> = issue
                 .blocked_by
                 .iter()
-                .map(|b| {
-                    let bst = state.issue_state(b);
-                    format!("{} {}", state_icon(bst), state.issues[b].title)
+                .filter_map(|b| {
+                    snap.issues.get(b).map(|bi| {
+                        let bst = snap.status_of(b);
+                        format!("{} {}", status_icon(&bst), bi.title)
+                    })
                 })
                 .collect();
             lines.push(kv_line("Blocked by", &blockers.join(", "), "", w, color));
@@ -879,22 +896,27 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
             lines.push(kv_line("Due", due, "\x1b[33m", w, color));
         }
 
-        // Section: Asks
-        let asks: Vec<_> = state.asks.values().filter(|a| a.issue == id).collect();
-        if !asks.is_empty() {
+        let questions: Vec<_> = snap
+            .questions
+            .values()
+            .filter(|q| q.issue_id == id)
+            .collect();
+        if !questions.is_empty() {
             lines.push(String::new());
-            lines.push(section_heading("質問 (Asks)", w, color));
-            for ask in asks {
-                if let Some(ans) = &ask.answer {
+            lines.push(section_heading("質問 (Questions)", w, color));
+            for q in questions {
+                if let Some(ans) = &q.answer {
                     lines.push(wrap_ansi(
-                        &pad_or_trim(&format!("  ✓ {} -> {ans}", ask.ask), w),
+                        &pad_or_trim(&format!("  ✓ {} -> {ans}", q.prompt), w),
                         "\x1b[90m",
                         color,
                     ));
                 } else {
-                    for aline in wrap_text(&format!("! ASK: {}", ask.ask), w.saturating_sub(4)) {
+                    for qline in
+                        wrap_text(&format!("! QUESTION: {}", q.prompt), w.saturating_sub(4))
+                    {
                         lines.push(wrap_ansi(
-                            &pad_or_trim(&format!("  {aline}"), w),
+                            &pad_or_trim(&format!("  {qline}"), w),
                             "\x1b[1;33m",
                             color,
                         ));
@@ -903,11 +925,10 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
             }
         }
 
-        // Section: Hypotheses
-        let hyps: Vec<_> = state
+        let hyps: Vec<_> = snap
             .hypotheses
             .values()
-            .filter(|h| h.issue == id)
+            .filter(|h| h.issue_id == id)
             .collect();
         if !hyps.is_empty() {
             lines.push(String::new());
@@ -918,23 +939,22 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
             }
         }
 
-        // Section: Sub-issues
-        let children: Vec<_> = state
+        let children: Vec<_> = snap
             .issues
             .iter()
-            .filter(|(_, child)| child.parent.as_deref() == Some(id))
+            .filter(|(_, child)| child.parent_id.as_deref() == Some(id))
             .collect();
         if !children.is_empty() {
             lines.push(String::new());
-            let prog = state
+            let prog = snap
                 .progress(id)
                 .map(|(d, t)| format!(" ({d}/{t})"))
                 .unwrap_or_default();
-            lines.push(section_heading(&format!("サブタスク{prog}"), w, color));
+            lines.push(section_heading(&format!("サブイシュー{prog}"), w, color));
             for (cid, child) in children {
-                let cst = state.issue_state(cid);
-                let icon = state_icon(cst);
-                let ansi = state_style(cst, false).ansi();
+                let cst = snap.status_of(cid);
+                let icon = status_icon(&cst);
+                let ansi = status_style(&cst, false).ansi();
                 lines.push(wrap_ansi(
                     &pad_or_trim(&format!("  {icon} {}", child.title), w),
                     ansi,
@@ -978,13 +998,13 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
     let footer = view_state
         .status_msg
         .as_deref()
-        .unwrap_or(" [j/k/↑↓]Scroll  [y]Approve/Ack  [f]Jump  [Enter/Esc]Back");
+        .unwrap_or(" [j/k/↑↓]Scroll  [y]Approve  [d]Defer  [f]Jump  [Enter/Esc]Back");
     out.push_str(&wrap_ansi(&pad_or_trim(footer, w), "\x1b[90m", color));
     out
 }
 
 pub fn render_frame(
-    state: &State,
+    snap: &Snapshot,
     view_state: &mut ViewState,
     term_w: usize,
     term_h: usize,
@@ -993,9 +1013,9 @@ pub fn render_frame(
     let h = term_h.max(12);
     let card_w = card_width_for(w);
     let layout = build_layout(
-        state,
+        snap,
         view_state.active_only,
-        view_state.collapse_done,
+        view_state.collapse_completed,
         card_w,
     );
 
@@ -1007,13 +1027,13 @@ pub fn render_frame(
         view_state.selected = layout
             .nodes
             .iter()
-            .find(|n| n.state == IssueState::WaitingHuman && !n.acked)
+            .find(|n| n.status.is_needs_human())
             .or_else(|| layout.nodes.first())
             .map(|n| n.id.clone());
     }
 
     if view_state.detail_open {
-        return render_detail(state, view_state, w, h);
+        return render_detail(snap, view_state, w, h);
     }
 
     let vp_h = h.saturating_sub(6).max(4);
@@ -1024,12 +1044,12 @@ pub fn render_frame(
     let human_cnt = layout
         .nodes
         .iter()
-        .filter(|n| n.state == IssueState::WaitingHuman && !n.acked)
+        .filter(|n| n.status.is_needs_human())
         .count();
     let run_cnt = layout
         .nodes
         .iter()
-        .filter(|n| n.state == IssueState::InProgress)
+        .filter(|n| n.status == IssueStatus::InProgress)
         .count();
 
     let mut off_tags = Vec::new();
@@ -1048,7 +1068,7 @@ pub fn render_frame(
 
     let header = format!(
         " [!]Human:{human_cnt}  [*]Run:{run_cnt}  [✓]Hid:{}  {}",
-        layout.hidden_done,
+        layout.hidden_completed,
         off_tags.join(" ")
     );
 
@@ -1064,7 +1084,7 @@ pub fn render_frame(
 
     if layout.nodes.is_empty() {
         out.push_str(&pad_or_trim(
-            " (no issues to display; press c to toggle done, or run `daglite graph --demo`)",
+            " (no issues to display; press c to toggle completed, or run `daglite graph --demo`)",
             w,
         ));
         out.push('\n');
@@ -1074,7 +1094,6 @@ pub fn render_frame(
         }
     } else {
         let grid = render_canvas(&layout, view_state.selected.as_deref());
-        // Center canvas horizontally when narrower than viewport
         let left_pad = vp_w.saturating_sub(grid.w) / 2;
         for vy in 0..vp_h {
             let gy = view_state.cam_y + vy;
@@ -1135,19 +1154,18 @@ pub fn render_frame(
     out.push('\n');
 
     if let Some(sel_id) = view_state.selected.as_deref()
-        && let Some(issue) = state.issues.get(sel_id)
+        && let Some(issue) = snap.issues.get(sel_id)
     {
-        let st = word(state.issue_state(sel_id));
+        let st = snap.status_of(sel_id).name();
         let title_line = format!(" [{st}/{}] {}", word(issue.priority), issue.title);
         let detail = issue
             .description
             .as_deref()
             .or_else(|| {
-                state
-                    .asks
+                snap.questions
                     .values()
-                    .find(|a| a.issue == sel_id && a.answer.is_none())
-                    .map(|a| a.ask.as_str())
+                    .find(|q| q.issue_id == sel_id && q.answer.is_none())
+                    .map(|q| q.prompt.as_str())
             })
             .unwrap_or("Enter で詳細・完了条件を確認");
         out.push_str(&wrap_ansi(
@@ -1171,7 +1189,7 @@ pub fn render_frame(
         out.push('\n');
     }
 
-    let keys = " [hjkl/↑↓←→]Move [n]Human [Enter]Info [f]Jump [y]Approve/Ack [c]Done [q]Quit";
+    let keys = " [hjkl/↑↓←→]Move [n]Human [Enter]Info [f]Jump [y]Approve [d]Defer [c]Done [q]Quit";
     out.push_str(&wrap_ansi(
         &pad_or_trim(keys, w),
         "\x1b[90m",
@@ -1238,145 +1256,164 @@ impl Drop for RawModeGuard {
     }
 }
 
-pub fn demo_state() -> State {
-    let mk = |id: &str,
-              title: &str,
-              desc: &str,
-              prio: Priority,
-              blocked_by: Vec<&str>,
-              assignee: Option<&str>,
-              human_gate: bool| Event {
-        id: id.into(),
-        ts: id.into(),
-        by: By::Human,
-        body: Body::IssueCreated {
-            requested_by: Requester::Human,
-            completion_criteria: vec![Criterion {
-                text: if human_gate {
-                    "人間が承認する".into()
-                } else {
-                    "自動テスト通過".into()
-                },
-                check: (!human_gate).then(|| "cargo test".into()),
-                human: human_gate,
-            }],
-            fields: IssueFields {
-                title: Some(title.into()),
-                description: Some(desc.into()),
-                priority: Some(prio),
-                blocked_by: (!blocked_by.is_empty())
-                    .then(|| blocked_by.into_iter().map(Into::into).collect()),
-                assignee: assignee.map(|h| AgentRef {
+pub fn demo_snapshot() -> Snapshot {
+    let mut snap = Snapshot::default();
+    let mut add = |id: &str,
+                   title: &str,
+                   desc: &str,
+                   prio: Priority,
+                   blocked_by: Vec<&str>,
+                   harness: Option<&str>,
+                   human_gate: bool,
+                   closed: bool,
+                   working: bool,
+                   pr_open: bool| {
+        let mut runners = BTreeMap::new();
+        if working {
+            runners.insert("wR1:p1".into(), RunnerStatus::Working);
+        }
+        let sessions = harness
+            .map(|h| {
+                vec![Session {
                     harness: h.into(),
                     model: None,
-                    session: Some(format!("sess-{id}")),
-                }),
-                ..IssueFields::default()
+                    session_id: Some(format!("sess-{id}")),
+                }]
+            })
+            .unwrap_or_default();
+        snap.issues.insert(
+            id.into(),
+            Issue {
+                id: id.into(),
+                title: title.into(),
+                description: Some(desc.into()),
+                requested_by: Requester::Human,
+                parent_id: None,
+                blocked_by: blocked_by.into_iter().map(Into::into).collect(),
+                priority: prio,
+                due_date: None,
+                checks: vec![Check {
+                    id: format!("{id}#1"),
+                    description: if human_gate {
+                        "人間が承認する".into()
+                    } else {
+                        "自動テスト通過".into()
+                    },
+                    gate: if human_gate {
+                        CheckGate::Human
+                    } else {
+                        CheckGate::Command {
+                            command: "cargo test".into(),
+                        }
+                    },
+                    outcome: closed.then_some(CheckOutcome::Passed),
+                }],
+                sessions,
+                worktree_path: None,
+                links: ExternalLinks::default(),
+                pull_request_status: pr_open.then_some(PullRequestStatus::Open),
+                worktree_present: None,
+                runners,
+                deferred: false,
+                started: false,
+                closed,
+                created_at: id.into(),
+                updated_at: id.into(),
             },
-        },
+        );
     };
-    let events = vec![
-        mk(
-            "d1",
-            "要件整理",
-            "認証リファクタの範囲と移行方針を確定",
-            Priority::P1,
-            vec![],
-            Some("claude"),
-            false,
-        ),
-        Event {
-            id: "d1_close".into(),
-            ts: "d1_close".into(),
-            by: By::Agent,
-            body: Body::IssueClosed { issue: "d1".into() },
-        },
-        mk(
-            "d2",
-            "認証方式の選定",
-            "仮説A(JWT) vs 仮説B(Session) の比較完了。方針の承認待ち",
-            Priority::P0,
-            vec!["d1"],
-            Some("claude"),
-            true,
-        ),
-        mk(
-            "d3",
-            "DBスキーマ変更",
-            "sessionsテーブルのマイグレーションとロールバック手順を実装中",
-            Priority::P1,
-            vec!["d1"],
-            Some("codex"),
-            false,
-        ),
-        Event {
-            id: "d3_run".into(),
-            ts: "d3_run".into(),
-            by: By::Ingest,
-            body: Body::AgentStatusObserved {
-                issue: "d3".into(),
-                pane: "wR1:p1".into(),
-                agent: Some("codex".into()),
-                status: AgentStatus::Working,
-            },
-        },
-        mk(
-            "d4",
-            "キャッシュ層設計",
-            "Redis vs ローカルLRUのベンチマークPRを作成済み",
-            Priority::P2,
-            vec!["d1"],
-            Some("pi"),
-            false,
-        ),
-        Event {
-            id: "d4_pr".into(),
-            ts: "d4_pr".into(),
-            by: By::Ingest,
-            body: Body::PrObserved {
-                issue: "d4".into(),
-                state: PrState::Open,
-            },
-        },
-        mk(
-            "d5",
-            "APIハンドラ実装",
-            "認証ミドルウェアとトークン検証エンドポイントを実装",
-            Priority::P1,
-            vec!["d2", "d3"],
-            None,
-            false,
-        ),
-        mk(
-            "d6",
-            "E2Eテスト追加",
-            "ログイン〜リフレッシュ〜失効までの統合テストを追加",
-            Priority::P1,
-            vec!["d4", "d5"],
-            None,
-            false,
-        ),
-    ];
-    State::fold(&events).expect("demo state folds cleanly")
+    add(
+        "d1",
+        "要件整理",
+        "認証リファクタの範囲と移行方針を確定",
+        Priority::P1,
+        vec![],
+        Some("claude"),
+        false,
+        true,
+        false,
+        false,
+    );
+    add(
+        "d2",
+        "認証方式の選定",
+        "仮説A(JWT) vs 仮説B(Session) の比較完了。方針の承認待ち",
+        Priority::P0,
+        vec!["d1"],
+        Some("claude"),
+        true,
+        false,
+        false,
+        false,
+    );
+    add(
+        "d3",
+        "DBスキーマ変更",
+        "sessionsテーブルのマイグレーションとロールバック手順を実装中",
+        Priority::P1,
+        vec!["d1"],
+        Some("codex"),
+        false,
+        false,
+        true,
+        false,
+    );
+    add(
+        "d4",
+        "キャッシュ層設計",
+        "Redis vs ローカルLRUのベンチマークPRを作成済み",
+        Priority::P2,
+        vec!["d1"],
+        Some("pi"),
+        false,
+        false,
+        false,
+        true,
+    );
+    add(
+        "d5",
+        "APIハンドラ実装",
+        "認証ミドルウェアとトークン検証エンドポイントを実装",
+        Priority::P1,
+        vec!["d2", "d3"],
+        None,
+        false,
+        false,
+        false,
+        false,
+    );
+    add(
+        "d6",
+        "E2Eテスト追加",
+        "ログイン〜リフレッシュ〜失効までの統合テストを追加",
+        Priority::P1,
+        vec!["d4", "d5"],
+        None,
+        false,
+        false,
+        false,
+        false,
+    );
+    snap
 }
 
 pub fn render_once(
     store: Option<&Store>,
     width: usize,
     height: usize,
-    collapse_done: bool,
+    collapse_completed: bool,
     color: bool,
 ) -> Result<(), String> {
-    let state = match store {
-        Some(store) => State::fold(&store.events()?)?,
-        None => demo_state(),
+    let snap = match store {
+        Some(store) => store.snapshot()?,
+        None => demo_snapshot(),
     };
     let mut vs = ViewState {
-        collapse_done,
+        collapse_completed,
         color,
         ..ViewState::default()
     };
-    println!("{}", render_frame(&state, &mut vs, width, height));
+    println!("{}", render_frame(&snap, &mut vs, width, height));
     Ok(())
 }
 
@@ -1390,7 +1427,6 @@ fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
     if first[0] != 0x1b {
         return Ok(Some(first[0] as char));
     }
-    // Check if an escape sequence follows within 20ms using non-blocking stty timeout
     let mut seq = [0u8; 2];
     let _ = stty_on_tty(&["raw", "-echo", "min", "0", "time", "1"]);
     let n = tty_in.read(&mut seq).unwrap_or(0);
@@ -1418,21 +1454,21 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
     let _ = out.flush();
 
     let mut vs = ViewState {
-        collapse_done: store.is_some(),
+        collapse_completed: store.is_some(),
         ..ViewState::default()
     };
     let mut jump_target: Option<String> = None;
 
     let result = loop {
-        let state = match &store {
-            Some(s) => match s.events().and_then(|ev| State::fold(&ev)) {
+        let snap = match &store {
+            Some(s) => match s.snapshot() {
                 Ok(s) => s,
                 Err(e) => break Err(e),
             },
-            None => demo_state(),
+            None => demo_snapshot(),
         };
         let (w, h) = terminal_size();
-        let frame = render_frame(&state, &mut vs, w, h);
+        let frame = render_frame(&snap, &mut vs, w, h);
         let _ = write!(out, "\x1b[H\x1b[2J{}", frame.replace('\n', "\r\n"));
         let _ = out.flush();
 
@@ -1444,7 +1480,7 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
         vs.status_msg = None;
 
         let card_w = card_width_for(w.max(36));
-        let layout = build_layout(&state, vs.active_only, vs.collapse_done, card_w);
+        let layout = build_layout(&snap, vs.active_only, vs.collapse_completed, card_w);
         match key {
             'q' | '\x03' => break Ok(()),
             '\x1b' => {
@@ -1480,7 +1516,7 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
             }
             'n' => vs.selected = next_human(&layout, vs.selected.as_deref()),
             'a' => vs.active_only = !vs.active_only,
-            'c' => vs.collapse_done = !vs.collapse_done,
+            'c' => vs.collapse_completed = !vs.collapse_completed,
             'r' => {
                 if let Some(s) = store.as_deref_mut() {
                     vs.status_msg = match ingest::reconcile(s, None) {
@@ -1493,31 +1529,31 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
             }
             'y' => {
                 if let (Some(s), Some(id)) = (store.as_deref_mut(), vs.selected.clone()) {
-                    let is_waiting = state.issue_state(&id) == IssueState::WaitingHuman;
-                    let has_human_gate = state
-                        .issues
-                        .get(&id)
-                        .is_some_and(|i| i.completion_criteria.iter().any(|c| c.human));
-                    if is_waiting && has_human_gate {
-                        vs.status_msg = match s.append(
-                            By::Human,
-                            Body::IssueApproved {
-                                issue: id.clone(),
-                                note: None,
-                            },
-                        ) {
-                            Ok(_) => {
-                                let _ = ingest::notify_coordinator(s, &id, "approved");
-                                Some("Approved & notified coordinator.".into())
-                            }
-                            Err(e) => Some(format!("Approve error: {e}")),
-                        };
+                    vs.status_msg = match s.approve_issue(Actor::Human, &id, None) {
+                        Ok(_) => {
+                            let _ = ingest::notify_coordinator(s, &id, "approved");
+                            Some("Approved & notified coordinator.".into())
+                        }
+                        Err(e) => Some(format!("Approve error: {e}")),
+                    };
+                } else {
+                    vs.status_msg = Some("Demo mode (read-only).".into());
+                }
+            }
+            'd' => {
+                if let (Some(s), Some(id)) = (store.as_deref_mut(), vs.selected.clone()) {
+                    let is_deferred = snap.issues.get(&id).is_some_and(|i| i.deferred);
+                    vs.status_msg = if is_deferred {
+                        match s.resume_issue(Actor::Human, &id) {
+                            Ok(_) => Some("Resumed.".into()),
+                            Err(e) => Some(format!("Resume error: {e}")),
+                        }
                     } else {
-                        vs.status_msg = match s.append(By::Human, Body::Acked { issue: id }) {
-                            Ok(_) => Some("Acked.".into()),
-                            Err(e) => Some(format!("Ack error: {e}")),
-                        };
-                    }
+                        match s.defer_issue(Actor::Human, &id) {
+                            Ok(_) => Some("Deferred.".into()),
+                            Err(e) => Some(format!("Defer error: {e}")),
+                        }
+                    };
                 } else {
                     vs.status_msg = Some("Demo mode (read-only).".into());
                 }
@@ -1550,10 +1586,44 @@ mod tests {
     use super::*;
     use unicode_width::UnicodeWidthStr;
 
+    fn make_issue(id: &str, parent: Option<&str>, description: &str, checks: &[&str]) -> Issue {
+        Issue {
+            id: id.into(),
+            title: format!("title-{id}"),
+            description: Some(description.into()),
+            requested_by: Requester::Human,
+            parent_id: parent.map(Into::into),
+            blocked_by: vec![],
+            priority: Priority::P2,
+            due_date: None,
+            checks: checks
+                .iter()
+                .enumerate()
+                .map(|(i, text)| Check {
+                    id: format!("{id}#{}", i + 1),
+                    description: (*text).into(),
+                    gate: CheckGate::Agent,
+                    outcome: None,
+                })
+                .collect(),
+            sessions: vec![],
+            worktree_path: None,
+            links: ExternalLinks::default(),
+            pull_request_status: None,
+            worktree_present: None,
+            runners: BTreeMap::new(),
+            deferred: false,
+            started: false,
+            closed: false,
+            created_at: id.into(),
+            updated_at: id.into(),
+        }
+    }
+
     #[test]
     fn builds_layered_2d_layout_and_tracks_offscreen_human_nodes_on_mobile_width() {
-        let state = demo_state();
-        let layout = build_layout(&state, false, false, card_width_for(50));
+        let snap = demo_snapshot();
+        let layout = build_layout(&snap, false, false, card_width_for(50));
         assert_eq!(layout.nodes.len(), 6);
         assert_eq!(layout.edges.len(), 7);
         let y1 = layout.nodes.iter().find(|n| n.id == "d1").unwrap().y;
@@ -1565,11 +1635,11 @@ mod tests {
         assert!(layout.canvas_w > 50);
         let mut vs = ViewState {
             selected: Some("d4".into()),
-            collapse_done: false,
+            collapse_completed: false,
             color: false,
             ..ViewState::default()
         };
-        let frame = render_frame(&state, &mut vs, 50, 24);
+        let frame = render_frame(&snap, &mut vs, 50, 24);
         assert!(frame.contains("◀!1"), "{frame}");
         assert!(frame.contains("キャッシュ層設計"), "{frame}");
         for line in frame.lines() {
@@ -1581,39 +1651,25 @@ mod tests {
         }
     }
 
-    fn tree_state(child_counts: &[usize]) -> State {
-        let issue = |id: String, parent: Option<String>| Event {
-            id: id.clone(),
-            ts: id.clone(),
-            by: By::Human,
-            body: Body::IssueCreated {
-                requested_by: Requester::Human,
-                completion_criteria: vec![Criterion {
-                    text: "done".into(),
-                    check: None,
-                    human: false,
-                }],
-                fields: IssueFields {
-                    title: Some(id),
-                    parent,
-                    ..IssueFields::default()
-                },
-            },
-        };
-        let mut events = Vec::new();
+    fn tree_snapshot(child_counts: &[usize]) -> Snapshot {
+        let mut snap = Snapshot::default();
         for (p, &n) in child_counts.iter().enumerate() {
-            events.push(issue(format!("p{p}"), None));
+            let pid = format!("p{p}");
+            snap.issues
+                .insert(pid.clone(), make_issue(&pid, None, &pid, &["done"]));
             for c in 0..n {
-                events.push(issue(format!("p{p}c{c}"), Some(format!("p{p}"))));
+                let cid = format!("p{p}c{c}");
+                snap.issues
+                    .insert(cid.clone(), make_issue(&cid, Some(&pid), &cid, &[]));
             }
         }
-        State::fold(&events).expect("tree state folds cleanly")
+        snap
     }
 
     #[test]
     fn tree_layout_centers_parents_and_keeps_their_edge_fans_apart() {
-        let state = tree_state(&[4, 1, 0, 6, 3, 2]);
-        let layout = build_layout(&state, false, false, card_width_for(80));
+        let snap = tree_snapshot(&[4, 1, 0, 6, 3, 2]);
+        let layout = build_layout(&snap, false, false, card_width_for(80));
         let center = |id: &str| {
             let n = layout.nodes.iter().find(|n| n.id == id).unwrap();
             n.x + n.card_w / 2
@@ -1656,11 +1712,11 @@ mod tests {
 
     #[test]
     fn next_human_jumps_and_camera_follows_to_keep_card_visible() {
-        let state = demo_state();
-        let layout = build_layout(&state, false, false, card_width_for(50));
+        let snap = demo_snapshot();
+        let layout = build_layout(&snap, false, false, card_width_for(50));
         let mut vs = ViewState {
             selected: Some("d4".into()),
-            collapse_done: false,
+            collapse_completed: false,
             color: false,
             ..ViewState::default()
         };
@@ -1673,85 +1729,58 @@ mod tests {
 
     #[test]
     fn detail_view_renders_structured_sections_and_badges() {
-        let state = demo_state();
+        let snap = demo_snapshot();
         let mut vs = ViewState {
             selected: Some("d2".into()),
             detail_open: true,
             color: false,
             ..ViewState::default()
         };
-        let frame = render_frame(&state, &mut vs, 60, 26);
-        assert!(frame.contains("! WAITING HUMAN"), "{frame}");
+        let frame = render_frame(&snap, &mut vs, 60, 26);
+        assert!(frame.contains("! NEEDS HUMAN"), "{frame}");
         assert!(frame.contains("── 概要"), "{frame}");
-        assert!(frame.contains("── 完了条件 (Done when)"), "{frame}");
-        assert!(frame.contains("[! HUMAN   ]"), "{frame}");
+        assert!(frame.contains("── 完了条件 (Checks)"), "{frame}");
+        assert!(frame.contains("[! HUMAN  ]"), "{frame}");
         assert!(frame.contains("認証方式の選定"), "{frame}");
     }
 
-    fn issue_event(id: &str, parent: Option<&str>, description: &str, criteria: &[&str]) -> Event {
-        Event {
-            id: id.into(),
-            ts: id.into(),
-            by: By::Human,
-            body: Body::IssueCreated {
-                requested_by: Requester::Human,
-                completion_criteria: criteria
-                    .iter()
-                    .map(|text| Criterion {
-                        text: (*text).into(),
-                        check: None,
-                        human: false,
-                    })
-                    .collect(),
-                fields: IssueFields {
-                    title: Some(format!("title-{id}")),
-                    description: Some(description.into()),
-                    parent: parent.map(Into::into),
-                    ..IssueFields::default()
-                },
-            },
-        }
-    }
-
-    fn detail_frame(events: &[Event], selected: &str) -> String {
-        let state = State::fold(events).expect("events fold cleanly");
+    fn detail_frame(snap: &Snapshot, selected: &str) -> String {
         let mut vs = ViewState {
             selected: Some(selected.into()),
             detail_open: true,
-            collapse_done: false,
+            collapse_completed: false,
             color: false,
             ..ViewState::default()
         };
-        render_frame(&state, &mut vs, 60, 20)
+        render_frame(snap, &mut vs, 60, 20)
     }
 
     #[test]
     fn detail_view_shows_criteria_on_first_screen_despite_long_description() {
         let long = "長い説明文。".repeat(150);
-        let events = [issue_event(
-            "top",
-            None,
-            &long,
-            &["first-check", "second-check"],
-        )];
-        let frame = detail_frame(&events, "top");
-        println!("{frame}");
-        assert!(frame.contains("── 完了条件 (Done when)"), "{frame}");
-        assert!(frame.contains("[○ PENDING ] first-check"), "{frame}");
-        assert!(frame.contains("[○ PENDING ] second-check"), "{frame}");
+        let mut snap = Snapshot::default();
+        snap.issues.insert(
+            "top".into(),
+            make_issue("top", None, &long, &["first-check", "second-check"]),
+        );
+        let frame = detail_frame(&snap, "top");
+        assert!(frame.contains("── 完了条件 (Checks)"), "{frame}");
+        assert!(frame.contains("[○ PENDING] first-check"), "{frame}");
+        assert!(frame.contains("[○ PENDING] second-check"), "{frame}");
     }
 
     #[test]
     fn detail_view_shows_nearest_ancestor_criteria_for_sub_issue() {
-        let events = [
-            issue_event("top", None, "top", &["top-check"]),
-            issue_event("mid", Some("top"), "mid", &[]),
-            issue_event("leaf", Some("mid"), "leaf", &[]),
-        ];
-        let frame = detail_frame(&events, "leaf");
-        println!("{frame}");
+        let mut snap = Snapshot::default();
+        snap.issues
+            .insert("top".into(), make_issue("top", None, "top", &["top-check"]));
+        snap.issues
+            .insert("mid".into(), make_issue("mid", Some("top"), "mid", &[]));
+        snap.issues
+            .insert("leaf".into(), make_issue("leaf", Some("mid"), "leaf", &[]));
+        let frame = detail_frame(&snap, "leaf");
         assert!(frame.contains("── 完了条件 (親: title-top)"), "{frame}");
-        assert!(frame.contains("[○ PENDING ] top-check"), "{frame}");
-        assert!(!frame.contains("(Done when)"), "{frame}");
+        assert!(frame.contains("[○ PENDING] top-check"), "{frame}");
+        assert!(!frame.contains("(Checks)"), "{frame}");
     }
 }

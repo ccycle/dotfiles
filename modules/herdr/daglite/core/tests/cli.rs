@@ -18,8 +18,7 @@ fn daglite(state: &PathBuf, args: &[&str]) -> String {
 }
 
 #[test]
-fn an_issue_is_requested_by_the_human_and_completes_on_verified_criteria_without_any_ingest_source()
-{
+fn issue_completes_on_passed_checks_without_any_observer_source() {
     let state = std::env::temp_dir().join(format!("daglite-core-cli-{}", ulid::Ulid::new()));
     let issue = daglite(
         &state,
@@ -28,7 +27,7 @@ fn an_issue_is_requested_by_the_human_and_completes_on_verified_criteria_without
             "add",
             "--title",
             "Write the report",
-            "--criterion",
+            "--check",
             "report exists",
         ],
     );
@@ -37,7 +36,7 @@ fn an_issue_is_requested_by_the_human_and_completes_on_verified_criteria_without
         &state,
         &[
             "verify",
-            "--criterion",
+            "--check",
             &format!("{issue}#1"),
             "--method",
             "ls report.md",
@@ -45,13 +44,13 @@ fn an_issue_is_requested_by_the_human_and_completes_on_verified_criteria_without
             "report.md",
             "--tier",
             "verified",
-            "--verdict",
-            "verified",
+            "--outcome",
+            "passed",
         ],
     );
-    let folded: Value = serde_json::from_str(&daglite(&state, &["state"])).unwrap();
-    assert_eq!(folded["issues"][issue]["requested_by"], "human");
-    let listed = daglite(&state, &["query", "state:done"]);
+    let snap: Value = serde_json::from_str(&daglite(&state, &["snapshot"])).unwrap();
+    assert_eq!(snap["issues"][issue]["requested_by"], "human");
+    let listed = daglite(&state, &["query", "status:completed"]);
     assert!(listed.contains("Write the report"), "{listed}");
     std::fs::remove_dir_all(&state).unwrap();
 }
@@ -59,7 +58,6 @@ fn an_issue_is_requested_by_the_human_and_completes_on_verified_criteria_without
 #[test]
 fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work() {
     let state = std::env::temp_dir().join(format!("daglite-core-flow-{}", ulid::Ulid::new()));
-    // 1. Plan node with manual criterion + open ask
     let plan = daglite(
         &state,
         &[
@@ -67,14 +65,16 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             "add",
             "--title",
             "Plan auth refactor",
-            "--criterion",
+            "--human-check",
             "Human approves DAG plan",
         ],
     );
     let plan = plan.trim();
-    daglite(&state, &["ask", "open", "--issue", plan, "OK to proceed?"]);
+    daglite(
+        &state,
+        &["question", "ask", "--issue", plan, "OK to proceed?"],
+    );
 
-    // 2. Two child implementation tasks blocked by plan, with priorities p2 and p0
     let low = daglite(
         &state,
         &[
@@ -82,9 +82,9 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             "add",
             "--title",
             "Update docs",
-            "--criterion",
-            "docs pass",
             "--check",
+            "docs pass",
+            "--command",
             "1=true",
             "--blocked-by",
             plan,
@@ -100,9 +100,9 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             "add",
             "--title",
             "Implement handler",
-            "--criterion",
-            "unit tests pass",
             "--check",
+            "unit tests pass",
+            "--command",
             "1=true",
             "--blocked-by",
             plan,
@@ -112,11 +112,12 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
     );
     let high = high.trim();
 
-    // Before approval, nothing is ready
     assert!(daglite(&state, &["ready"]).trim().is_empty());
 
-    // 3. Human approves plan -> plan becomes done, high & low become ready in priority order
-    let approve_event = daglite(&state, &["approve", plan, "--note", "looks good"]);
+    let approve_event = daglite(
+        &state,
+        &["issue", "approve", plan, "--note", "looks good"],
+    );
     let approve_event = approve_event.trim();
     let ready: Value = serde_json::from_str(&daglite(&state, &["ready", "--json"])).unwrap();
     let ready_ids: Vec<&str> = ready
@@ -127,7 +128,6 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
         .collect();
     assert_eq!(ready_ids, vec![high, low]);
 
-    // 4. Attach harness-agnostic sessions (deduplicated)
     daglite(
         &state,
         &[
@@ -139,7 +139,7 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             "claude",
             "--model",
             "opus",
-            "--session",
+            "--session-id",
             "sess-1",
         ],
     );
@@ -154,7 +154,7 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             "claude",
             "--model",
             "opus",
-            "--session",
+            "--session-id",
             "sess-1",
         ],
     );
@@ -167,19 +167,17 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
             high,
             "--harness",
             "codex",
-            "--session",
+            "--session-id",
             "sess-2",
         ],
     );
 
-    // 5. Declarative verify --run passes and marks high as done
-    daglite(&state, &["verify", "--criterion", &format!("{high}#1"), "--run"]);
-    let folded: Value = serde_json::from_str(&daglite(&state, &["state"])).unwrap();
-    assert_eq!(folded["issues"][high]["sessions"].as_array().unwrap().len(), 2);
-    let done_list = daglite(&state, &["query", "state:done"]);
-    assert!(done_list.contains("Implement handler"), "{done_list}");
+    daglite(&state, &["verify", "--check", &format!("{high}#1"), "--run"]);
+    let snap: Value = serde_json::from_str(&daglite(&state, &["snapshot"])).unwrap();
+    assert_eq!(snap["issues"][high]["sessions"].as_array().unwrap().len(), 2);
+    let completed = daglite(&state, &["query", "status:completed"]);
+    assert!(completed.contains("Implement handler"), "{completed}");
 
-    // 6. Pull events strictly after approve_event
     let pulled: Value = serde_json::from_str(&daglite(
         &state,
         &["events", "--since", approve_event, "--json"],
@@ -189,20 +187,23 @@ fn plan_approval_unblocks_ready_issues_and_verify_run_sessions_and_events_work()
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["body"]["kind"].as_str().unwrap())
+        .map(|e| e["kind"].as_str().unwrap())
         .collect();
     assert_eq!(
         kinds,
-        vec!["session_attached", "session_attached", "verification_recorded"]
+        vec![
+            "session_attached",
+            "session_attached",
+            "verification_recorded"
+        ]
     );
 
     std::fs::remove_dir_all(&state).unwrap();
 }
 
 #[test]
-fn explicit_human_criterion_promotes_to_waiting_human_without_ask_open() {
+fn human_check_promotes_to_needs_human_and_defer_hides_until_resumed() {
     let state = std::env::temp_dir().join(format!("daglite-human-gate-{}", ulid::Ulid::new()));
-    // Plan node with only --human-criterion immediately enters waiting_human
     let plan = daglite(
         &state,
         &[
@@ -210,15 +211,22 @@ fn explicit_human_criterion_promotes_to_waiting_human_without_ask_open() {
             "add",
             "--title",
             "Approve DAG plan",
-            "--human-criterion",
+            "--human-check",
             "Human reviews DAG",
         ],
     );
     let plan = plan.trim();
-    let waiting = daglite(&state, &["query", "@human"]);
-    assert!(waiting.contains("Approve DAG plan"), "{waiting}");
+    assert!(daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
 
-    // Mixed node: command criterion + human criterion
+    // Deferring moves it out of @human
+    daglite(&state, &["issue", "defer", plan]);
+    assert!(!daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
+    assert!(daglite(&state, &["query", "status:deferred"]).contains("Approve DAG plan"));
+
+    // Resuming brings it back to @human
+    daglite(&state, &["issue", "resume", plan]);
+    assert!(daglite(&state, &["query", "@human"]).contains("Approve DAG plan"));
+
     let mixed = daglite(
         &state,
         &[
@@ -226,24 +234,21 @@ fn explicit_human_criterion_promotes_to_waiting_human_without_ask_open() {
             "add",
             "--title",
             "Implement mobile UI",
-            "--criterion",
-            "unit tests pass",
             "--check",
+            "unit tests pass",
+            "--command",
             "1=true",
-            "--human-criterion",
+            "--human-check",
             "Visual check on iPhone",
         ],
     );
     let mixed = mixed.trim();
-    // Before command criterion passes, mixed is NOT waiting_human
     assert!(!daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
 
-    // Once command criterion passes via --run, mixed automatically enters waiting_human
-    daglite(&state, &["verify", "--criterion", &format!("{mixed}#1"), "--run"]);
+    daglite(&state, &["verify", "--check", &format!("{mixed}#1"), "--run"]);
     assert!(daglite(&state, &["query", "@human"]).contains("Implement mobile UI"));
 
-    // Approving mixed completes it
-    daglite(&state, &["approve", mixed]);
-    assert!(daglite(&state, &["query", "state:done"]).contains("Implement mobile UI"));
+    daglite(&state, &["issue", "approve", mixed]);
+    assert!(daglite(&state, &["query", "status:completed"]).contains("Implement mobile UI"));
     std::fs::remove_dir_all(&state).unwrap();
 }

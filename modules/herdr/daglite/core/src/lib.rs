@@ -1,5 +1,4 @@
 pub mod cli;
-pub mod event;
-pub mod fold;
+pub mod model;
 pub mod query;
 pub mod store;

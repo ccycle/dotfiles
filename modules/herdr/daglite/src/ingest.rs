@@ -8,10 +8,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config;
-use daglite_core::event::{
-    AgentRef, AgentStatus, Body, By, IssueFields, Links, PrState, Requester,
+use daglite_core::model::{
+    Actor, ExternalLinks, Issue, IssuePatch, IssueStatus, PullRequestStatus, Requester,
+    RunnerStatus, Session, Snapshot,
 };
-use daglite_core::fold::{Issue, IssueState, State, word};
 use daglite_core::store::Store;
 
 #[derive(Deserialize)]
@@ -38,13 +38,13 @@ struct Agent {
     pane_id: String,
     workspace_id: String,
     agent: Option<String>,
-    agent_status: AgentStatus,
+    agent_status: RunnerStatus,
     model: Option<String>,
-    agent_session: Option<Session>,
+    agent_session: Option<HerdrSession>,
 }
 
 #[derive(Deserialize)]
-struct Session {
+struct HerdrSession {
     value: String,
 }
 
@@ -54,7 +54,7 @@ enum HerdrEvent {
     PaneAgentStatusChanged {
         pane_id: String,
         workspace_id: String,
-        agent_status: AgentStatus,
+        agent_status: RunnerStatus,
         agent: Option<String>,
     },
     PaneClosed {
@@ -112,49 +112,35 @@ pub(crate) fn workspaces() -> Result<Vec<Workspace>, String> {
 }
 
 pub(crate) fn owner(
-    state: &State,
+    snapshot: &Snapshot,
     workspace: &Workspace,
     listed: &mut WorktreesByRoot,
 ) -> Result<Option<String>, String> {
     let id = Some(workspace.workspace_id.as_str());
     let Some(checkout) = &workspace.worktree else {
-        return Ok(state.issue_for(None, None, id).map(Into::into));
+        return Ok(snapshot.issue_for(None, None, id).map(Into::into));
     };
     let branch = listed
         .of(&checkout.repo_root)?
         .iter()
         .find(|w| w.path == checkout.checkout_path)
         .and_then(|w| w.branch.clone());
-    Ok(state
+    Ok(snapshot
         .issue_for(Some(&checkout.repo_key), branch.as_deref(), id)
         .map(Into::into))
 }
 
-fn state(store: &Store) -> Result<State, String> {
-    State::fold(&store.events()?)
-}
-
-fn observe(store: &mut Store, body: Body) -> Result<(), String> {
-    store.append(By::Ingest, body).map(drop)
-}
-
-fn gone(store: &mut Store, which: impl Fn(&str, &str) -> bool) -> Result<(), String> {
-    let lost: Vec<(String, String)> = state(store)?
+fn mark_runners_gone(store: &mut Store, which: impl Fn(&str, &str) -> bool) -> Result<(), String> {
+    let lost: Vec<(String, String)> = store
+        .snapshot()?
         .issues
         .iter()
-        .flat_map(|(id, issue)| issue.panes.keys().map(move |pane| (id, pane)))
-        .filter(|(id, pane)| which(id, pane))
-        .map(|(id, pane)| (id.clone(), pane.clone()))
+        .flat_map(|(id, issue)| issue.runners.keys().map(move |slot| (id, slot)))
+        .filter(|(id, slot)| which(id, slot))
+        .map(|(id, slot)| (id.clone(), slot.clone()))
         .collect();
-    for (issue, pane) in lost {
-        let status = AgentStatus::Unknown;
-        let body = Body::AgentStatusObserved {
-            issue,
-            pane,
-            agent: None,
-            status,
-        };
-        observe(store, body)?;
+    for (issue, slot) in lost {
+        store.observe_runner(&issue, &slot, None, RunnerStatus::Unknown)?;
     }
     Ok(())
 }
@@ -165,24 +151,24 @@ fn worktree_event(
     worktree: Worktree,
     present: bool,
 ) -> Result<(), String> {
-    let state = state(store)?;
+    let snap = store.snapshot()?;
     let repo = workspace.worktree.as_ref().map(|c| c.repo_key.as_str());
     let id = Some(workspace.workspace_id.as_str());
-    let Some(issue) = state.issue_for(repo, worktree.branch.as_deref(), id) else {
+    let Some(issue) = snap.issue_for(repo, worktree.branch.as_deref(), id) else {
         return Ok(());
     };
     let issue = issue.to_string();
     let mut linked = Ok(());
     if !present {
-        gone(store, |owner, _| owner == issue)?;
+        mark_runners_gone(store, |owner, _| owner == issue)?;
         linked = link_removed(
             store,
             &issue,
-            &state.issues[&issue],
+            &snap.issues[&issue],
             workspace.worktree.as_ref(),
         );
     }
-    observe(store, Body::WorktreeObserved { issue, present })?;
+    store.observe_worktree(&issue, present)?;
     linked
 }
 
@@ -193,13 +179,14 @@ fn link_removed(
     checkout: Option<&Checkout>,
 ) -> Result<(), String> {
     let links = &issue.links;
-    let (None, Some(repo), Some(branch)) = (&links.pr, &links.repo, &links.branch) else {
+    let (None, Some(repo), Some(branch)) = (&links.pull_request, &links.repository, &links.branch)
+    else {
         return Ok(());
     };
     let forges = config::load()?.forges;
     let root = repo_root(repo, checkout);
-    if let Some(url) = link_pr(store, id, root, branch, &forges)? {
-        observe_pr(store, id, &url, Some(Path::new(root)), &forges)?;
+    if let Some(url) = link_pull_request(store, id, root, branch, &forges)? {
+        observe_pull_request(store, id, &url, Some(Path::new(root)), &forges)?;
     }
     Ok(())
 }
@@ -211,7 +198,7 @@ fn repo_root<'a>(repo: &'a str, checkout: Option<&'a Checkout>) -> &'a str {
     }
 }
 
-fn link_pr(
+fn link_pull_request(
     store: &mut Store,
     id: &str,
     root: &str,
@@ -220,21 +207,19 @@ fn link_pr(
 ) -> Result<Option<String>, String> {
     let found = find_pr_by_branch(Path::new(root), branch, forges)?;
     if let Some(url) = &found {
-        let links = Links {
-            pr: Some(url.clone()),
-            ..Links::default()
+        let patch = IssuePatch {
+            links: ExternalLinks {
+                pull_request: Some(url.clone()),
+                ..ExternalLinks::default()
+            },
+            ..IssuePatch::default()
         };
-        let issue = id.into();
-        let fields = IssueFields {
-            links,
-            ..IssueFields::default()
-        };
-        observe(store, Body::IssueEdited { issue, fields })?;
+        store.edit_issue(Actor::Observer, id, patch)?;
     }
     Ok(found)
 }
 
-fn observe_pr(
+fn observe_pull_request(
     store: &mut Store,
     id: &str,
     url: &str,
@@ -242,49 +227,46 @@ fn observe_pr(
     forges: &BTreeMap<String, ForgeConfig>,
 ) -> Result<(), String> {
     let (found, _) =
-        lookup_pr_state(url, dir, forges).ok_or(format!("cannot read the state of {url}"))?;
-    let state = match found {
-        herdr_pr_state::PrState::Draft | herdr_pr_state::PrState::Open => PrState::Open,
-        herdr_pr_state::PrState::Merged => PrState::Merged,
-        herdr_pr_state::PrState::Closed => PrState::Closed,
+        lookup_pr_state(url, dir, forges).ok_or(format!("cannot read the status of {url}"))?;
+    let status = match found {
+        herdr_pr_state::PrState::Draft | herdr_pr_state::PrState::Open => PullRequestStatus::Open,
+        herdr_pr_state::PrState::Merged => PullRequestStatus::Merged,
+        herdr_pr_state::PrState::Closed => PullRequestStatus::Closed,
     };
-    let issue = id.into();
-    observe(store, Body::PrObserved { issue, state })
+    store.observe_pull_request(id, status).map(drop)
 }
 
-fn nudge(store: &mut Store, issue: &str, pane: &str) -> Result<(), String> {
-    let state = state(store)?;
-    let Some((attempt, unverified)) = state.nudge(issue, pane) else {
+fn remind_unverified(store: &mut Store, issue: &str, slot: &str) -> Result<(), String> {
+    let snap = store.snapshot()?;
+    let Some((attempt_id, pending)) = snap.unverified_agent_checks(issue, slot) else {
         return Ok(());
     };
-    let commands: Vec<String> = unverified
+    let attempt_id = attempt_id.to_string();
+    let commands: Vec<String> = pending
         .iter()
         .map(|c| {
             format!(
-                "{id} {text:?}: daglite verify --criterion {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --verdict <verified|not-verified>",
+                "{id} {desc:?}: daglite verify --check {id} --method '<command you ran>' --evidence <commit|PR|file:line|path> --tier <verified|reported|heuristic|asserted> --outcome <passed|failed>",
                 id = c.id,
-                text = c.text
+                desc = c.description
             )
         })
         .collect();
-    let text = format!(
-        "daglite: you stopped with completion criteria that have no recorded verdict. Record each one now. {}. A criterion you cannot judge: --verdict inconclusive --reason '<why>'. If you stopped to wait for the user, record the question with daglite ask open --issue {issue} '<question>' and stop.",
-        commands.join("; ")
-    );
-    let body = Body::Nudged {
-        attempt: attempt.into(),
-    };
-    if store.append(By::Ingest, body)?.is_none() {
+    if !store.record_plugin_dispatch("reminder", &attempt_id)? {
         return Ok(());
     }
-    let args = ["agent", "prompt", pane, &text];
+    let text = format!(
+        "daglite: you stopped with acceptance checks that have no recorded outcome. Record each one now. {}. If a check cannot be judged: --outcome inconclusive --reason '<why>'. If you stopped to wait for the human, record the question with daglite question ask --issue {issue} '<question>' and stop.",
+        commands.join("; ")
+    );
+    let args = ["agent", "prompt", slot, &text];
     match run_cmd(&herdr_bin(), &args, None, 5) {
         Some(output) if output.success() => Ok(()),
         Some(output) => Err(format!(
-            "herdr agent prompt {pane}: {}{}",
+            "herdr agent prompt {slot}: {}{}",
             output.stdout, output.stderr
         )),
-        None => Err(format!("herdr agent prompt {pane}: did not run")),
+        None => Err(format!("herdr agent prompt {slot}: did not run")),
     }
 }
 
@@ -299,10 +281,10 @@ pub fn requester() -> Result<Requester, String> {
             model,
             agent_session,
             ..
-        }) => Requester::Agent(AgentRef {
+        }) => Requester::Agent(Session {
             harness,
             model,
-            session: agent_session.map(|s| s.value),
+            session_id: agent_session.map(|s| s.value),
         }),
         _ => Requester::Human,
     })
@@ -327,25 +309,22 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             else {
                 return Ok(());
             };
-            let Some(issue) = owner(&state(store)?, &workspace, &mut WorktreesByRoot::default())?
+            let Some(issue) = owner(
+                &store.snapshot()?,
+                &workspace,
+                &mut WorktreesByRoot::default(),
+            )?
             else {
                 return Ok(());
             };
-            let body = Body::AgentStatusObserved {
-                issue: issue.clone(),
-                pane: pane_id.clone(),
-                agent,
-                status: agent_status,
-            };
-            observe(store, body)?;
-            let nudged = nudge(store, &issue, &pane_id);
-            let after = state(store)?;
-            let st = after.issue_state(&issue);
-            if matches!(st, IssueState::WaitingHuman | IssueState::Done) {
-                let _ =
-                    notify_coordinator(store, &issue, &format!("state:{:?}", st).to_lowercase());
+            store.observe_runner(&issue, &pane_id, agent, agent_status)?;
+            let reminded = remind_unverified(store, &issue, &pane_id);
+            let after = store.snapshot()?;
+            let status = after.status_of(&issue);
+            if status.is_needs_human() || status == IssueStatus::Completed {
+                let _ = notify_coordinator(store, &issue, &format!("status:{}", status.name()));
             }
-            if st == IssueState::Done
+            if status == IssueStatus::Completed
                 && config::load()
                     .ok()
                     .and_then(|c| c.cleanup)
@@ -353,14 +332,14 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
             {
                 let _ = cleanup_worktree(store, &issue);
             }
-            nudged
+            reminded
         }
         HerdrEvent::PaneClosed { pane_id } | HerdrEvent::PaneExited { pane_id } => {
-            gone(store, |_, pane| pane == pane_id)
+            mark_runners_gone(store, |_, slot| slot == pane_id)
         }
         HerdrEvent::WorkspaceClosed { workspace_id } => {
             let prefix = format!("{workspace_id}:");
-            gone(store, |_, pane| pane.starts_with(&prefix))
+            mark_runners_gone(store, |_, slot| slot.starts_with(&prefix))
         }
         HerdrEvent::WorkspaceFocused { workspace_id } => reconcile(store, Some(&workspace_id)),
         HerdrEvent::WorktreeCreated {
@@ -380,7 +359,7 @@ pub fn hook(store: &mut Store) -> Result<(), String> {
 
 pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), String> {
     let forges = config::load()?.forges;
-    let before = state(store)?;
+    let before = store.snapshot()?;
     if before.issues.is_empty() {
         return Ok(());
     }
@@ -404,10 +383,10 @@ pub fn reconcile(store: &mut Store, only_workspace: Option<&str>) -> Result<(), 
         None => before
             .issues
             .iter()
-            .filter(|(id, t)| {
-                let links = &t.links;
+            .filter(|(id, issue)| {
+                let links = &issue.links;
                 let current = before.issue_for(
-                    links.repo.as_deref(),
+                    links.repository.as_deref(),
                     links.branch.as_deref(),
                     links.workspace.as_deref(),
                 );
@@ -451,7 +430,7 @@ fn joined(failures: Vec<String>) -> Result<(), String> {
 
 fn reconcile_issue(
     store: &mut Store,
-    before: &State,
+    before: &Snapshot,
     id: &str,
     workspaces: &BTreeMap<&str, Option<&Checkout>>,
     agents: &[Agent],
@@ -464,35 +443,31 @@ fn reconcile_issue(
         .filter(|a| workspaces.contains_key(a.workspace_id.as_str()))
         .collect();
     for agent in &live {
-        let body = Body::AgentStatusObserved {
-            issue: id.into(),
-            pane: agent.pane_id.clone(),
-            agent: agent.agent.clone(),
-            status: agent.agent_status,
-        };
-        observe(store, body)?;
+        store.observe_runner(id, &agent.pane_id, agent.agent.clone(), agent.agent_status)?;
     }
-    gone(store, |owner, pane| {
-        owner == id && !agents.iter().any(|a| a.pane_id == pane)
+    mark_runners_gone(store, |owner, slot| {
+        owner == id && !agents.iter().any(|a| a.pane_id == slot)
     })?;
     let checkout = workspaces.values().flatten().next();
-    let mut pr = Ok(issue.links.pr.clone());
-    if let (Some(repo), Some(branch)) = (&issue.links.repo, &issue.links.branch) {
+    let mut pr = Ok(issue.links.pull_request.clone());
+    if let (Some(repo), Some(branch)) = (&issue.links.repository, &issue.links.branch) {
         let root = repo_root(repo, checkout.copied());
         let present = listed
             .of(root)?
             .iter()
             .any(|w| w.branch.as_ref() == Some(branch));
-        if present && issue.links.pr.is_none() {
-            pr = link_pr(store, id, root, branch, forges);
+        if present && issue.links.pull_request.is_none() {
+            pr = link_pull_request(store, id, root, branch, forges);
         }
-        let issue = id.into();
-        observe(store, Body::WorktreeObserved { issue, present })?;
+        store.observe_worktree(id, present)?;
     }
-    let landed = matches!(issue.pr_state, Some(PrState::Merged | PrState::Closed));
+    let landed = matches!(
+        issue.pull_request_status,
+        Some(PullRequestStatus::Merged | PullRequestStatus::Closed)
+    );
     if let Some(url) = pr?.as_deref().filter(|_| !landed) {
         let dir = checkout.map(|c| Path::new(&c.checkout_path));
-        observe_pr(store, id, url, dir, forges)?;
+        observe_pull_request(store, id, url, dir, forges)?;
     }
     Ok(())
 }
@@ -501,34 +476,26 @@ pub fn notify_coordinator(store: &mut Store, issue: &str, reason: &str) -> Resul
     let Some(coord) = config::load()?.coordinator else {
         return Ok(());
     };
-    let events = store.events()?;
-    let Some(last) = events
-        .iter()
-        .rev()
-        .find(|e| !matches!(e.body, Body::CoordinatorNotified { .. }))
-    else {
+    let Some(last) = store.latest_event()? else {
         return Ok(());
     };
-    let event_id = last.id.clone();
-    let current = State::fold(&events)?;
-    let Some(item) = current.issues.get(issue) else {
+    let snap = store.snapshot()?;
+    let Some(item) = snap.issues.get(issue) else {
         return Ok(());
     };
-    if store
-        .append(By::Ingest, Body::CoordinatorNotified { event_id })?
-        .is_none()
-    {
+    if !store.record_plugin_dispatch("coordinator", &last.id)? {
         return Ok(());
     }
-    let st = word(current.issue_state(issue));
-    let ready = current.ready_issues();
+    let status = snap.status_of(issue);
+    let ready = snap.ready_issues();
     let ready_hint = if ready.is_empty() {
         String::new()
     } else {
         format!("; ready=[{}]", ready.join(","))
     };
     let text = format!(
-        "daglite: issue {issue} ({title:?}) -> {st} ({reason}){ready_hint}. Inspect with `daglite ready` or `daglite query '@human'`.",
+        "daglite: issue {issue} ({title:?}) -> {} ({reason}){ready_hint}. Inspect with `daglite ready` or `daglite query '@human'`.",
+        status.name(),
         title = item.title
     );
     let args = ["agent", "prompt", coord.target.as_str(), &text];
@@ -543,46 +510,42 @@ pub fn notify_coordinator(store: &mut Store, issue: &str, reason: &str) -> Resul
 }
 
 pub fn cleanup_worktree(store: &mut Store, issue: &str) -> Result<bool, String> {
-    let current = state(store)?;
-    let item = current
+    let snap = store.snapshot()?;
+    let item = snap
         .issues
         .get(issue)
         .ok_or(format!("unknown issue {issue}"))?;
-    if current.issue_state(issue) != IssueState::Done {
+    let status = snap.status_of(issue);
+    if status != IssueStatus::Completed {
         return Err(format!(
-            "refusing to cleanup worktree for {issue}: issue state is {}, not done",
-            word(current.issue_state(issue))
+            "refusing to cleanup worktree for {issue}: issue status is {}, not completed",
+            status.name()
         ));
     }
     let Some(path) = item.worktree_path.as_deref() else {
         return Ok(false);
     };
     if !Path::new(path).exists() {
-        observe(
-            store,
-            Body::WorktreeObserved {
-                issue: issue.into(),
-                present: false,
-            },
-        )?;
+        store.observe_worktree(issue, false)?;
         return Ok(false);
     }
-    // Safety guard 1: worktree must have no uncommitted changes.
-    let status = run_cmd("git", &["-C", path, "status", "--porcelain"], None, 5)
+    let git_status = run_cmd("git", &["-C", path, "status", "--porcelain"], None, 5)
         .ok_or(format!("git status failed in {path}"))?;
-    if !status.success() {
-        return Err(format!("git status failed in {path}: {}", status.stderr));
+    if !git_status.success() {
+        return Err(format!(
+            "git status failed in {path}: {}",
+            git_status.stderr
+        ));
     }
-    if !status.stdout.trim().is_empty() {
+    if !git_status.stdout.trim().is_empty() {
         return Err(format!(
             "refusing to cleanup worktree {path}: uncommitted changes exist"
         ));
     }
-    // Safety guard 2: PR must be merged, or current HEAD must be pushed to origin/<branch>.
-    if item.pr_state != Some(PrState::Merged) {
+    if item.pull_request_status != Some(PullRequestStatus::Merged) {
         let Some(branch) = item.links.branch.as_deref() else {
             return Err(format!(
-                "refusing to cleanup worktree {path}: no linked branch or merged PR"
+                "refusing to cleanup worktree {path}: no linked branch or merged pull request"
             ));
         };
         let remote_ref = format!("refs/remotes/origin/{branch}");
@@ -613,12 +576,6 @@ pub fn cleanup_worktree(store: &mut Store, issue: &str) -> Result<bool, String> 
             removed.stdout, removed.stderr
         ));
     }
-    observe(
-        store,
-        Body::WorktreeObserved {
-            issue: issue.into(),
-            present: false,
-        },
-    )?;
+    store.observe_worktree(issue, false)?;
     Ok(true)
 }

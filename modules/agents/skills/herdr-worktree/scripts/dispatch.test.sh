@@ -43,7 +43,7 @@ chmod +x "$tmp/bin/herdr-attachments"
 cat >"$tmp/bin/daglite" <<'SH'
 #!/bin/bash
 case "$1 $2" in
-"issue check")
+"issue validate")
   while [ $# -gt 2 ]; do
     case "$3" in
     --title) [ ${#4} -le 64 ] || { echo "title is ${#4} characters, the limit is 64" >&2; exit 2; } ;;
@@ -143,12 +143,12 @@ check "worktree creation appends a note naming the kind and model" \
 printf '# Do it\n\nWhy it matters,\nover two lines.\n\nMore detail.\n\nDone when:\n\n- first item\n  continued here\n- second item\n\nUnrelated:\n- not a criterion\n' >"$tmp/criteria"
 check "dispatch registers the issue with the prompt's title, description, criteria, worktree, branch and workspace" \
   bash -c "cd $repo && $here/dispatch.sh --name x --base main --kind claude --priority p1 --prompt-file $tmp/criteria >/dev/null &&
-    diff <(printf '%s\n' issue add --criterion 'first item continued here' --criterion 'second item' --title 'Do it' \
+    diff <(printf '%s\n' issue add --check 'first item continued here' --check 'second item' --title 'Do it' \
       --description 'Why it matters, over two lines.' --priority p1 --worktree-path /w/x \
-      --repo \$(git rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9 'observe worktree --issue I1 true' 'issue edit I1 --assignee claude') $tmp/graph"
+      --repository \$(git rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9 'observe worktree --issue I1 true' 'session attach --issue I1 --harness claude') $tmp/graph"
 check "the started agent's kind, model and session become the issue's assignee" \
   bash -c "cd $repo && START_SESSION='{\"kind\":\"id\",\"value\":\"s-1\"}' $here/dispatch.sh --name x --base main --kind pi --model m1 --prompt-file $tmp/criteria >/dev/null &&
-    tail -n 1 $tmp/graph | grep -qx 'issue edit I1 --assignee pi --assignee-model m1 --assignee-session s-1'"
+    tail -n 1 $tmp/graph | grep -qx 'session attach --issue I1 --harness pi --model m1 --session-id s-1'"
 check "the prompt gives the agent its issue id and asks for sub-issues" \
   bash -c "cd $repo && : >$tmp/log && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/criteria >/dev/null &&
     grep -q 'Your daglite issue is I1' $tmp/log && grep -q 'daglite issue add --parent I1' $tmp/log &&

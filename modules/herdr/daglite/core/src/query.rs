@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::iter::Peekable;
 use std::vec::IntoIter;
 
-use crate::fold::Node;
+use crate::model::TreeNode;
 
-pub const SAVED: &[(&str, &str)] = &[("human", "state:waiting_human -acked")];
+pub const SAVED: &[(&str, &str)] = &[("human", "status:needs_human")];
 
 #[derive(Debug, PartialEq)]
 pub enum Query {
@@ -128,7 +128,7 @@ impl Query {
 }
 
 pub struct Shown<'a> {
-    pub node: &'a Node,
+    pub node: &'a TreeNode,
     pub matched: bool,
 }
 
@@ -143,7 +143,7 @@ pub fn line(s: &Shown) -> String {
     format!("{mark} {indent}{}{refs}  [{}]", n.label, n.attrs.join(" "))
 }
 
-pub fn filter<'a>(nodes: &'a [Node], query: &Query) -> Vec<Shown<'a>> {
+pub fn filter<'a>(nodes: &'a [TreeNode], query: &Query) -> Vec<Shown<'a>> {
     let mut kept = BTreeSet::new();
     for node in nodes.iter().filter(|n| query.matches(&n.attrs)) {
         let mut id = Some(&node.id);
@@ -202,7 +202,7 @@ mod tests {
         for empty in ["", " \t "] {
             let query = parse(empty).unwrap();
             assert!(
-                query.matches(&attrs("type:issue state:in_progress")),
+                query.matches(&attrs("type:issue status:in_progress")),
                 "{empty:?}"
             );
             assert!(query.matches(&[]), "{empty:?}");
@@ -211,25 +211,24 @@ mod tests {
 
     #[test]
     fn matches_attributes() {
-        let query = parse("state:review priority:p0 -acked | type:ask open").unwrap();
-        assert!(query.matches(&attrs("state:review priority:p0")));
-        assert!(!query.matches(&attrs("state:review priority:p0 acked")));
-        assert!(query.matches(&attrs("type:ask open")));
-        assert!(!query.matches(&attrs("type:ask closed")));
+        let query = parse("status:in_review priority:p0 | type:question open").unwrap();
+        assert!(query.matches(&attrs("status:in_review priority:p0")));
+        assert!(query.matches(&attrs("type:question open")));
+        assert!(!query.matches(&attrs("type:question answered")));
     }
 
     #[test]
     fn saved_human_query_expands() {
         let human = parse("@human").unwrap();
-        assert!(human.matches(&attrs("type:issue state:waiting_human")));
-        assert!(!human.matches(&attrs("type:issue state:waiting_human acked")));
-        assert!(!human.matches(&attrs("type:issue state:in_progress")));
-        assert!(parse("@human -type:ask").is_ok());
+        assert!(human.matches(&attrs("type:issue status:needs_human")));
+        assert!(!human.matches(&attrs("type:issue status:deferred")));
+        assert!(!human.matches(&attrs("type:issue status:in_progress")));
+        assert!(parse("@human -type:question").is_ok());
     }
 
     #[test]
     fn filter_keeps_matches_and_their_ancestors_only() {
-        let node = |id: &str, parent: Option<&str>, a: &str| Node {
+        let node = |id: &str, parent: Option<&str>, a: &str| TreeNode {
             id: id.into(),
             parent: parent.map(Into::into),
             depth: 0,
@@ -241,7 +240,7 @@ mod tests {
             node("t", None, "type:issue"),
             node("a", Some("t"), "type:attempt"),
             node("h", Some("a"), "hit"),
-            node("c", Some("t"), "type:criterion"),
+            node("c", Some("t"), "type:check"),
             node("u", None, "type:issue"),
         ];
         let shown: Vec<_> = filter(&nodes, &term("hit"))

@@ -87,7 +87,7 @@ impl Sandbox {
     }
 
     fn issue(&self) -> String {
-        self.issue_with(&["--pr", "https://github.com/o/r/pull/1"])
+        self.issue_with(&["--pull-request", "https://github.com/o/r/pull/1"])
     }
 
     fn issue_with(&self, extra: &[&str]) -> String {
@@ -96,9 +96,9 @@ impl Sandbox {
             "add",
             "--title",
             "t",
-            "--criterion",
+            "--check",
             "c",
-            "--repo",
+            "--repository",
             "/r/.git",
             "--branch",
             "feat",
@@ -109,13 +109,13 @@ impl Sandbox {
         self.run(&args, None).trim().into()
     }
 
-    fn state(&self) -> Value {
-        serde_json::from_str(&self.run(&["state"], None)).unwrap()
+    fn snapshot(&self) -> Value {
+        serde_json::from_str(&self.run(&["snapshot"], None)).unwrap()
     }
 
-    fn blocked(&self) -> Vec<String> {
+    fn needs_human(&self) -> Vec<String> {
         let listed: Value =
-            serde_json::from_str(&self.run(&["query", "state:waiting_human", "--json"], None))
+            serde_json::from_str(&self.run(&["query", "status:needs_human", "--json"], None))
                 .unwrap();
         listed
             .as_array()
@@ -127,7 +127,7 @@ impl Sandbox {
     }
 
     fn event_count(&self) -> usize {
-        let db = rusqlite::Connection::open(self.0.join("daglite/issues.db")).unwrap();
+        let db = rusqlite::Connection::open(self.0.join("daglite/daglite.db")).unwrap();
         db.query_row("SELECT count(*) FROM events", [], |row| row.get(0))
             .unwrap()
     }
@@ -157,13 +157,13 @@ fn hook_records_events_of_linked_workspaces_and_ignores_the_rest() {
     assert_eq!(sandbox.event_count(), 1);
 
     sandbox.run(&["hook"], Some(&status("w1", "blocked")));
-    assert_eq!(sandbox.blocked(), [issue.as_str()]);
+    assert_eq!(sandbox.needs_human(), [issue.as_str()]);
 
     sandbox.run(&["hook"], Some(REMOVED));
-    let state = sandbox.state();
-    assert_eq!(state["issues"][&issue]["worktree_present"], false);
-    assert_eq!(state["issues"][&issue]["panes"]["w1:p1"], "unknown");
-    assert_eq!(sandbox.blocked(), Vec::<String>::new());
+    let snap = sandbox.snapshot();
+    assert_eq!(snap["issues"][&issue]["worktree_present"], false);
+    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "unknown");
+    assert_eq!(sandbox.needs_human(), Vec::<String>::new());
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn closing_a_pane_unblocks_its_issue() {
     sandbox.run(&["hook"], Some(&status("w1", "blocked")));
     let closed = r#"{"event":"pane_closed","data":{"type":"pane_closed","pane_id":"w1:p1","workspace_id":"w1"}}"#;
     sandbox.run(&["hook"], Some(closed));
-    assert_eq!(sandbox.blocked(), Vec::<String>::new());
+    assert_eq!(sandbox.needs_human(), Vec::<String>::new());
 }
 
 #[test]
@@ -183,10 +183,10 @@ fn reconcile_records_only_what_changed() {
 
     sandbox.run(&["reconcile"], None);
     let first = sandbox.event_count();
-    let state = sandbox.state();
-    assert_eq!(state["issues"][&issue]["panes"]["w1:p1"], "blocked");
-    assert_eq!(state["issues"][&issue]["worktree_present"], true);
-    assert_eq!(state["issues"][&issue]["pr_state"], "merged");
+    let snap = sandbox.snapshot();
+    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "blocked");
+    assert_eq!(snap["issues"][&issue]["worktree_present"], true);
+    assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
     assert_eq!(first, 4);
 
     sandbox.run(&["reconcile"], None);
@@ -218,9 +218,9 @@ fn a_workspace_whose_checkout_cannot_be_listed_does_not_stop_reconcile() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("workspace w0: "), "{stderr}");
     assert!(stderr.contains("not_git_worktree"), "{stderr}");
-    let state = sandbox.state();
-    assert_eq!(state["issues"][&issue]["panes"]["w1:p1"], "blocked");
-    assert_eq!(state["issues"][&issue]["pr_state"], "merged");
+    let snap = sandbox.snapshot();
+    assert_eq!(snap["issues"][&issue]["runners"]["w1:p1"], "blocked");
+    assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
 }
 
 #[test]
@@ -232,9 +232,9 @@ fn reconcile_lists_the_worktrees_of_a_repository_once() {
         "add",
         "--title",
         "u",
-        "--criterion",
+        "--check",
         "c",
-        "--repo",
+        "--repository",
         "/r/.git",
         "--branch",
         "loose",
@@ -254,12 +254,12 @@ fn reconcile_links_the_pr_of_the_issue_branch() {
     let issue = sandbox.issue_with(&[]);
 
     sandbox.run(&["reconcile"], None);
-    let state = sandbox.state();
+    let snap = sandbox.snapshot();
     assert_eq!(
-        state["issues"][&issue]["links"]["pr"],
+        snap["issues"][&issue]["links"]["pull_request"],
         "https://github.com/o/r/pull/1"
     );
-    assert_eq!(state["issues"][&issue]["pr_state"], "merged");
+    assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
 
     let count = sandbox.event_count();
     sandbox.run(&["reconcile"], None);
@@ -281,22 +281,22 @@ impl Sandbox {
 }
 
 #[test]
-fn a_resting_agent_with_unverified_criteria_is_nudged_once_per_attempt() {
+fn a_resting_agent_with_unverified_checks_is_reminded_once_per_attempt() {
     let sandbox = Sandbox::new();
     let issue = sandbox.issue();
 
     sandbox.statuses("w1", &["working", "idle"]);
     let prompts = sandbox.prompts();
     assert_eq!(prompts.len(), 1);
-    let criterion = format!("{issue}#1");
+    let check_id = format!("{issue}#1");
     assert!(prompts[0].starts_with("w1:p1 "), "{}", prompts[0]);
     assert!(
-        prompts[0].contains(&format!("daglite verify --criterion {criterion} ")),
+        prompts[0].contains(&format!("daglite verify --check {check_id} ")),
         "{}",
         prompts[0]
     );
     assert!(
-        prompts[0].contains(&format!("daglite ask open --issue {issue} ")),
+        prompts[0].contains(&format!("daglite question ask --issue {issue} ")),
         "{}",
         prompts[0]
     );
@@ -309,7 +309,7 @@ fn a_resting_agent_with_unverified_criteria_is_nudged_once_per_attempt() {
 }
 
 #[test]
-fn no_nudge_when_verdicts_are_recorded_the_pane_is_blocked_or_no_issue_is_registered() {
+fn no_reminder_when_outcomes_are_recorded_the_pane_is_blocked_or_no_issue_is_registered() {
     let sandbox = Sandbox::new();
     let issue = sandbox.issue();
 
@@ -317,20 +317,20 @@ fn no_nudge_when_verdicts_are_recorded_the_pane_is_blocked_or_no_issue_is_regist
     sandbox.statuses("w2", &["working", "idle"]);
     assert_eq!(sandbox.prompts(), Vec::<String>::new());
 
-    let criterion = format!("{issue}#1");
+    let check_id = format!("{issue}#1");
     sandbox.run(
         &[
             "verify",
-            "--criterion",
-            &criterion,
+            "--check",
+            &check_id,
             "--method",
             "m",
             "--evidence",
             "e",
             "--tier",
             "verified",
-            "--verdict",
-            "verified",
+            "--outcome",
+            "passed",
         ],
         None,
     );
@@ -345,13 +345,13 @@ fn removing_a_never_reconciled_worktree_links_its_pr() {
     let removed = REMOVED.replace("@ROOT@", sandbox.0.to_str().unwrap());
 
     sandbox.run(&["hook"], Some(&removed));
-    let state = sandbox.state();
+    let snap = sandbox.snapshot();
     assert_eq!(
-        state["issues"][&issue]["links"]["pr"],
+        snap["issues"][&issue]["links"]["pull_request"],
         "https://github.com/o/r/pull/1"
     );
-    assert_eq!(state["issues"][&issue]["pr_state"], "merged");
-    assert_eq!(state["issues"][&issue]["worktree_present"], false);
+    assert_eq!(snap["issues"][&issue]["pull_request_status"], "merged");
+    assert_eq!(snap["issues"][&issue]["worktree_present"], false);
 }
 
 #[test]
@@ -361,7 +361,10 @@ fn a_failed_pr_lookup_still_records_the_removal() {
 
     let output = sandbox.output(&["hook"], Some(REMOVED));
     assert!(!output.status.success());
-    assert_eq!(sandbox.state()["issues"][&issue]["worktree_present"], false);
+    assert_eq!(
+        sandbox.snapshot()["issues"][&issue]["worktree_present"],
+        false
+    );
 }
 
 #[test]
@@ -369,7 +372,7 @@ fn titles_and_descriptions_are_limited_in_characters() {
     let sandbox = Sandbox::new();
     let add = |flag: &str, text: &str| {
         let title = if flag == "--title" { text } else { "t" };
-        let mut args = vec!["issue", "add", "--title", title, "--criterion", "x"];
+        let mut args = vec!["issue", "add", "--title", title, "--check", "x"];
         if flag == "--description" {
             args.extend(["--description", text]);
         }
@@ -390,22 +393,22 @@ fn titles_and_descriptions_are_limited_in_characters() {
 #[test]
 fn requested_by_is_the_agent_of_herdr_pane_id_and_human_without_it() {
     let sandbox = Sandbox::new();
-    let add = ["issue", "add", "--title", "t", "--criterion", "c"];
+    let add = ["issue", "add", "--title", "t", "--check", "c"];
     let from_agent = sandbox.run_in(Some("w1:p1"), &add, None);
     let from_shell = sandbox.run_in(Some("w2:p9"), &add, None);
     let from_human = sandbox.run(&add, None);
-    let state = sandbox.state();
-    let requested = |id: &str| state["issues"][id.trim()]["requested_by"].clone();
+    let snap = sandbox.snapshot();
+    let requested = |id: &str| snap["issues"][id.trim()]["requested_by"].clone();
     assert_eq!(
         requested(&from_agent),
-        serde_json::json!({"agent": {"harness": "claude", "model": null, "session": "s-123"}})
+        serde_json::json!({"agent": {"harness": "claude", "model": null, "session_id": "s-123"}})
     );
     assert_eq!(requested(&from_shell), "human");
     assert_eq!(requested(&from_human), "human");
 }
 
 #[test]
-fn a_tree_of_sub_issues_shows_progress_and_state() {
+fn a_tree_of_sub_issues_shows_progress_and_status() {
     let sandbox = Sandbox::new();
     let checkout = sandbox.0.join("checkout");
     fs::create_dir_all(&checkout).unwrap();
@@ -418,17 +421,26 @@ fn a_tree_of_sub_issues_shows_progress_and_state() {
                 "add",
                 "--title",
                 "parent",
-                "--criterion",
+                "--check",
                 "c",
                 "--worktree-path",
                 link.to_str().unwrap(),
-                "--assignee",
-                "claude",
             ],
             None,
         )
         .trim()
         .to_string();
+    sandbox.run(
+        &[
+            "session",
+            "attach",
+            "--issue",
+            &parent,
+            "--harness",
+            "claude",
+        ],
+        None,
+    );
     let sub = |title: &str| {
         let args = ["issue", "add", "--title", title, "--parent", &parent];
         sandbox.run(&args, None).trim().to_string()
@@ -437,26 +449,27 @@ fn a_tree_of_sub_issues_shows_progress_and_state() {
     sandbox.run(&["issue", "start", &first], None);
     sandbox.run(&["issue", "close", &first], None);
 
-    let state = sandbox.state();
+    let snap = sandbox.snapshot();
     let real = fs::canonicalize(&checkout).unwrap();
     assert_eq!(
-        state["issues"][&first]["worktree_path"],
+        snap["issues"][&first]["worktree_path"],
         real.to_str().unwrap()
     );
     let shown = sandbox.run(&["query", ""], None);
     let lines: Vec<&str> = shown.lines().collect();
     assert_eq!(lines.len(), 4, "{shown}");
     assert!(
-        lines[0]
-            .contains("parent  progress:1/2  [type:issue state:in_progress pr:none priority:p2]"),
+        lines[0].contains(
+            "parent  progress:1/2  [type:issue status:in_progress pull_request:none priority:p2]"
+        ),
         "{shown}"
     );
     assert!(
-        lines[2].contains("first  [type:issue state:done"),
+        lines[2].contains("first  [type:issue status:completed"),
         "{shown}"
     );
     assert!(
-        lines[3].contains("second  [type:issue state:todo"),
+        lines[3].contains("second  [type:issue status:ready"),
         "{shown}"
     );
 }
@@ -476,7 +489,7 @@ fn approving_a_plan_notifies_coordinator_with_newly_ready_issues_once() {
                 "add",
                 "--title",
                 "Plan feature",
-                "--criterion",
+                "--human-check",
                 "human approves",
             ],
             None,
@@ -490,9 +503,9 @@ fn approving_a_plan_notifies_coordinator_with_newly_ready_issues_once() {
                 "add",
                 "--title",
                 "Build feature",
-                "--criterion",
-                "tests pass",
                 "--check",
+                "tests pass",
+                "--command",
                 "1=true",
                 "--blocked-by",
                 &plan,
@@ -504,12 +517,11 @@ fn approving_a_plan_notifies_coordinator_with_newly_ready_issues_once() {
         .trim()
         .to_string();
 
-    sb.run(&["approve", &plan], None);
+    sb.run(&["issue", "approve", &plan], None);
     let prompts = fs::read_to_string(sb.0.join("prompts")).unwrap();
     assert!(prompts.starts_with("coord:p1 "), "{prompts}");
     assert!(prompts.contains(&format!("ready=[{child}]")), "{prompts}");
 
-    // Calling notify-coordinator again on the same latest event is deduplicated
     sb.run(&["notify-coordinator", &plan], None);
     let prompts_after = fs::read_to_string(sb.0.join("prompts")).unwrap();
     assert_eq!(prompts_after.lines().count(), 1, "{prompts_after}");
@@ -522,7 +534,6 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
     fs::create_dir_all(&wt).unwrap();
     let wt_str = wt.to_str().unwrap();
 
-    // Stub herdr to accept `worktree remove` and git to report clean vs dirty via marker file
     let custom_herdr = STUB_HERDR.replace(
         "*) exit 1 ;;",
         "\"worktree remove\") echo \"removed $3\" >> \"@ROOT@/removed\" ;;\n*) exit 1 ;;",
@@ -548,13 +559,13 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
                 "add",
                 "--title",
                 "Ship change",
-                "--criterion",
+                "--check",
                 "tests pass",
                 "--worktree-path",
                 wt_str,
                 "--branch",
                 "feat",
-                "--pr",
+                "--pull-request",
                 "https://github.com/o/r/pull/1",
             ],
             None,
@@ -562,15 +573,13 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
         .trim()
         .to_string();
 
-    // Incomplete issue must be refused
     let err = sb.output(&["cleanup", &issue], None);
     assert!(!err.status.success());
 
-    // Mark criterion verified + PR merged so issue is Done
     sb.run(
         &[
             "verify",
-            "--criterion",
+            "--check",
             &format!("{issue}#1"),
             "--method",
             "cargo test",
@@ -578,14 +587,16 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
             "exit:0",
             "--tier",
             "verified",
-            "--verdict",
-            "verified",
+            "--outcome",
+            "passed",
         ],
         None,
     );
-    sb.run(&["observe", "pr", "--issue", &issue, "merged"], None);
+    sb.run(
+        &["observe", "pull-request", "--issue", &issue, "merged"],
+        None,
+    );
 
-    // Dirty worktree must be refused
     fs::write(sb.0.join("dirty"), "1").unwrap();
     let dirty_err = sb.output(&["cleanup", &issue], None);
     assert!(!dirty_err.status.success());
@@ -595,7 +606,6 @@ fn cleanup_refuses_dirty_or_incomplete_worktrees_and_removes_merged_clean_ones()
         String::from_utf8_lossy(&dirty_err.stderr)
     );
 
-    // Clean + merged worktree is removed and recorded as absent
     fs::remove_file(sb.0.join("dirty")).unwrap();
     sb.run(&["cleanup", &issue], None);
     let removed = fs::read_to_string(sb.0.join("removed")).unwrap();

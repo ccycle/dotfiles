@@ -11,15 +11,14 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::ingest;
 use daglite_core::cli::today;
-use daglite_core::event::{AgentRef, Requester};
-use daglite_core::fold::{IssueState, Node, State, word};
+use daglite_core::model::{IssueStatus, Requester, Session, Snapshot, TreeNode, word};
 use daglite_core::query::{self, Shown};
 use daglite_core::store::{Store, database_path};
 
 pub const START_QUERY: &str = "@human";
-pub const ACK_KEY: &str = "ctrl-x";
+pub const DEFER_KEY: &str = "ctrl-x";
 
-fn issue_of<'a>(nodes: &'a [Node], node: &'a Node) -> &'a str {
+fn issue_of<'a>(nodes: &'a [TreeNode], node: &'a TreeNode) -> &'a str {
     let mut current = node;
     while let Some(parent) = current.parent.as_ref() {
         match nodes.iter().find(|n| n.id == *parent) {
@@ -30,21 +29,23 @@ fn issue_of<'a>(nodes: &'a [Node], node: &'a Node) -> &'a str {
     &current.id
 }
 
-fn marker(state: IssueState) -> &'static str {
-    match state {
-        IssueState::Todo => "todo",
-        IssueState::InProgress => "work",
-        IssueState::WaitingHuman => "WAIT",
-        IssueState::Review => "revw",
-        IssueState::Done => "done",
-        IssueState::Stale => "stal",
+fn marker(status: &IssueStatus) -> &'static str {
+    match status {
+        IssueStatus::NeedsHuman { .. } => "HUMAN ",
+        IssueStatus::InProgress => "ACTIVE",
+        IssueStatus::InReview => "REVIEW",
+        IssueStatus::Ready => "READY ",
+        IssueStatus::Blocked { .. } => "BLOCK ",
+        IssueStatus::Deferred => "DEFER ",
+        IssueStatus::Completed => "DONE  ",
+        IssueStatus::Stale => "STALE ",
     }
 }
 
-fn agent(agent: &AgentRef) -> String {
-    match &agent.model {
-        Some(model) => format!("{}/{model}", agent.harness),
-        None => agent.harness.clone(),
+fn session_label(session: &Session) -> String {
+    match &session.model {
+        Some(model) => format!("{}/{model}", session.harness),
+        None => session.harness.clone(),
     }
 }
 
@@ -69,16 +70,16 @@ fn truncate(text: &str, columns: usize) -> String {
     text
 }
 
-fn verdict_word(node: &Node) -> &'static str {
-    let has = |verdict: &str| node.attrs.iter().any(|a| a.ends_with(verdict));
-    if has(":verified") {
-        "VER "
-    } else if has(":not_verified") {
-        "NOT "
+fn outcome_word(node: &TreeNode) -> &'static str {
+    let has = |suffix: &str| node.attrs.iter().any(|a| a.ends_with(suffix));
+    if has(":passed") {
+        "PASS  "
+    } else if has(":failed") {
+        "FAIL  "
     } else if has(":inconclusive") {
-        "INC "
+        "UNSURE"
     } else {
-        "----"
+        "------"
     }
 }
 
@@ -93,60 +94,60 @@ fn started(timestamp: &str) -> String {
     )
 }
 
-fn summary(state: &State, node: &Node) -> String {
+fn summary(snap: &Snapshot, node: &TreeNode) -> String {
     let id = &node.id;
-    if let Some(attempt) = state.attempts.get(id) {
-        let run = if attempt.ended.is_some() {
-            "end "
+    if let Some(attempt) = snap.attempts.get(id) {
+        let run = if attempt.ended_at.is_some() {
+            "ENDED "
         } else {
-            "run "
+            "ACTIVE"
         };
         let agent = attempt.agent.as_deref().unwrap_or("agent");
-        let cause = word(attempt.cause);
-        format!("{run} {cause} {agent} {}", started(&attempt.started))
-    } else if let Some(hypothesis) = state.hypotheses.get(id) {
+        let trigger = word(attempt.trigger);
+        format!("{run} {trigger} {agent} {}", started(&attempt.started_at))
+    } else if let Some(hypothesis) = snap.hypotheses.get(id) {
         format!("{} {}", word(hypothesis.status), hypothesis.statement)
-    } else if let Some(v) = state.verifications.get(id) {
-        format!("{} {}: {}", verdict_word(node), v.method, v.evidence)
-    } else if state.asks.contains_key(id) {
+    } else if let Some(v) = snap.verifications.get(id) {
+        format!("{} {}: {}", outcome_word(node), v.method, v.evidence)
+    } else if snap.questions.contains_key(id) {
         let open = node.attrs.iter().any(|a| a == "open");
-        let ask = if open { "ASK " } else { "ansd" };
-        format!("{ask} {}", node.label)
+        let tag = if open { "Q:OPEN" } else { "Q:DONE" };
+        format!("{tag} {}", node.label)
     } else {
-        format!("{} {}", verdict_word(node), node.label)
+        format!("{} {}", outcome_word(node), node.label)
     }
 }
 
-fn pane_line(state: &State, shown: &Shown, width: usize) -> String {
+fn pane_line(snap: &Snapshot, shown: &Shown, width: usize) -> String {
     let node = shown.node;
     let mark = if shown.matched { "*" } else { " " };
     let indent = "  ".repeat(node.depth);
-    let Some(issue) = state.issues.get(&node.id) else {
-        let line = format!("{mark} {indent}{}", summary(state, node));
+    let Some(issue) = snap.issues.get(&node.id) else {
+        let line = format!("{mark} {indent}{}", summary(snap, node));
         return truncate(&line, width);
     };
     let mut line = format!(
         "{mark} {indent}{} {} {}",
-        marker(state.issue_state(&node.id)),
+        marker(&snap.status_of(&node.id)),
         word(issue.priority),
         issue.title
     );
-    if let Some((done, total)) = state.progress(&node.id) {
+    if let Some((done, total)) = snap.progress(&node.id) {
         line.push_str(&format!("  {done}/{total}"));
     }
-    if let Some(assignee) = &issue.assignee {
-        line.push_str(&format!("  {}", agent(assignee)));
+    if let Some(session) = issue.sessions.last() {
+        line.push_str(&format!("  {}", session_label(session)));
     }
     line
 }
 
-pub fn lines(state: &State, nodes: &[Node], text: &str, width: usize) -> Vec<String> {
+pub fn lines(snap: &Snapshot, nodes: &[TreeNode], text: &str, width: usize) -> Vec<String> {
     match query::parse(text) {
         Ok(parsed) => query::filter(nodes, &parsed)
             .iter()
             .map(|s| {
                 let issue = issue_of(nodes, s.node);
-                format!("{issue}\t{}\t{}", s.node.id, pane_line(state, s, width))
+                format!("{issue}\t{}\t{}", s.node.id, pane_line(snap, s, width))
             })
             .collect(),
         Err(error) => vec![format!("\t\t{error}")],
@@ -164,8 +165,8 @@ fn shell_quote(text: &str) -> String {
 }
 
 fn store_lines(store: &Store, text: &str, width: usize) -> Vec<String> {
-    match store.events().and_then(|events| State::fold(&events)) {
-        Ok(state) => lines(&state, &state.nodes(today()), text, width),
+    match store.snapshot() {
+        Ok(snap) => lines(&snap, &snap.nodes(today()), text, width),
         Err(error) => vec![format!("\t\t{error}")],
     }
 }
@@ -187,9 +188,9 @@ pub fn print_lines(store: &Store, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn agent_details(agent: &AgentRef) -> String {
-    let mut text = agent.harness.clone();
-    for (key, value) in [("model", &agent.model), ("session", &agent.session)] {
+fn session_details(session: &Session) -> String {
+    let mut text = session.harness.clone();
+    for (key, value) in [("model", &session.model), ("session", &session.session_id)] {
         if let Some(value) = value {
             text.push_str(&format!("  {key}: {value}"));
         }
@@ -197,27 +198,31 @@ fn agent_details(agent: &AgentRef) -> String {
     text
 }
 
-fn issue_preview(state: &State, nodes: &[Node], id: &str) -> String {
-    let issue = &state.issues[id];
+fn issue_preview(snap: &Snapshot, nodes: &[TreeNode], id: &str) -> String {
+    let issue = &snap.issues[id];
     let mut text = format!("{}\n\n", issue.title);
     if let Some(description) = &issue.description {
         text.push_str(&format!("{description}\n\n"));
     }
     let requested_by = match &issue.requested_by {
         Requester::Human => "human".into(),
-        Requester::Agent(agent) => agent_details(agent),
+        Requester::Agent(session) => session_details(session),
     };
+    let sessions: Vec<String> = issue.sessions.iter().map(session_details).collect();
     let blocked_by: Vec<&str> = issue
         .blocked_by
         .iter()
-        .map(|b| state.issues[b].title.as_str())
+        .filter_map(|b| snap.issues.get(b).map(|i| i.title.as_str()))
         .collect();
     let fields = [
-        ("state", Some(word(state.issue_state(id)))),
+        ("status", Some(snap.status_of(id).name().to_string())),
         ("requested by", Some(requested_by)),
-        ("assignee", issue.assignee.as_ref().map(agent_details)),
+        (
+            "sessions",
+            Some(sessions.join(", ")).filter(|s| !s.is_empty()),
+        ),
         ("worktree", issue.worktree_path.clone()),
-        ("PR", issue.links.pr.clone()),
+        ("pull request", issue.links.pull_request.clone()),
         ("due", issue.due_date.clone()),
         (
             "blocked by",
@@ -229,16 +234,11 @@ fn issue_preview(state: &State, nodes: &[Node], id: &str) -> String {
             text.push_str(&format!("{key}: {value}\n"));
         }
     }
-    if !issue.completion_criteria.is_empty() {
-        text.push_str("\ncompletion criteria:\n");
-        for criterion in &issue.completion_criteria {
-            let verdict = criterion.verdict.map_or("no verdict".into(), |v| {
-                serde_json::to_value(v)
-                    .ok()
-                    .and_then(|v| v.as_str().map(String::from))
-                    .unwrap_or_default()
-            });
-            text.push_str(&format!("  [{verdict}] {}\n", criterion.text));
+    if !issue.checks.is_empty() {
+        text.push_str("\nacceptance checks:\n");
+        for check in &issue.checks {
+            let outcome = check.outcome.map_or("pending".into(), word);
+            text.push_str(&format!("  [{outcome}] {}\n", check.description));
         }
     }
     if let Some(node) = nodes.iter().find(|n| n.id == id) {
@@ -247,15 +247,15 @@ fn issue_preview(state: &State, nodes: &[Node], id: &str) -> String {
     text
 }
 
-pub fn preview(state: &State, nodes: &[Node], id: &str) -> String {
+pub fn preview(snap: &Snapshot, nodes: &[TreeNode], id: &str) -> String {
     let Some(node) = nodes.iter().find(|n| n.id == id) else {
         return String::new();
     };
-    if state.issues.contains_key(id) {
-        return issue_preview(state, nodes, id);
+    if snap.issues.contains_key(id) {
+        return issue_preview(snap, nodes, id);
     }
     let mut issue = node.parent.as_deref();
-    while let Some(up) = issue.filter(|up| !state.issues.contains_key(*up)) {
+    while let Some(up) = issue.filter(|up| !snap.issues.contains_key(*up)) {
         issue = nodes
             .iter()
             .find(|n| n.id == up)
@@ -265,15 +265,15 @@ pub fn preview(state: &State, nodes: &[Node], id: &str) -> String {
     if let Some(issue) = issue {
         text.push_str(&format!(
             "\nin issue:\n{}",
-            issue_preview(state, nodes, issue)
+            issue_preview(snap, nodes, issue)
         ));
     }
     text
 }
 
 pub fn print_preview(store: &Store, id: &str) -> Result<(), String> {
-    let state = State::fold(&store.events()?)?;
-    print!("{}", preview(&state, &state.nodes(today()), id));
+    let snap = store.snapshot()?;
+    print!("{}", preview(&snap, &snap.nodes(today()), id));
     Ok(())
 }
 
@@ -339,7 +339,7 @@ pub fn pane(store: &Store) -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     let me = shell_quote(&me.to_string_lossy());
     let reload = format!("reload({me} pane-lines {{q}})");
-    let header = format!("enter: jump  {ACK_KEY}: ack  esc: close");
+    let header = format!("enter: jump  {DEFER_KEY}: defer  esc: close");
     let socket = env::temp_dir().join(format!("daglite-{}.sock", ulid::Ulid::new()));
     let args = [
         "--ansi".into(),
@@ -356,7 +356,7 @@ pub fn pane(store: &Store) -> Result<(), String> {
         "--preview-window=right,50%,wrap".into(),
         format!("--bind=start:{reload}"),
         format!("--bind=change:{reload}"),
-        format!("--bind={ACK_KEY}:execute-silent({me} ack {{1}})+{reload}"),
+        format!("--bind={DEFER_KEY}:execute-silent({me} issue defer {{1}})+{reload}"),
     ];
     let fzf = Command::new("fzf")
         .args(&args)
@@ -380,10 +380,10 @@ pub fn pane(store: &Store) -> Result<(), String> {
 }
 
 pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
-    let state = State::fold(&store.events()?)?;
+    let snap = store.snapshot()?;
     let mut listed = ingest::WorktreesByRoot::default();
     for workspace in ingest::workspaces()? {
-        if ingest::owner(&state, &workspace, &mut listed)?.as_deref() == Some(issue) {
+        if ingest::owner(&snap, &workspace, &mut listed)?.as_deref() == Some(issue) {
             let id = workspace.workspace_id;
             let output = run_cmd(&herdr_bin(), &["workspace", "focus", &id], None, 5)
                 .ok_or("herdr workspace focus: did not run")?;
@@ -402,221 +402,206 @@ pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use daglite_core::event::{
-        Body, By, Criterion, Event, IssueFields, Links, Priority, Target, Tier, Verdict,
+    use daglite_core::model::{
+        Actor, CheckGate, CheckInput, CheckOutcome, EvidenceTier, ExternalLinks, IssuePatch,
+        Priority, VerificationTarget,
     };
 
-    fn claude() -> AgentRef {
-        AgentRef {
+    fn claude() -> Session {
+        Session {
             harness: "claude".into(),
             model: Some("opus".into()),
-            session: Some("s-123".into()),
+            session_id: Some("s-123".into()),
         }
     }
 
-    fn state() -> State {
-        let bodies = [
-            Body::IssueCreated {
-                requested_by: Requester::Agent(AgentRef {
+    fn fixture() -> (std::path::PathBuf, String, String, String, String, Snapshot) {
+        let dir = env::temp_dir().join(format!("daglite-view-test-{}", ulid::Ulid::new()));
+        let mut store = Store::open(&dir.join("daglite.db")).unwrap();
+        let root = store
+            .create_issue(
+                Actor::Agent,
+                Requester::Agent(Session {
                     harness: "pi".into(),
                     model: None,
-                    session: Some("s-9".into()),
+                    session_id: Some("s-9".into()),
                 }),
-                completion_criteria: vec![
-                    Criterion {
-                        text: "login e2e passes".into(),
-                        check: None,
-                        human: false,
+                "Fix the login redirect".into(),
+                vec![
+                    CheckInput {
+                        description: "login e2e passes".into(),
+                        gate: CheckGate::Agent,
                     },
-                    Criterion {
-                        text: "docs updated".into(),
-                        check: None,
-                        human: false,
+                    CheckInput {
+                        description: "docs updated".into(),
+                        gate: CheckGate::Agent,
                     },
                 ],
-                fields: IssueFields {
-                    title: Some("Fix the login redirect".into()),
+                IssuePatch {
                     description: Some("Prod sends users to the staging callback.".into()),
-                    assignee: Some(claude()),
                     worktree_path: Some("/w/login".into()),
                     priority: Some(Priority::P1),
                     due_date: Some("2027-01-05".into()),
-                    links: Links {
-                        pr: Some("https://forge.example/o/r/pulls/7".into()),
-                        ..Links::default()
+                    links: ExternalLinks {
+                        pull_request: Some("https://forge.example/o/r/pulls/7".into()),
+                        ..ExternalLinks::default()
                     },
-                    ..IssueFields::default()
+                    ..IssuePatch::default()
                 },
-            },
-            Body::IssueCreated {
-                requested_by: Requester::Human,
-                completion_criteria: vec![],
-                fields: IssueFields {
-                    title: Some("Reproduce".into()),
-                    parent: Some("e0".into()),
-                    ..IssueFields::default()
+            )
+            .unwrap();
+        store.attach_session(Actor::Agent, &root, claude()).unwrap();
+        let child = store
+            .create_issue(
+                Actor::Human,
+                Requester::Human,
+                "Reproduce".into(),
+                vec![],
+                IssuePatch {
+                    parent_id: Some(root.clone()),
+                    ..IssuePatch::default()
                 },
-            },
-            Body::IssueClosed { issue: "e1".into() },
-            Body::VerificationRecorded {
-                target: Target::Criterion("e0#1".into()),
-                method: "npm run e2e".into(),
-                evidence: "abc123".into(),
-                tier: Tier::Verified,
-                verdict: Verdict::Verified,
-                reason: None,
-            },
-            Body::AskOpened {
-                issue: "e0".into(),
-                ask: "Which callback URL?".into(),
-            },
-        ];
-        let events: Vec<Event> = bodies
-            .into_iter()
-            .enumerate()
-            .map(|(n, body)| Event {
-                id: format!("e{n}"),
-                ts: format!("e{n}"),
-                by: By::Agent,
-                body,
-            })
-            .collect();
-        State::fold(&events).unwrap()
-    }
-
-    fn shown(text: &str) -> Vec<String> {
-        let state = state();
-        lines(&state, &state.nodes(today()), text, 80)
+            )
+            .unwrap();
+        store.close_issue(Actor::Human, &child).unwrap();
+        let verif = store
+            .record_verification(
+                Actor::Agent,
+                VerificationTarget::Check(format!("{root}#1")),
+                "npm run e2e".into(),
+                "abc123".into(),
+                EvidenceTier::Verified,
+                CheckOutcome::Passed,
+                None,
+            )
+            .unwrap();
+        let question = store
+            .ask_question(Actor::Agent, &root, "Which callback URL?".into())
+            .unwrap();
+        let snap = store.snapshot().unwrap();
+        (dir, root, child, verif, question, snap)
     }
 
     #[test]
     fn pane_lines_are_short_and_carry_no_attribute_bracket() {
-        let all = shown("");
+        let (dir, root, child, _, _, snap) = fixture();
+        let all = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(all.iter().all(|l| !l.contains("[type:")), "{all:#?}");
         assert_eq!(
             all[0],
-            "e0\te0\t* WAIT p1 Fix the login redirect  1/1  claude/opus"
+            format!("{root}\t{root}\t* HUMAN  p1 Fix the login redirect  1/1  claude/opus")
         );
         assert!(
-            all.contains(&"e0\te1\t*   done p2 Reproduce".to_string()),
+            all.contains(&format!("{root}\t{child}\t*   DONE   p2 Reproduce")),
             "{all:#?}"
         );
         assert!(
-            all.contains(&"e0\te0#2\t*   ---- docs updated".to_string()),
+            all.contains(&format!("{root}\t{root}#2\t*   ------ docs updated")),
             "{all:#?}"
         );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn the_query_still_matches_attributes_not_on_the_line() {
-        assert_eq!(shown("priority:p1 type:issue").len(), 1);
-        assert_eq!(shown("verdict:none")[1], "e0\te0#2\t*   ---- docs updated");
-        assert_eq!(shown("priority:p3"), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_preview_shows_who_asked_who_works_and_the_criteria_verdicts() {
-        let state = state();
-        let text = preview(&state, &state.nodes(today()), "e0");
+        let (dir, root, _, _, _, snap) = fixture();
+        let nodes = snap.nodes(today());
+        assert_eq!(lines(&snap, &nodes, "priority:p1 type:issue", 80).len(), 1);
         assert_eq!(
-            text,
-            "Fix the login redirect\n\
-             \n\
-             Prod sends users to the staging callback.\n\
-             \n\
-             state: waiting_human\n\
-             requested by: pi  session: s-9\n\
-             assignee: claude  model: opus  session: s-123\n\
-             worktree: /w/login\n\
-             PR: https://forge.example/o/r/pulls/7\n\
-             due: 2027-01-05\n\
-             \n\
-             completion criteria:\n  \
-             [VERIFIED] login e2e passes\n  \
-             [no verdict] docs updated\n\
-             \n\
-             attributes: type:issue state:waiting_human pr:none priority:p1\n"
+            lines(&snap, &nodes, "outcome:pending", 80)[1],
+            format!("{root}\t{root}#2\t*   ------ docs updated")
         );
+        assert_eq!(
+            lines(&snap, &nodes, "priority:p3", 80),
+            Vec::<String>::new()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn the_preview_of_a_node_inside_an_issue_shows_that_issue_too() {
-        let state = state();
-        let nodes = state.nodes(today());
-        let text = preview(&state, &nodes, "e0#2");
-        assert!(text.starts_with("docs updated\nattributes: type:criterion verdict:none\n\nin issue:\nFix the login redirect\n"), "{text}");
-        let sub = preview(&state, &nodes, "e1");
+    fn the_preview_shows_requester_sessions_and_acceptance_checks() {
+        let (dir, root, child, _, _, snap) = fixture();
+        let nodes = snap.nodes(today());
+        let text = preview(&snap, &nodes, &root);
+        assert!(text.contains("status: needs_human\n"), "{text}");
+        assert!(text.contains("requested by: pi  session: s-9\n"), "{text}");
+        assert!(
+            text.contains("sessions: claude  model: opus  session: s-123\n"),
+            "{text}"
+        );
+        assert!(text.contains("worktree: /w/login\n"), "{text}");
+        assert!(
+            text.contains("pull request: https://forge.example/o/r/pulls/7\n"),
+            "{text}"
+        );
+        assert!(text.contains("  [passed] login e2e passes\n"), "{text}");
+        assert!(text.contains("  [pending] docs updated\n"), "{text}");
+
+        let check_preview = preview(&snap, &nodes, &format!("{root}#2"));
+        assert!(
+            check_preview.starts_with("docs updated\nattributes: type:check"),
+            "{check_preview}"
+        );
+        assert!(
+            check_preview.contains("\nin issue:\nFix the login redirect\n"),
+            "{check_preview}"
+        );
+        let sub = preview(&snap, &nodes, &child);
         assert!(sub.contains("worktree: /w/login\n"), "{sub}");
         assert!(sub.contains("requested by: human\n"), "{sub}");
-        assert_eq!(preview(&state, &nodes, ""), "");
+        assert_eq!(preview(&snap, &nodes, ""), "");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn an_unfinished_query_shows_its_error_and_selects_nothing() {
-        let shown = shown("state:waiting_human |");
+        let (dir, _, _, _, _, snap) = fixture();
+        let shown = lines(&snap, &snap.nodes(today()), "status:needs_human |", 80);
         assert_eq!(shown.len(), 1);
         assert!(shown[0].contains("expected a term"), "{shown:?}");
         assert_eq!(selected_issue(&shown[0]), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn selecting_any_line_picks_its_top_level_issue() {
-        for line in shown("") {
-            assert_eq!(selected_issue(&line), Some("e0"));
+        let (dir, root, _, _, _, snap) = fixture();
+        for line in lines(&snap, &snap.nodes(today()), "", 80) {
+            assert_eq!(selected_issue(&line), Some(root.as_str()));
         }
         assert_eq!(selected_issue(""), None);
-    }
-
-    #[test]
-    fn a_store_the_fold_cannot_read_shows_its_error_as_a_line() {
-        let dir = env::temp_dir().join(format!("daglite-view-{}", ulid::Ulid::new()));
-        let path = dir.join("events.db");
-        let store = Store::open(&path).unwrap();
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .execute(
-                "INSERT INTO events VALUES ('01FUTURE', 't', 'agent', 'from_a_newer_build', '{}')",
-                [],
-            )
-            .unwrap();
-        let shown = store_lines(&store, START_QUERY, 80);
         std::fs::remove_dir_all(dir).unwrap();
-        assert_eq!(shown.len(), 1, "{shown:?}");
-        assert!(shown[0].contains("from_a_newer_build"), "{shown:?}");
-        assert_eq!(selected_issue(&shown[0]), None);
     }
 
     #[test]
-    fn a_long_criterion_is_cut_to_the_width_and_kept_whole_in_the_preview() {
+    fn a_long_check_is_cut_to_the_width_and_kept_whole_in_the_preview() {
         for text in ["a".repeat(200), "日本語の完了条件".repeat(25)] {
-            let created = Event {
-                id: "e0".into(),
-                ts: "e0".into(),
-                by: By::Agent,
-                body: Body::IssueCreated {
-                    requested_by: Requester::Human,
-                    completion_criteria: vec![Criterion {
-                        text: text.clone(),
-                        check: None,
-                        human: false,
+            let dir = env::temp_dir().join(format!("daglite-trunc-{}", ulid::Ulid::new()));
+            let mut store = Store::open(&dir.join("daglite.db")).unwrap();
+            let id = store
+                .create_issue(
+                    Actor::Human,
+                    Requester::Human,
+                    "t".into(),
+                    vec![CheckInput {
+                        description: text.clone(),
+                        gate: CheckGate::Agent,
                     }],
-                    fields: IssueFields {
-                        title: Some("t".into()),
-                        ..IssueFields::default()
-                    },
-                },
-            };
-            let state = State::fold(&[created]).unwrap();
-            let nodes = state.nodes(today());
+                    IssuePatch::default(),
+                )
+                .unwrap();
+            let snap = store.snapshot().unwrap();
+            let nodes = snap.nodes(today());
             for width in [40, 41] {
-                let shown = lines(&state, &nodes, "type:criterion", width);
+                let shown = lines(&snap, &nodes, "type:check", width);
                 let line = shown[1].rsplit('\t').next().unwrap();
-                assert!(line.starts_with("*   ---- "), "{line}");
+                assert!(line.starts_with("*   ------ "), "{line}");
                 assert!(line.ends_with('…'), "{line}");
                 let used = unicode_width::UnicodeWidthStr::width(line);
                 assert!((width - 1..=width).contains(&used), "{used}: {line}");
             }
-            assert!(preview(&state, &nodes, "e0#1").contains(&text));
+            assert!(preview(&snap, &nodes, &format!("{id}#1")).contains(&text));
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -628,16 +613,22 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_of_node_leads_with_its_state() {
-        let shown = shown("");
+    fn every_kind_of_node_leads_with_its_status() {
+        let (dir, root, _, verif, question, snap) = fixture();
+        let shown = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(
-            shown.contains(&"e0\te4\t*   ASK  Which callback URL?".to_string()),
+            shown.contains(&format!(
+                "{root}\t{question}\t*   Q:OPEN Which callback URL?"
+            )),
             "{shown:#?}"
         );
         assert!(
-            shown.contains(&"e0\te3\t*     VER  npm run e2e: abc123".to_string()),
+            shown.contains(&format!(
+                "{root}\t{verif}\t*     PASS   npm run e2e: abc123"
+            )),
             "{shown:#?}"
         );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

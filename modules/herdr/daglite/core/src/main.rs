@@ -2,12 +2,12 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use daglite_core::cli::{Command, run};
-use daglite_core::event::Requester;
+use daglite_core::model::Requester;
 
 #[derive(Parser)]
 #[command(
     name = "daglite",
-    about = "Record issues, completion criteria, and verdicts, and query the DAG for what the human must do now"
+    about = "Track issues, acceptance checks, and verifications in a normalized DAG"
 )]
 struct Cli {
     #[command(subcommand)]
