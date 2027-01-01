@@ -5,7 +5,7 @@
  │ [!]Human:1 [*]Run:1 [✓]Hid:0 Tree:2/2 │
  │───────────────────────────────────────────────────────────────────────────────────────────────────────── │
  │ ! Fix the login re… 0/1│ │
- │▶* Bump flake inputs 0/1│ ┏━━━━━━━━━━━━━━━━━━━━━━━━┓ │
+ │▷* Bump flake inputs 0/1│ ┏━━━━━━━━━━━━━━━━━━━━━━━━┓ │
  │ │ ┃ * Bump flake inputs ┃ │
  │ │ ┃ in_progress (p2) ┃ │
  │ │ ┗━━━━━━━━━━━━━━━━━━━━━━━━┛ │
@@ -23,5 +23,5 @@
  │───────────────────────────────────────────────────────────────────────────────────────────────────────── │
  │ [in_progress/p2] Bump flake inputs │
  │Enter で詳細・完了条件を確認 │
- │ [hjkl/↑↓←→]Move [Tab]Tree [s]List [n]Human [Enter]Info [f]Jump [y]Approve [d]Defer [c]Done [q]Quit │
+ │ [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q]Quit │
  └──────────────────────────────────────────────────────────────────────────────────────────────────────────┘

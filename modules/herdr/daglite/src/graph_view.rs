@@ -105,8 +105,15 @@ pub struct OffscreenCounts {
     pub down_run: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    List,
+    Graph,
+}
+
 #[derive(Debug, Clone)]
 pub struct ViewState {
+    pub focus: Focus,
     pub selected: Option<String>,
     pub cam_x: usize,
     pub cam_y: usize,
@@ -122,6 +129,7 @@ pub struct ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         Self {
+            focus: Focus::List,
             selected: None,
             cam_x: 0,
             cam_y: 0,
@@ -138,7 +146,6 @@ impl Default for ViewState {
 
 const NARROW_W: usize = 64;
 const SIDEBAR_W: usize = 24;
-const BACKTAB: char = '\u{E000}';
 
 fn card_width_for(term_w: usize) -> usize {
     if term_w < NARROW_W {
@@ -1174,7 +1181,17 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
     out
 }
 
-fn sidebar_lines(forest: &Forest, selected: usize, rows: usize, color: bool) -> Vec<String> {
+fn sidebar_shown(view_state: &ViewState, w: usize) -> bool {
+    view_state.sidebar.unwrap_or(w >= NARROW_W) && w > SIDEBAR_W + 12
+}
+
+fn sidebar_lines(
+    forest: &Forest,
+    selected: usize,
+    focus: Focus,
+    rows: usize,
+    color: bool,
+) -> Vec<String> {
     let first = selected.saturating_sub(rows.saturating_sub(1));
     (0..rows)
         .map(|i| {
@@ -1186,11 +1203,16 @@ fn sidebar_lines(forest: &Forest, selected: usize, rows: usize, color: bool) -> 
             let title_w = SIDEBAR_W.saturating_sub(4 + prog.len());
             let line = format!(
                 "{}{} {} {prog}",
-                if is_sel { '▶' } else { ' ' },
+                match (is_sel, focus) {
+                    (false, _) => ' ',
+                    (true, Focus::List) => '▶',
+                    (true, Focus::Graph) => '▷',
+                },
                 status_icon(&t.status),
                 pad_or_trim(&t.title, title_w),
             );
-            wrap_ansi(&line, status_style(&t.status, is_sel).ansi(), color)
+            let strong = is_sel && focus == Focus::List;
+            wrap_ansi(&line, status_style(&t.status, strong).ansi(), color)
         })
         .collect()
 }
@@ -1211,7 +1233,10 @@ pub fn render_frame(
         return render_detail(snap, view_state, w, h);
     }
 
-    let show_sidebar = view_state.sidebar.unwrap_or(w >= NARROW_W) && w > SIDEBAR_W + 12;
+    let show_sidebar = sidebar_shown(view_state, w);
+    if !show_sidebar {
+        view_state.focus = Focus::Graph;
+    }
     let vp_h = h.saturating_sub(6).max(4);
     let vp_w = if show_sidebar { w - SIDEBAR_W - 1 } else { w };
     ensure_camera_follows(&layout, view_state, vp_w, vp_h);
@@ -1269,7 +1294,11 @@ pub fn render_frame(
         ));
         rows.resize(vp_h, " ".repeat(vp_w));
     } else {
-        let grid = render_canvas(&layout, view_state.selected.as_deref());
+        let highlighted = view_state
+            .selected
+            .as_deref()
+            .filter(|_| view_state.focus == Focus::Graph);
+        let grid = render_canvas(&layout, highlighted);
         let left_pad = vp_w.saturating_sub(grid.w) / 2;
         for vy in 0..vp_h {
             let gy = view_state.cam_y + vy;
@@ -1326,7 +1355,7 @@ pub fn render_frame(
     }
 
     let sidebar = if show_sidebar {
-        sidebar_lines(&forest, tree_idx, vp_h, view_state.color)
+        sidebar_lines(&forest, tree_idx, view_state.focus, vp_h, view_state.color)
     } else {
         Vec::new()
     };
@@ -1378,7 +1407,15 @@ pub fn render_frame(
         out.push('\n');
     }
 
-    let keys = " [hjkl/↑↓←→]Move [Tab]Tree [s]List [n]Human [Enter]Info [f]Jump [y]Approve [d]Defer [c]Done [q]Quit";
+    let keys = match view_state.focus {
+        Focus::List => " [↑↓/jk]Tree [Enter]Graph [s]Sidebar [n]Human [c]Done [q/Esc]Quit",
+        Focus::Graph if show_sidebar => {
+            " [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q]Quit"
+        }
+        Focus::Graph => {
+            " [hjkl/↑↓←→]Move [Enter]Info [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q/Esc]Quit"
+        }
+    };
     out.push_str(&wrap_ansi(
         &pad_or_trim(keys, w),
         "\x1b[90m",
@@ -1727,11 +1764,69 @@ fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
             b'B' => 'j',
             b'C' => 'l',
             b'D' => 'h',
-            b'Z' => BACKTAB,
             _ => '\0',
         }));
     }
     Ok(Some('\x1b'))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Nav {
+    Handled,
+    Quit,
+    Unhandled,
+}
+
+fn navigate(key: char, vs: &mut ViewState, snap: &Snapshot, forest: &Forest, w: usize) -> Nav {
+    let w = w.max(36);
+    let card_w = card_width_for(w);
+    let (tree_idx, layout) = selected_tree(snap, forest, vs, card_w);
+    let in_list = vs.focus == Focus::List;
+    match key {
+        'q' | '\x03' => return Nav::Quit,
+        '\x1b' => {
+            if vs.detail_open {
+                vs.detail_open = false;
+            } else if !in_list && sidebar_shown(vs, w) {
+                vs.focus = Focus::List;
+            } else {
+                return Nav::Quit;
+            }
+        }
+        '\r' | '\n' if in_list => vs.focus = Focus::Graph,
+        '\r' | '\n' => {
+            vs.detail_open = !vs.detail_open;
+            vs.detail_scroll = 0;
+        }
+        'k' | 'j' if vs.detail_open => {
+            vs.detail_scroll = if key == 'k' {
+                vs.detail_scroll.saturating_sub(1)
+            } else {
+                vs.detail_scroll.saturating_add(1)
+            };
+        }
+        'k' | 'j' if in_list => {
+            vs.selected = switch_tree(snap, forest, tree_idx, key == 'j', card_w)
+        }
+        'h' | 'l' if vs.detail_open || in_list => {}
+        'h' | 'j' | 'k' | 'l' => {
+            let (dx, dy) = match key {
+                'h' => (-1, 0),
+                'l' => (1, 0),
+                'k' => (0, -1),
+                _ => (0, 1),
+            };
+            vs.selected = move_focus(&layout, vs.selected.as_deref(), dx, dy);
+        }
+        'n' => {
+            vs.selected = next_human(snap, forest, vs.selected.as_deref(), card_w);
+            vs.focus = Focus::Graph;
+        }
+        's' => vs.sidebar = Some(!vs.sidebar.unwrap_or(w >= NARROW_W)),
+        'y' | 'd' | 'f' if in_list => {}
+        _ => return Nav::Unhandled,
+    }
+    Nav::Handled
 }
 
 pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
@@ -1776,47 +1871,13 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
         };
         vs.status_msg = None;
 
-        let card_w = card_width_for(w.max(36));
         let forest = forest(&snap, vs.active_only, vs.collapse_completed);
-        let (tree_idx, layout) = selected_tree(&snap, &forest, &mut vs, card_w);
+        match navigate(key, &mut vs, &snap, &forest, w) {
+            Nav::Handled => continue,
+            Nav::Quit => break Ok(()),
+            Nav::Unhandled => {}
+        }
         match key {
-            'q' | '\x03' => break Ok(()),
-            '\x1b' => {
-                if vs.detail_open {
-                    vs.detail_open = false;
-                } else {
-                    break Ok(());
-                }
-            }
-            '\r' | '\n' => {
-                vs.detail_open = !vs.detail_open;
-                vs.detail_scroll = 0;
-            }
-            'h' if !vs.detail_open => {
-                vs.selected = move_focus(&layout, vs.selected.as_deref(), -1, 0)
-            }
-            'l' if !vs.detail_open => {
-                vs.selected = move_focus(&layout, vs.selected.as_deref(), 1, 0)
-            }
-            'k' => {
-                if vs.detail_open {
-                    vs.detail_scroll = vs.detail_scroll.saturating_sub(1);
-                } else {
-                    vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, -1);
-                }
-            }
-            'j' => {
-                if vs.detail_open {
-                    vs.detail_scroll = vs.detail_scroll.saturating_add(1);
-                } else {
-                    vs.selected = move_focus(&layout, vs.selected.as_deref(), 0, 1);
-                }
-            }
-            'n' => vs.selected = next_human(&snap, &forest, vs.selected.as_deref(), card_w),
-            '\t' | BACKTAB if !vs.detail_open => {
-                vs.selected = switch_tree(&snap, &forest, tree_idx, key == '\t', card_w)
-            }
-            's' => vs.sidebar = Some(!vs.sidebar.unwrap_or(w.max(36) >= NARROW_W)),
             'a' => vs.active_only = !vs.active_only,
             'c' => vs.collapse_completed = !vs.collapse_completed,
             'r' => {
@@ -2218,13 +2279,62 @@ mod tests {
     }
 
     #[test]
-    fn tab_cycles_trees() {
+    fn list_focus_walks_trees_and_enter_moves_focus_into_the_graph() {
         let snap = demo_snapshot();
         let forest = forest(&snap, false, false);
-        let cw = card_width_for(120);
-        let first = switch_tree(&snap, &forest, 0, true, cw).unwrap();
-        assert_eq!(forest.tree_of(&first), Some(1));
-        let back = switch_tree(&snap, &forest, 0, false, cw).unwrap();
-        assert_eq!(forest.tree_of(&back), Some(1));
+        let mut vs = ViewState {
+            collapse_completed: false,
+            color: false,
+            ..ViewState::default()
+        };
+        let frame = render_frame(&snap, &mut vs, 120, 24);
+        assert!(frame.contains("▶"), "{frame}");
+        assert!(frame.contains("[Enter]Graph"), "{frame}");
+        let tree = |vs: &ViewState| forest.tree_of(vs.selected.as_deref().unwrap()).unwrap();
+        let start = tree(&vs);
+        let press = |vs: &mut ViewState, key| navigate(key, vs, &snap, &forest, 120);
+
+        press(&mut vs, 'j');
+        assert_ne!(tree(&vs), start);
+        press(&mut vs, 'k');
+        assert_eq!(tree(&vs), start);
+        assert_eq!(press(&mut vs, 'y'), Nav::Handled);
+        assert_eq!(press(&mut vs, '\t'), Nav::Unhandled);
+        assert_eq!(tree(&vs), start);
+
+        press(&mut vs, '\r');
+        assert_eq!(vs.focus, Focus::Graph);
+        assert!(!vs.detail_open);
+        let frame = render_frame(&snap, &mut vs, 120, 24);
+        assert!(frame.contains("▷"), "{frame}");
+        assert!(frame.contains("[Esc]Trees"), "{frame}");
+        press(&mut vs, 'j');
+        assert_eq!(tree(&vs), start);
+
+        press(&mut vs, '\r');
+        press(&mut vs, '\x1b');
+        assert!(!vs.detail_open && vs.focus == Focus::Graph);
+        press(&mut vs, '\x1b');
+        assert_eq!(vs.focus, Focus::List);
+        assert_eq!(press(&mut vs, '\x1b'), Nav::Quit);
+    }
+
+    #[test]
+    fn a_hidden_sidebar_never_holds_focus() {
+        let snap = demo_snapshot();
+        let forest = forest(&snap, false, false);
+        let mut vs = ViewState {
+            color: false,
+            ..ViewState::default()
+        };
+        render_frame(&snap, &mut vs, 50, 24);
+        assert_eq!(vs.focus, Focus::Graph);
+        assert_eq!(navigate('\x1b', &mut vs, &snap, &forest, 50), Nav::Quit);
+
+        let mut vs = ViewState::default();
+        render_frame(&snap, &mut vs, 120, 24);
+        navigate('s', &mut vs, &snap, &forest, 120);
+        render_frame(&snap, &mut vs, 120, 24);
+        assert_eq!(vs.focus, Focus::Graph);
     }
 }

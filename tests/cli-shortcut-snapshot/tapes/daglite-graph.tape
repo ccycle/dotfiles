@@ -8,5 +8,16 @@ prefix
 keys ctrl+g
 wait_screen 'Fix the login redirect' 30
 wait_screen 'Bump flake inputs' 30
-keys tab
+wait_screen '\[Enter\]Graph' 30
+keys down
 wait_screen 'Tree:2/2' 30
+keys up
+wait_screen 'Tree:1/2' 30
+keys down
+wait_screen 'Tree:2/2' 30
+keys enter
+wait_screen '\[Esc\]Trees' 30
+keys esc
+wait_screen '\[Enter\]Graph' 30
+keys enter
+wait_screen '\[Esc\]Trees' 30
