@@ -12,7 +12,10 @@ if [[ ${1-} == --deliver ]]; then
     "$herdr" notification show "Prompt not sent to top" --body "$1 (text kept in $file.failed)" --sound request
     exit 1
   }
-  pane=$("$(dirname "$0")/open-top.sh" --background 2>"$file.log") || fail "could not start a new top agent"
+  pane=$("$(dirname "$0")/open-top.sh" --background 2>"$file.log") || {
+    [[ -n $pane ]] && grep -q '"agent_not_ready"' "$file.log" || fail "could not start a new top agent"
+    "$herdr" agent wait "$pane" --until idle --timeout 300000 >>"$file.log" 2>&1 || fail "new top agent in $pane did not become ready"
+  }
   out=$("$herdr" agent prompt "$pane" "$(<"$file")" 2>&1) || fail "$out"
   rm "$file" "$file.log"
   exit 0

@@ -24,11 +24,14 @@ while [ -e "$HOLD" ]; do sleep 0.1; done
 echo "open-top $*" >>"$CALLS"
 rmdir "$CALLS.busy" 2>/dev/null
 echo w2:p1
+[ -z "${NOT_READY-}" ] || { echo '{"error":{"code":"agent_not_ready"}}' >&2; exit 1; }
 STUB
 cat >"$tmp/bin/herdr" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$CALLS"
 case $1 in notification) exit 0 ;; esac
+[ "$1 $2" != "agent prompt" ] || printf '%s' "$4" >"$CALLS.text"
+[ "$1 $2" != "agent wait" ] || [ -z "${STAYS_BLOCKED-}" ] || { echo timeout >&2; exit 1; }
 [ -z "${BLOCKED-}" ] || { echo agent_blocked >&2; exit 1; }
 echo '{"result":{}}'
 STUB
@@ -154,6 +157,28 @@ pkill -9 -f -- "--deliver $unsent"
 rm "$HOLD"
 run "$esc"
 check "a killed delivery is reported" grep -qF "$unsent" <<<"$out"
+
+deliver() {
+  : >"$CALLS"
+  rm -f "$CALLS.text" "$unsent"/*
+  printf '%s\n' "$1" >"$unsent/prompt.test00"
+  "$tmp/bin/prompt-top.sh" --deliver "$unsent/prompt.test00"
+}
+for text in '--help' '-x' '--' '--wait now' '[[root]] key = "v"' "it's \\n a \\path" 'echo $HOME ${x} $(id)' 'run `date`' 'wow!! !$' $'line 1\n\nline 3' '日本語のプロンプト：テスト' $'[[hosts]]\nname = "日本"\npath = \'C:\\tmp\''; do
+  deliver "$text"
+  check "text reaches herdr agent prompt unchanged: $text" eval '[ "$(cat "$CALLS.text")" = "$text" ]'
+done
+
+NOT_READY=1 deliver 'after a slow start'
+check "a top agent not ready at start is waited on, then prompted" eval '[ "$(cat "$CALLS")" = "open-top --background
+agent wait w2:p1 --until idle --timeout 300000
+agent prompt w2:p1 after a slow start" ]'
+check "the waited-on prompt is not kept" [ -z "$(compgen -G "$unsent/prompt.*")" ]
+
+NOT_READY=1 STAYS_BLOCKED=1 deliver 'never ready'
+check "a top agent that never becomes ready is not prompted" bash -c '! grep -q "^agent prompt" "$0"' "$CALLS"
+check "never-ready: failure is notified" grep -q '^notification show .*did not become ready' "$CALLS"
+check "never-ready: text is kept" grep -qx 'never ready' "$unsent"/prompt.test00.failed
 
 rm -f "$unsent"/*
 HERDR_BIN_PATH= run 'idea' "$enter"

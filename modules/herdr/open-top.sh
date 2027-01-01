@@ -30,8 +30,8 @@ name=$(jq -r '[.result.agents[].name] as $used
   | first(("top", "top-\(range(2; infinite))") | select(. as $n | $used | index($n) | not))' <<<"$agents")
 start() { "$herdr" agent start "$name" --kind "$top_kind" --pane "$pane" -- "${top_args[@]}"; }
 if [ -n "$background" ]; then
-  start >&2
   echo "$pane"
+  start >&2
 else
   start
 fi
