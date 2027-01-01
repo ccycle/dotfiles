@@ -177,6 +177,7 @@ dependencies = [
  "clap",
  "daglite-core",
  "herdr-pr-state",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",

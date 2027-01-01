@@ -337,6 +337,7 @@ pub fn pane(store: &Store) -> Result<(), String> {
         "--preview-window=right,50%,wrap".into(),
         format!("--bind=start:{reload}"),
         format!("--bind=change:{reload}"),
+        format!("--bind=resize:{reload}"),
         format!("--bind={DEFER_KEY}:execute-silent({me} issue defer {{1}})+{reload}"),
     ];
     let fzf = Command::new("fzf")

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::process::{Command, Stdio};
 
 use unicode_width::UnicodeWidthChar;
@@ -1639,6 +1640,73 @@ pub fn render_once(
     Ok(())
 }
 
+struct ResizeSignal {
+    mask_while_waiting: libc::sigset_t,
+    mask_before: libc::sigset_t,
+}
+
+enum Wake {
+    Input,
+    Resize,
+}
+
+extern "C" fn interrupt_the_wait(_: libc::c_int) {}
+
+impl ResizeSignal {
+    fn block() -> io::Result<Self> {
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = interrupt_the_wait as extern "C" fn(libc::c_int) as usize;
+            let mut winch: libc::sigset_t = std::mem::zeroed();
+            let mut mask_before: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut winch);
+            libc::sigaddset(&mut winch, libc::SIGWINCH);
+            if libc::sigaction(libc::SIGWINCH, &action, std::ptr::null_mut()) != 0
+                || libc::pthread_sigmask(libc::SIG_BLOCK, &winch, &mut mask_before) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let mut mask_while_waiting = mask_before;
+            libc::sigdelset(&mut mask_while_waiting, libc::SIGWINCH);
+            Ok(Self {
+                mask_while_waiting,
+                mask_before,
+            })
+        }
+    }
+
+    fn wait(&self, input: &impl AsRawFd) -> io::Result<Wake> {
+        let fd = input.as_raw_fd();
+        let ready = unsafe {
+            let mut readable: libc::fd_set = std::mem::zeroed();
+            libc::FD_SET(fd, &mut readable);
+            libc::pselect(
+                fd + 1,
+                &mut readable,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                &self.mask_while_waiting,
+            )
+        };
+        if ready >= 0 {
+            return Ok(Wake::Input);
+        }
+        match io::Error::last_os_error() {
+            e if e.kind() == io::ErrorKind::Interrupted => Ok(Wake::Resize),
+            e => Err(e),
+        }
+    }
+}
+
+impl Drop for ResizeSignal {
+    fn drop(&mut self) {
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_SETMASK, &self.mask_before, std::ptr::null_mut());
+        }
+    }
+}
+
 fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
     let mut first = [0u8; 1];
     match tty_in.read(&mut first) {
@@ -1673,6 +1741,7 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
         .map_err(|e| format!("open /dev/tty: {e}"))?;
     let mut out = io::stdout();
     let _raw = RawModeGuard::enter();
+    let resize = ResizeSignal::block().map_err(|e| format!("watch SIGWINCH: {e}"))?;
     let _ = write!(out, "\x1b[?1049h\x1b[?25l");
     let _ = out.flush();
 
@@ -1695,6 +1764,11 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
         let _ = write!(out, "\x1b[H\x1b[2J{}", frame.replace('\n', "\r\n"));
         let _ = out.flush();
 
+        match resize.wait(&tty_in) {
+            Ok(Wake::Input) => {}
+            Ok(Wake::Resize) => continue,
+            Err(e) => break Err(format!("wait for key: {e}")),
+        }
         let key = match read_key(&mut tty_in) {
             Ok(Some(k)) => k,
             Ok(None) => break Ok(()),
@@ -2131,6 +2205,16 @@ mod tests {
         let (after, layout) = selected_tree(&snap, &forest, &mut vs, cw);
         assert_ne!(before, after);
         assert!(layout.nodes.iter().all(|n| n.id == "d7" || n.id == "d8"));
+    }
+
+    #[test]
+    fn a_resize_before_or_during_the_wait_wakes_it_and_input_still_does() {
+        let (input, mut keyboard) = io::pipe().unwrap();
+        let resize = ResizeSignal::block().unwrap();
+        unsafe { libc::raise(libc::SIGWINCH) };
+        assert!(matches!(resize.wait(&input), Ok(Wake::Resize)));
+        keyboard.write_all(b"q").unwrap();
+        assert!(matches!(resize.wait(&input), Ok(Wake::Input)));
     }
 
     #[test]
