@@ -102,6 +102,7 @@ pub struct HerdrTools {
     workspaces: Arc<WorkspacesFile>,
     scripts: Arc<ScriptPaths>,
     shell: Arc<ShellConfig>,
+    forgejo_token_file: Arc<PathBuf>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -264,6 +265,23 @@ pub struct CommitPrReq {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct MergePrReq {
+    #[schemars(description = "Registered workspace name")]
+    workspace: String,
+    #[schemars(description = WORKTREE_DESC)]
+    worktree: Option<String>,
+    #[schemars(description = "Pull request number to merge")]
+    pr_number: u64,
+    #[schemars(
+        description = "Optional expected head commit SHA (full or prefix); when set, refuses if the PR head moved"
+    )]
+    head_sha: Option<String>,
+    #[schemars(description = "Delete the head branch after merging (default: false)")]
+    delete_branch: Option<bool>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FjReq {
     #[schemars(description = "Registered workspace name")]
     workspace: String,
@@ -309,11 +327,13 @@ impl HerdrTools {
         workspaces: Arc<WorkspacesFile>,
         scripts: Arc<ScriptPaths>,
         shell: Arc<ShellConfig>,
+        forgejo_token_file: Arc<PathBuf>,
     ) -> Self {
         Self {
             workspaces,
             scripts,
             shell,
+            forgejo_token_file,
             tool_router: Self::tool_router(),
         }
     }
@@ -796,6 +816,76 @@ impl HerdrTools {
         );
         Ok(CallToolResult::success(vec![ContentBlock::text(format!(
             "Created PR #{number}: {url}\n{contents}\n\n{report}"
+        ))]))
+    }
+
+    #[tool(
+        description = "Merge an open Forgejo pull request using fast-forward-only via the Forgejo API (requires head to be fast-forwardable onto base; rebase first if needed).",
+        annotations(read_only_hint = false, destructive_hint = true)
+    )]
+    async fn merge_forgejo_pr(
+        &self,
+        Parameters(req): Parameters<MergePrReq>,
+    ) -> Result<CallToolResult, McpError> {
+        validate_merge_pr_req(&req)?;
+        let (path, _) = self
+            .resolve_root(&req.workspace, req.worktree.as_deref())
+            .await?;
+        let origin_url = run_checked(
+            command(&path, "git", ["config", "--get", "remote.origin.url"]),
+            "git config",
+            Duration::from_secs(10),
+        )
+        .await?;
+        let (host, repo) = forgejo_host_repo(origin_url.trim()).ok_or_else(|| {
+            McpError::invalid_params(
+                format!(
+                    "origin is not https://<host>/<owner>/<repo>: {}",
+                    origin_url.trim()
+                ),
+                None,
+            )
+        })?;
+        let token = read_forgejo_token(&self.forgejo_token_file).await?;
+        let api_base = format!("https://{host}/api/v1/repos/{repo}");
+        let merged = execute_merge_forgejo_pr(&api_base, &req, |method, url, body| {
+            let path = path.clone();
+            let token = token.clone();
+            async move { forgejo_api_request(&path, &token, method, &url, body.as_deref()).await }
+        })
+        .await?;
+
+        let url = format!("https://{host}/{repo}/pulls/{}", req.pr_number);
+        let path_str = path.to_string_lossy().into_owned();
+        let sync_note = run_checked(
+            command(
+                &path,
+                "herdr-attachments",
+                ["sync", "--force", "--cwd", &path_str],
+            ),
+            "herdr-attachments sync",
+            Duration::from_secs(15),
+        )
+        .await
+        .map_or_else(
+            |e| format!("herdr-attachments not synced: {}", e.message),
+            |_| "herdr-attachments synced".into(),
+        );
+        tracing::info!(
+            workspace = %req.workspace,
+            worktree = ?req.worktree,
+            pr_number = req.pr_number,
+            host = %host,
+            repo = %repo,
+            base_ref = %merged.base_ref,
+            head_ref = %merged.head_ref,
+            head_sha = %merged.head_sha,
+            delete_branch = req.delete_branch.unwrap_or(false),
+            "merge_forgejo_pr completed"
+        );
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "Merged PR #{} ({} -> {}) via fast-forward-only at {}: {url}\n{sync_note}",
+            req.pr_number, merged.head_ref, merged.base_ref, merged.head_sha
         ))]))
     }
 
@@ -1814,6 +1904,229 @@ async fn run_checked(mut cmd: Command, label: &str, timeout: Duration) -> Result
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct MergedPrInfo {
+    head_sha: String,
+    head_ref: String,
+    base_ref: String,
+}
+
+fn validate_merge_pr_req(req: &MergePrReq) -> Result<(), McpError> {
+    if req.pr_number == 0 {
+        return Err(McpError::invalid_params("pr_number must be >= 1", None));
+    }
+    if let Some(sha) = &req.head_sha {
+        let ok = (7..=40).contains(&sha.len()) && sha.chars().all(|c| c.is_ascii_hexdigit());
+        if !ok {
+            return Err(McpError::invalid_params(
+                format!("head_sha must be 7..=40 hex characters: {sha:?}"),
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn read_forgejo_token(path: &Path) -> Result<String, McpError> {
+    let raw = tokio::fs::read_to_string(path).await.map_err(|e| {
+        McpError::internal_error(
+            format!("failed reading forgejo token {}: {e}", path.display()),
+            None,
+        )
+    })?;
+    let token = raw.trim_end_matches(&['\r', '\n'][..]).to_string();
+    if token.is_empty() {
+        return Err(McpError::internal_error(
+            format!("forgejo token file {} is empty", path.display()),
+            None,
+        ));
+    }
+    if token.contains(['"', '\r', '\n']) {
+        return Err(McpError::internal_error(
+            "forgejo token contains invalid header characters",
+            None,
+        ));
+    }
+    Ok(token)
+}
+
+async fn forgejo_api_request(
+    cwd: &Path,
+    token: &str,
+    method: &str,
+    url: &str,
+    json_body: Option<&str>,
+) -> Result<(u16, String), McpError> {
+    let mut cmd = Command::new("curl");
+    cmd.current_dir(cwd)
+        .args(["-sS", "-K", "-", "-w", "\n%{http_code}", "-X", method])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(body) = json_body {
+        cmd.args(["-H", "Content-Type: application/json", "--data-raw", body]);
+    }
+    cmd.arg(url);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| McpError::internal_error(format!("curl failed to start: {e}"), None))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let cfg = format!("header = \"Authorization: token {token}\"\n");
+        stdin.write_all(cfg.as_bytes()).await.map_err(|e| {
+            McpError::internal_error(format!("failed writing curl auth config: {e}"), None)
+        })?;
+        drop(stdin);
+    }
+    let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
+        .await
+        .map_err(|_| McpError::internal_error(format!("curl {method} {url} timed out"), None))?
+        .map_err(|e| McpError::internal_error(format!("curl {method} {url} failed: {e}"), None))?;
+    if !out.status.success() {
+        return Err(McpError::internal_error(
+            format!(
+                "curl {method} {url} failed ({}): {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
+            ),
+            None,
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let (body, code_str) = stdout.rsplit_once('\n').ok_or_else(|| {
+        McpError::internal_error(
+            format!("curl {method} {url} produced unexpected output"),
+            None,
+        )
+    })?;
+    let status: u16 = code_str.trim().parse().map_err(|e| {
+        McpError::internal_error(
+            format!("curl {method} {url} returned invalid HTTP status {code_str:?}: {e}"),
+            None,
+        )
+    })?;
+    Ok((status, body.to_string()))
+}
+
+async fn execute_merge_forgejo_pr<F, Fut>(
+    api_base: &str,
+    req: &MergePrReq,
+    mut call: F,
+) -> Result<MergedPrInfo, McpError>
+where
+    F: FnMut(&'static str, String, Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(u16, String), McpError>>,
+{
+    let pr_url = format!("{api_base}/pulls/{}", req.pr_number);
+    let (status, body) = call("GET", pr_url.clone(), None).await?;
+    if status != 200 {
+        return Err(McpError::internal_error(
+            format!(
+                "GET PR #{} failed (HTTP {status}): {}",
+                req.pr_number,
+                body.trim()
+            ),
+            None,
+        ));
+    }
+    let pr: Value = serde_json::from_str(&body).map_err(|e| {
+        McpError::internal_error(format!("invalid PR JSON for #{}: {e}", req.pr_number), None)
+    })?;
+    if pr.get("merged").and_then(Value::as_bool) == Some(true) {
+        return Err(McpError::invalid_params(
+            format!("PR #{} is already merged", req.pr_number),
+            None,
+        ));
+    }
+    let state = pr.get("state").and_then(Value::as_str).unwrap_or("unknown");
+    if state != "open" {
+        return Err(McpError::invalid_params(
+            format!("PR #{} is not open (state: {state})", req.pr_number),
+            None,
+        ));
+    }
+    if pr.get("draft").and_then(Value::as_bool) == Some(true) {
+        return Err(McpError::invalid_params(
+            format!("PR #{} is a draft", req.pr_number),
+            None,
+        ));
+    }
+    let head_sha = pr
+        .pointer("/head/sha")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            McpError::internal_error(
+                format!("PR #{} response missing head.sha", req.pr_number),
+                None,
+            )
+        })?
+        .to_string();
+    let head_ref = pr
+        .pointer("/head/ref")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let base_ref = pr
+        .pointer("/base/ref")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    if let Some(expected) = &req.head_sha
+        && !head_sha
+            .to_ascii_lowercase()
+            .starts_with(&expected.to_ascii_lowercase())
+    {
+        return Err(McpError::invalid_params(
+            format!(
+                "PR #{} head SHA is {head_sha}, does not match expected {expected}",
+                req.pr_number
+            ),
+            None,
+        ));
+    }
+
+    let merge_url = format!("{pr_url}/merge");
+    let merge_body = serde_json::json!({
+        "Do": "fast-forward-only",
+        "head_commit_id": head_sha,
+        "delete_branch_after_merge": req.delete_branch.unwrap_or(false),
+    })
+    .to_string();
+    let (merge_status, merge_resp) = call("POST", merge_url, Some(merge_body)).await?;
+    if !(200..300).contains(&merge_status) {
+        return Err(McpError::internal_error(
+            format!(
+                "Forgejo rejected fast-forward-only merge of PR #{} (HTTP {merge_status}): {}",
+                req.pr_number,
+                merge_resp.trim()
+            ),
+            None,
+        ));
+    }
+
+    let (verify_status, verify_body) = call("GET", pr_url, None).await?;
+    let verified = verify_status == 200
+        && serde_json::from_str::<Value>(&verify_body)
+            .ok()
+            .and_then(|v| v.get("merged").and_then(Value::as_bool))
+            == Some(true);
+    if !verified {
+        return Err(McpError::internal_error(
+            format!(
+                "Forgejo accepted merge of PR #{} but post-merge check did not confirm merged=true (HTTP {verify_status})",
+                req.pr_number
+            ),
+            None,
+        ));
+    }
+    Ok(MergedPrInfo {
+        head_sha,
+        head_ref,
+        base_ref,
+    })
+}
+
 fn patch_touches_git_dir(diff: &str) -> bool {
     diff.lines().any(|line| {
         if let Some(rest) = line
@@ -1977,7 +2290,12 @@ mod tests {
         };
         let fx = Fixture {
             base,
-            tools: HerdrTools::new(Arc::new(workspaces), Arc::new(scripts), Arc::new(shell)),
+            tools: HerdrTools::new(
+                Arc::new(workspaces),
+                Arc::new(scripts),
+                Arc::new(shell),
+                Arc::new(PathBuf::from("/nonexistent/agent-forgejo-token")),
+            ),
         };
         fx.write_workspaces(&[("demo", "repo")]);
         fx
@@ -2841,5 +3159,161 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn merge_forgejo_pr_validates_inputs_and_enforces_fast_forward_only() {
+        assert!(
+            validate_merge_pr_req(&MergePrReq {
+                workspace: "demo".into(),
+                worktree: None,
+                pr_number: 0,
+                head_sha: None,
+                delete_branch: None,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_merge_pr_req(&MergePrReq {
+                workspace: "demo".into(),
+                worktree: None,
+                pr_number: 1,
+                head_sha: Some("not-hex!".into()),
+                delete_branch: None,
+            })
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<MergePrReq>(serde_json::json!({
+                "workspace": "demo",
+                "pr_number": 1,
+                "method": "squash"
+            }))
+            .is_err()
+        );
+
+        let req = MergePrReq {
+            workspace: "demo".into(),
+            worktree: None,
+            pr_number: 42,
+            head_sha: Some("abcdef1".into()),
+            delete_branch: Some(true),
+        };
+        let err = execute_merge_forgejo_pr(
+            "https://forgejo.test/api/v1/repos/o/r",
+            &req,
+            |_, _, _| async {
+                Ok((
+                    200,
+                    serde_json::json!({
+                        "merged": false,
+                        "state": "open",
+                        "draft": true,
+                        "head": {"sha": "abcdef1234567", "ref": "feat"},
+                        "base": {"ref": "main"}
+                    })
+                    .to_string(),
+                ))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("draft"), "{}", err.message);
+
+        let err = execute_merge_forgejo_pr(
+            "https://forgejo.test/api/v1/repos/o/r",
+            &req,
+            |_, _, _| async {
+                Ok((
+                    200,
+                    serde_json::json!({
+                        "merged": true,
+                        "state": "closed",
+                        "draft": false,
+                        "head": {"sha": "abcdef1234567", "ref": "feat"},
+                        "base": {"ref": "main"}
+                    })
+                    .to_string(),
+                ))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("already merged"), "{}", err.message);
+
+        let err = execute_merge_forgejo_pr(
+            "https://forgejo.test/api/v1/repos/o/r",
+            &req,
+            |_, _, _| async {
+                Ok((
+                    200,
+                    serde_json::json!({
+                        "merged": false,
+                        "state": "open",
+                        "draft": false,
+                        "head": {"sha": "9999999999999", "ref": "feat"},
+                        "base": {"ref": "main"}
+                    })
+                    .to_string(),
+                ))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.message.contains("does not match"), "{}", err.message);
+
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let calls_ref = calls.clone();
+        let info = execute_merge_forgejo_pr(
+            "https://forgejo.test/api/v1/repos/o/r",
+            &req,
+            move |method, url, body| {
+                let calls = calls_ref.clone();
+                async move {
+                    let idx = {
+                        let mut g = calls.lock().unwrap();
+                        g.push((method.to_string(), url.clone(), body.clone()));
+                        g.len()
+                    };
+                    match idx {
+                        1 => Ok((
+                            200,
+                            serde_json::json!({
+                                "merged": false,
+                                "state": "open",
+                                "draft": false,
+                                "head": {"sha": "abcdef1234567890", "ref": "feat-x"},
+                                "base": {"ref": "main"}
+                            })
+                            .to_string(),
+                        )),
+                        2 => Ok((200, String::new())),
+                        3 => Ok((200, serde_json::json!({"merged": true}).to_string())),
+                        _ => panic!("unexpected call {idx}"),
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            info,
+            MergedPrInfo {
+                head_sha: "abcdef1234567890".into(),
+                head_ref: "feat-x".into(),
+                base_ref: "main".into(),
+            }
+        );
+        let recorded = calls.lock().unwrap();
+        assert_eq!(recorded.len(), 3);
+        assert_eq!(recorded[1].0, "POST");
+        assert_eq!(
+            recorded[1].1,
+            "https://forgejo.test/api/v1/repos/o/r/pulls/42/merge"
+        );
+        let payload: Value = serde_json::from_str(recorded[1].2.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["Do"], "fast-forward-only");
+        assert_eq!(payload["head_commit_id"], "abcdef1234567890");
+        assert_eq!(payload["delete_branch_after_merge"], true);
     }
 }

@@ -27,6 +27,7 @@ pub struct AppConfig {
     pub workspaces: workspaces::WorkspacesFile,
     pub scripts: tools::ScriptPaths,
     pub shell: tools::ShellConfig,
+    pub forgejo_token_file: PathBuf,
 }
 
 #[derive(Clone)]
@@ -95,6 +96,7 @@ async fn main() -> anyhow::Result<()> {
     let session_store_path = read_required_abs_path("MCP_SESSION_STORE_PATH")?;
     let workspaces_path = read_required_abs_path("HERDR_WORKSPACES_FILE")?;
     let home = read_required_abs_path("HOME")?;
+    let forgejo_token_file = read_required_abs_path("MCP_FORGEJO_TOKEN_FILE")?;
     let scripts = tools::ScriptPaths {
         dispatch: read_required_abs_path("HERDR_DISPATCH_SCRIPT")?,
         signing_ready: read_required_abs_path("FORGEJO_SIGNING_READY_SCRIPT")?,
@@ -124,6 +126,7 @@ async fn main() -> anyhow::Result<()> {
             workspaces,
             scripts,
             shell,
+            forgejo_token_file,
         }),
         oauth: Arc::new(RwLock::new(oauth_store)),
         sessions: Arc::new(session_store::FileSessionStore::load_or_init(
@@ -155,6 +158,7 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
     let workspaces_arc = Arc::new(state.config.workspaces.clone());
     let scripts_arc = Arc::new(state.config.scripts.clone());
     let shell_arc = Arc::new(state.config.shell.clone());
+    let forgejo_token_file_arc = Arc::new(state.config.forgejo_token_file.clone());
     let mut allowed_hosts = vec![
         "localhost".to_string(),
         "127.0.0.1".to_string(),
@@ -178,6 +182,7 @@ fn build_router_with_access_log(state: AppState, access_log: AccessLogSink) -> R
                 workspaces_arc.clone(),
                 scripts_arc.clone(),
                 shell_arc.clone(),
+                forgejo_token_file_arc.clone(),
             ))
         },
         session_manager.into(),
@@ -346,6 +351,7 @@ mod tests {
                     enabled: false,
                     denied_paths: Vec::new(),
                 },
+                forgejo_token_file: "/nonexistent/agent-forgejo-token".into(),
             }),
             oauth: Arc::new(RwLock::new(oauth::OAuthStore::new_ephemeral(
                 dir.join("oauth-state.json"),
@@ -971,7 +977,7 @@ mod tests {
         let list_msgs = sse_json_messages(std::str::from_utf8(&list_body).unwrap());
         assert_eq!(list_msgs.len(), 1, "{list_msgs:?}");
         let tools = list_msgs[0]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 16);
 
         let schemas = serde_json::Value::Array(tools.clone()).to_string();
         for banned in ["$defs", "$ref", "$schema", "anyOf", "oneOf", "uint"] {
@@ -1046,6 +1052,21 @@ mod tests {
         assert_eq!(
             by_name("run_fj")["inputSchema"]["required"],
             serde_json::json!(["workspace", "args"])
+        );
+        let merge_pr = by_name("merge_forgejo_pr");
+        assert_eq!(merge_pr["annotations"]["destructiveHint"], true);
+        assert_eq!(merge_pr["annotations"]["readOnlyHint"], false);
+        assert_eq!(
+            merge_pr["inputSchema"]["required"],
+            serde_json::json!(["workspace", "pr_number"])
+        );
+        assert_eq!(
+            merge_pr["inputSchema"]["properties"]["pr_number"]["type"],
+            "integer"
+        );
+        assert_eq!(
+            merge_pr["inputSchema"]["properties"]["delete_branch"]["type"],
+            "boolean"
         );
 
         let _ = std::fs::remove_dir_all(dir);
