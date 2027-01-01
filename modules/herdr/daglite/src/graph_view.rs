@@ -778,6 +778,46 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
                 color,
             ));
         }
+        // Section: Completion criteria
+        let source = std::iter::successors(Some(issue), |i| {
+            i.parent.as_ref().and_then(|p| state.issues.get(p))
+        })
+        .find(|i| !i.completion_criteria.is_empty());
+        if let Some(source) = source {
+            lines.push(String::new());
+            let heading = if std::ptr::eq(source, issue) {
+                "完了条件 (Done when)".into()
+            } else {
+                format!("完了条件 (親: {})", source.title)
+            };
+            lines.push(section_heading(&heading, w, color));
+            for c in &source.completion_criteria {
+                let (tag, tag_ansi) = match c.verdict {
+                    Some(Verdict::Verified) => ("[✓ VERIFIED]", "\x1b[1;32m"),
+                    Some(Verdict::NotVerified) => ("[✗ FAILED  ]", "\x1b[1;31m"),
+                    Some(Verdict::Inconclusive) => ("[? INCONCL ]", "\x1b[1;33m"),
+                    None if c.human => ("[! HUMAN   ]", "\x1b[1;33m"),
+                    None => ("[○ PENDING ]", "\x1b[90m"),
+                };
+                let prefix = format!("  {} ", wrap_ansi(tag, tag_ansi, color));
+                let text_w = w.saturating_sub(16);
+                let wrapped = wrap_text(&c.text, text_w.max(12));
+                if let Some((first, rest)) = wrapped.split_first() {
+                    lines.push(format!("{prefix}{first}"));
+                    for r in rest {
+                        lines.push(format!("                {r}"));
+                    }
+                }
+                if let Some(cmd) = &c.check {
+                    lines.push(wrap_ansi(
+                        &pad_or_trim(&format!("                cmd: {cmd}"), w),
+                        "\x1b[90m",
+                        color,
+                    ));
+                }
+            }
+        }
+
         if let Some(desc) = &issue.description {
             lines.push(String::new());
             for dline in wrap_text(desc, w.saturating_sub(4)) {
@@ -837,37 +877,6 @@ fn render_detail(state: &State, view_state: &mut ViewState, w: usize, h: usize) 
         }
         if let Some(due) = &issue.due_date {
             lines.push(kv_line("Due", due, "\x1b[33m", w, color));
-        }
-
-        // Section: Completion criteria
-        if !issue.completion_criteria.is_empty() {
-            lines.push(String::new());
-            lines.push(section_heading("完了条件 (Done when)", w, color));
-            for c in &issue.completion_criteria {
-                let (tag, tag_ansi) = match c.verdict {
-                    Some(Verdict::Verified) => ("[✓ VERIFIED]", "\x1b[1;32m"),
-                    Some(Verdict::NotVerified) => ("[✗ FAILED  ]", "\x1b[1;31m"),
-                    Some(Verdict::Inconclusive) => ("[? INCONCL ]", "\x1b[1;33m"),
-                    None if c.human => ("[! HUMAN   ]", "\x1b[1;33m"),
-                    None => ("[○ PENDING ]", "\x1b[90m"),
-                };
-                let prefix = format!("  {} ", wrap_ansi(tag, tag_ansi, color));
-                let text_w = w.saturating_sub(16);
-                let wrapped = wrap_text(&c.text, text_w.max(12));
-                if let Some((first, rest)) = wrapped.split_first() {
-                    lines.push(format!("{prefix}{first}"));
-                    for r in rest {
-                        lines.push(format!("                {r}"));
-                    }
-                }
-                if let Some(cmd) = &c.check {
-                    lines.push(wrap_ansi(
-                        &pad_or_trim(&format!("                cmd: {cmd}"), w),
-                        "\x1b[90m",
-                        color,
-                    ));
-                }
-            }
         }
 
         // Section: Asks
@@ -1677,5 +1686,72 @@ mod tests {
         assert!(frame.contains("── 完了条件 (Done when)"), "{frame}");
         assert!(frame.contains("[! HUMAN   ]"), "{frame}");
         assert!(frame.contains("認証方式の選定"), "{frame}");
+    }
+
+    fn issue_event(id: &str, parent: Option<&str>, description: &str, criteria: &[&str]) -> Event {
+        Event {
+            id: id.into(),
+            ts: id.into(),
+            by: By::Human,
+            body: Body::IssueCreated {
+                requested_by: Requester::Human,
+                completion_criteria: criteria
+                    .iter()
+                    .map(|text| Criterion {
+                        text: (*text).into(),
+                        check: None,
+                        human: false,
+                    })
+                    .collect(),
+                fields: IssueFields {
+                    title: Some(format!("title-{id}")),
+                    description: Some(description.into()),
+                    parent: parent.map(Into::into),
+                    ..IssueFields::default()
+                },
+            },
+        }
+    }
+
+    fn detail_frame(events: &[Event], selected: &str) -> String {
+        let state = State::fold(events).expect("events fold cleanly");
+        let mut vs = ViewState {
+            selected: Some(selected.into()),
+            detail_open: true,
+            collapse_done: false,
+            color: false,
+            ..ViewState::default()
+        };
+        render_frame(&state, &mut vs, 60, 20)
+    }
+
+    #[test]
+    fn detail_view_shows_criteria_on_first_screen_despite_long_description() {
+        let long = "長い説明文。".repeat(150);
+        let events = [issue_event(
+            "top",
+            None,
+            &long,
+            &["first-check", "second-check"],
+        )];
+        let frame = detail_frame(&events, "top");
+        println!("{frame}");
+        assert!(frame.contains("── 完了条件 (Done when)"), "{frame}");
+        assert!(frame.contains("[○ PENDING ] first-check"), "{frame}");
+        assert!(frame.contains("[○ PENDING ] second-check"), "{frame}");
+    }
+
+    #[test]
+    fn detail_view_shows_nearest_ancestor_criteria_for_sub_issue() {
+        let events = [
+            issue_event("top", None, "top", &["top-check"]),
+            issue_event("mid", Some("top"), "mid", &[]),
+            issue_event("leaf", Some("mid"), "leaf", &[]),
+        ];
+        let frame = detail_frame(&events, "leaf");
+        println!("{frame}");
+        assert!(frame.contains("── 完了条件 (親: title-top)"), "{frame}");
+        assert!(frame.contains("[○ PENDING ] top-check"), "{frame}");
+        assert!(!frame.contains("(Done when)"), "{frame}");
     }
 }
