@@ -3,8 +3,8 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--priority p0..p3] [--summary <text>] [--allow-overlap]
-       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--priority p0..p3] [--summary <text>] [--allow-overlap]
+Usage: dispatch.sh --name <branch> --prompt-file <path> --base <ref> --kind <kind> [--model <id>] [--priority p0..p3] [--issue <id>] [--summary <text>] [--allow-overlap]
+       dispatch.sh --name <branch> --prompt-file <path> --base <ref> --weight light|heavy [--priority p0..p3] [--issue <id>] [--summary <text>] [--allow-overlap]
        dispatch.sh --into <branch> --prompt-file <path>
 
 Create a herdr worktree on a new branch <branch> cut from <ref>, start a
@@ -32,6 +32,11 @@ from them.
                    the remaining agent quota in the local Prometheus; prints
                    each candidate's quota to stderr.
   --priority <p>   daglite issue priority (p0..p3); daglite's default when omitted.
+  --issue <id>     Link the worktree to this existing daglite issue instead of
+                   registering a new one, e.g. a follow-up issue created with
+                   `daglite issue add --blocked-by` that has just become ready.
+                   The prompt then needs no "Done when:" list: the issue has
+                   its checks already.
   --summary <text> Optional one-line summary recorded in herdr-attachments.
   --allow-overlap  Create the worktree even when the prompt names a file another
                    open, unmerged worktree's branch changes since --base. Without it,
@@ -52,7 +57,7 @@ die() {
   exit 1
 }
 
-name='' prompt_file='' base='' kind='' model='' into='' summary='' weight='' allow_overlap='' priority=''
+name='' issue_id='' prompt_file='' base='' kind='' model='' into='' summary='' weight='' allow_overlap='' priority=''
 while [ $# -gt 0 ]; do
   case "$1" in
   --name) name=${2:?--name needs a value} ;;
@@ -64,6 +69,7 @@ while [ $# -gt 0 ]; do
   --summary) summary=${2:?--summary needs a value} ;;
   --weight) weight=${2:?--weight needs a value} ;;
   --priority) priority=${2:?--priority needs a value} ;;
+  --issue) issue_id=${2:?--issue needs a value} ;;
   --allow-overlap)
     allow_overlap=1
     shift
@@ -207,7 +213,9 @@ first_paragraph() {
 }
 
 issue_args=()
-if command -v daglite >/dev/null 2>&1; then
+if [ -n "$issue_id" ]; then
+  command -v daglite >/dev/null 2>&1 || die "--issue needs daglite, which is not installed"
+elif command -v daglite >/dev/null 2>&1; then
   while IFS= read -r item; do
     issue_args+=(--check "$item")
   done < <(done_when_items)
@@ -235,13 +243,17 @@ pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created_json")
 ws_id=$(jq -r '.result.workspace.workspace_id // empty' <<<"$created_json")
 
 issue=''
-if [ ${#issue_args[@]} -gt 0 ]; then
+if [ -n "$issue_id" ] || [ ${#issue_args[@]} -gt 0 ]; then
   [ -n "$ws_id" ] || die "herdr worktree create returned no workspace id; the issue of $name is not registered"
   worktree_path=$(jq -er '.result.worktree.path' <<<"$created_json") ||
     die "herdr worktree create returned no worktree path; the issue of $name is not registered"
   repo_key=$(git -C "$main_checkout" rev-parse --path-format=absolute --git-common-dir)
-  issue=$(daglite issue add "${issue_args[@]}" --worktree-path "$worktree_path" \
-    --repository "$repo_key" --branch "$name" --workspace "$ws_id") &&
+  link_args=(--worktree-path "$worktree_path" --repository "$repo_key" --branch "$name" --workspace "$ws_id")
+  if [ -n "$issue_id" ]; then
+    daglite issue edit "$issue_id" ${priority:+--priority "$priority"} "${link_args[@]}" >/dev/null && issue=$issue_id
+  else
+    issue=$(daglite issue add "${issue_args[@]}" "${link_args[@]}")
+  fi &&
     daglite observe worktree --issue "$issue" true >/dev/null ||
     die "daglite could not register the issue of $name; its worktree exists in pane $pane_id but no agent was started"
   prompt+=$(printf '\n\nYour daglite issue is %s. Before you start, split your work into sub-issues, one per step, with `daglite issue add --parent %s --title <step>`; mark each with `daglite issue start <id>` when you begin it and `daglite issue close <id>` when it is finished.' "$issue" "$issue")

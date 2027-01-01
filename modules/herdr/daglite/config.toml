@@ -3,3 +3,6 @@ cli = "fj"
 
 [forges."github.com"]
 cli = "gh"
+
+[coordinator]
+target = "top"

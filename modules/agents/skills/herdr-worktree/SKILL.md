@@ -149,11 +149,12 @@ For each task, after writing the prompt file, run from the current directory:
 
 ```bash
 ~/.claude/skills/herdr-worktree/scripts/dispatch.sh --name <worktree-name> --prompt-file "$tmpfile" \
-  --base <base> (--kind <kind> [--model <id>] | --weight light|heavy) [--priority p0|p1|p2|p3]
+  --base <base> (--kind <kind> [--model <id>] | --weight light|heavy) [--priority p0|p1|p2|p3] [--issue <id>]
 ```
 
 `<base>` is the ref chosen in "Choosing the base".
 Pass `--priority` only when the user stated an urgency; daglite defaults to `p2`.
+Pass `--issue <id>` when the work already has a daglite issue, such as a follow-up registered with `daglite issue add --blocked-by <review issue>` that the coordinator reported as `ready=[...]`; without it, the dispatch registers a second issue and the first stays ready forever.
 
 When the user gave `--kind` (and optionally `--model`), pass them.
 Otherwise pass `--weight` and let `dispatch.sh` pick the agent and model from the remaining quota (`route.sh --help` has the rules):

@@ -153,10 +153,14 @@ check "the prompt gives the agent its issue id and asks for sub-issues" \
   bash -c "cd $repo && : >$tmp/log && $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/criteria >/dev/null &&
     grep -q 'Your daglite issue is I1' $tmp/log && grep -q 'daglite issue add --parent I1' $tmp/log &&
     grep -q 'daglite issue start' $tmp/log && grep -q 'daglite issue close' $tmp/log"
+echo "no criteria here" >"$tmp/no-criteria"
+check "--issue links the worktree to the existing issue and needs no Done when: list" \
+  bash -c "cd $repo && : >$tmp/log && : >$tmp/graph && $here/dispatch.sh --name x --base main --kind claude --issue F1 --prompt-file $tmp/no-criteria >/dev/null &&
+    grep -qx \"issue edit F1 --worktree-path /w/x --repository $(git -C $repo rev-parse --path-format=absolute --git-common-dir) --branch x --workspace w9\" $tmp/graph &&
+    ! grep -q 'issue add' $tmp/graph && grep -q 'Your daglite issue is F1' $tmp/log"
 check "--into neither registers an issue nor asks for sub-issues" \
   bash -c "cd $repo && : >$tmp/log && : >$tmp/graph && $here/dispatch.sh --into feat-a --prompt-file $tmp/criteria >/dev/null &&
     ! grep -q 'daglite issue' $tmp/log && ! grep -q . $tmp/graph"
-echo "no criteria here" >"$tmp/no-criteria"
 check "a prompt without a Done when: list is refused before anything is created" \
   bash -c "cd $repo && : >$tmp/start && ! $here/dispatch.sh --name x --base main --kind claude --prompt-file $tmp/no-criteria 2>$tmp/err >/dev/null &&
     grep -q 'no \"Done when:\" list' $tmp/err && ! grep -q . $tmp/start"
