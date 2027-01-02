@@ -81,3 +81,12 @@ It shares that hook, not a new one, so it needs no new `settings.json` entry (wh
 - `gh pr create --web` creates nothing, so the hook skips it; the open-pr skill keeps its manual sync after the browser step.
 - When the new PR cannot be read or recorded, the hook exits 2 so the agent sees the failure and can add the link by hand.
 - Limit: an `fj pr create` that targets a repository other than `origin` (`--repo`, or a `cd` elsewhere in the same command) records a wrong URL. The command line is not parsed for it, because the skill passes shell variables there.
+
+## Closing Question Guard
+
+[closing-question-guard.py](hooks/closing-question-guard.py) is a Stop hook that blocks a turn whose final text ends with a plain-text question and that made no AskUserQuestion call, because such a turn leaves the session waiting for a typed reply and herdr sessions piled up idle. The rule alone already existed in the ask-me-to-do skill and was not followed.
+
+- Precision over recall: a 2026-11 regex Stop hook for "not verified" phrases was dropped because about 30% of its hits were false positives. So only the last line of the last paragraph is read, code blocks, inline code, quoted strings, URLs, headings, quotes and table rows are ignored, and the line must end like a question to the user (Japanese `〜か？` forms, English questions starting with words such as Should, Do, Want). Replayed over the 934 turns of the 300 most recent transcripts on 2027-01-02, it flagged 48, all genuine closing questions.
+- `stop_hook_active` lets the second stop through, so a session where AskUserQuestion is unavailable ends after one reminder instead of looping.
+- Like [one-pr-guard.py](hooks/one-pr-guard.py), the settings.json wiring skips a missing script, because settings.json is deployed from the Nix store while hooks are read from the main checkout.
+- Limit: only Claude Code runs it; pi, opencode and Antigravity rely on the rule text.

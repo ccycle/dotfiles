@@ -94,6 +94,13 @@ Uncertainty alone never belongs here: it falls under "Proceed, then explain".
 - Changes to security-sensitive files (secrets, SSH config, GPG config, auth tokens).
 - After 3 failed attempts at the same subproblem, report what was tried and the leading hypothesis instead of continuing blindly (a progress checkpoint, not a block on reversible experiments).
 
+### Asking the user
+
+- Never end a turn with a question to the user in plain text.
+  Ask every question or decision request through the interactive question tool (AskUserQuestion), as the `ask-me-to-do` skill describes, so the user can answer with one click.
+  Only when that tool is unavailable, end with a numbered plain-text question.
+- This governs how to ask, not how often: reversible work is still done without asking, per "Proceed, then explain".
+
 ### Never
 
 - Retry the exact same failing approach more than once.

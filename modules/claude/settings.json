@@ -333,6 +333,16 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test ! -f $HOME/.claude/hooks/closing-question-guard.py || python3 $HOME/.claude/hooks/closing-question-guard.py"
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {

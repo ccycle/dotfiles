@@ -126,7 +126,8 @@ Act on the answer:
    covers it.
 2. Fetch the latest state before every decision-type question, and state
    it in the question.
-3. Every decision-type question goes through AskUserQuestion, readable
+3. Every question goes through AskUserQuestion, never as plain text at
+   the end of a turn, readable
    without the preceding conversation, with a recommended option first
    whenever you have one.
 4. Every delegated action is a concrete, minimal, copy-pasteable
