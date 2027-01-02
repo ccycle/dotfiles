@@ -976,9 +976,9 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
         if let Some(source) = source {
             lines.push(String::new());
             let heading = if std::ptr::eq(source, issue) {
-                "完了条件 (Checks)".into()
+                "Checks".into()
             } else {
-                format!("完了条件 (親: {})", source.title)
+                format!("Checks (parent: {})", source.title)
             };
             lines.push(section_heading(&heading, w, color));
             for c in &source.checks {
@@ -1023,7 +1023,7 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
         }
 
         lines.push(String::new());
-        lines.push(section_heading("概要", w, color));
+        lines.push(section_heading("Summary", w, color));
         if let Some(reason) = status.wait_reason() {
             lines.push(kv_line(
                 "Waiting for",
@@ -1095,7 +1095,7 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
             .collect();
         if !questions.is_empty() {
             lines.push(String::new());
-            lines.push(section_heading("質問 (Questions)", w, color));
+            lines.push(section_heading("Questions", w, color));
             for q in questions {
                 if let Some(ans) = &q.answer {
                     lines.push(wrap_ansi(
@@ -1128,7 +1128,7 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
                 .progress(id)
                 .map(|(d, t)| format!(" ({d}/{t})"))
                 .unwrap_or_default();
-            lines.push(section_heading(&format!("サブイシュー{prog}"), w, color));
+            lines.push(section_heading(&format!("Sub-issues{prog}"), w, color));
             for (cid, child) in children {
                 let cst = snap.status_of(cid);
                 let icon = status_icon(&cst);
@@ -1385,7 +1385,7 @@ pub fn render_frame(
                     .find(|q| q.issue_id == sel_id && q.answer.is_none())
                     .map(|q| q.prompt.as_str())
             })
-            .unwrap_or("Enter で詳細・完了条件を確認");
+            .unwrap_or("Enter: details and checks");
         out.push_str(&wrap_ansi(
             &pad_or_trim(&title_line, w),
             "\x1b[1m",
@@ -1527,9 +1527,9 @@ pub fn demo_snapshot() -> Snapshot {
                 checks: vec![Check {
                     id: format!("{id}#1"),
                     description: if human_gate {
-                        "人間が承認する".into()
+                        "Human approval".into()
                     } else {
-                        "自動テスト通過".into()
+                        "Automated tests pass".into()
                     },
                     gate: if human_gate {
                         CheckGate::Human
@@ -1557,8 +1557,8 @@ pub fn demo_snapshot() -> Snapshot {
     };
     add(
         "d1",
-        "要件整理",
-        "認証リファクタの範囲と移行方針を確定",
+        "Requirements",
+        "Settle auth refactor scope and migration plan",
         Priority::P1,
         vec![],
         Some("claude"),
@@ -1569,8 +1569,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d2",
-        "認証方式の選定",
-        "仮説A(JWT) vs 仮説B(Session) の比較完了。方針の承認待ち",
+        "Choose auth method",
+        "JWT vs session comparison done; awaiting approval",
         Priority::P0,
         vec!["d1"],
         Some("claude"),
@@ -1581,8 +1581,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d3",
-        "DBスキーマ変更",
-        "sessionsテーブルのマイグレーションとロールバック手順を実装中",
+        "DB schema change",
+        "Writing sessions table migration and rollback",
         Priority::P1,
         vec!["d1"],
         Some("codex"),
@@ -1593,8 +1593,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d4",
-        "キャッシュ層設計",
-        "Redis vs ローカルLRUのベンチマークPRを作成済み",
+        "Cache layer design",
+        "Redis vs local LRU benchmark PR is open",
         Priority::P2,
         vec!["d1"],
         Some("pi"),
@@ -1605,8 +1605,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d5",
-        "APIハンドラ実装",
-        "認証ミドルウェアとトークン検証エンドポイントを実装",
+        "API handlers",
+        "Auth middleware and token verification endpoint",
         Priority::P1,
         vec!["d2", "d3"],
         None,
@@ -1617,8 +1617,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d6",
-        "E2Eテスト追加",
-        "ログイン〜リフレッシュ〜失効までの統合テストを追加",
+        "Add E2E tests",
+        "Integration tests for login, refresh and expiry",
         Priority::P1,
         vec!["d4", "d5"],
         None,
@@ -1629,8 +1629,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d7",
-        "ドキュメント整備",
-        "移行ガイドと運用手順書を更新",
+        "Documentation",
+        "Update migration guide and runbook",
         Priority::P2,
         vec![],
         Some("codex"),
@@ -1641,8 +1641,8 @@ pub fn demo_snapshot() -> Snapshot {
     );
     add(
         "d8",
-        "移行ガイド執筆",
-        "旧トークンからの移行手順。公開範囲の確認待ち",
+        "Write migration guide",
+        "Moving off old tokens; audience unconfirmed",
         Priority::P2,
         vec![],
         Some("claude"),
@@ -2007,7 +2007,7 @@ mod tests {
         };
         let frame = render_frame(&snap, &mut vs, 50, 24);
         assert!(frame.contains("◀!1"), "{frame}");
-        assert!(frame.contains("キャッシュ層設計"), "{frame}");
+        assert!(frame.contains("Cache layer design"), "{frame}");
         for line in frame.lines() {
             assert!(
                 line.width() <= 50,
@@ -2106,10 +2106,10 @@ mod tests {
         };
         let frame = render_frame(&snap, &mut vs, 60, 26);
         assert!(frame.contains("! NEEDS HUMAN"), "{frame}");
-        assert!(frame.contains("── 概要"), "{frame}");
-        assert!(frame.contains("── 完了条件 (Checks)"), "{frame}");
+        assert!(frame.contains("── Summary"), "{frame}");
+        assert!(frame.contains("── Checks"), "{frame}");
         assert!(frame.contains("[! HUMAN  ]"), "{frame}");
-        assert!(frame.contains("認証方式の選定"), "{frame}");
+        assert!(frame.contains("Choose auth method"), "{frame}");
     }
 
     fn detail_frame(snap: &Snapshot, selected: &str) -> String {
@@ -2132,7 +2132,7 @@ mod tests {
             make_issue("top", None, &long, &["first-check", "second-check"]),
         );
         let frame = detail_frame(&snap, "top");
-        assert!(frame.contains("── 完了条件 (Checks)"), "{frame}");
+        assert!(frame.contains("── Checks"), "{frame}");
         assert!(frame.contains("[○ PENDING] first-check"), "{frame}");
         assert!(frame.contains("[○ PENDING] second-check"), "{frame}");
     }
@@ -2147,7 +2147,7 @@ mod tests {
         snap.issues
             .insert("leaf".into(), make_issue("leaf", Some("mid"), "leaf", &[]));
         let frame = detail_frame(&snap, "leaf");
-        assert!(frame.contains("── 完了条件 (親: title-top)"), "{frame}");
+        assert!(frame.contains("── Checks (parent: title-top)"), "{frame}");
         assert!(frame.contains("[○ PENDING] top-check"), "{frame}");
         assert!(!frame.contains("(Checks)"), "{frame}");
     }
