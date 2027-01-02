@@ -107,6 +107,12 @@ function check_drv_call_sites() {
   echo ""
 }
 
+function check_agent_hook_parity() {
+  echo "=== 🤝 Checking Claude Code hooks reach every agent ==="
+  python3 "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-agent-hook-parity.py" "${REPO_ROOT}"
+  echo ""
+}
+
 function check_herdr_config() {
   echo "=== 🖥️ Checking herdr config ==="
   "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-herdr-config.sh" "${REPO_ROOT}/modules/herdr/config.toml"
@@ -495,6 +501,7 @@ check_no_override_input
 check_no_downstream_names
 check_drv_call_sites
 
+check_agent_hook_parity
 check_herdr_config
 
 if [ -n "${GITHUB_ACTIONS:-}" ]; then

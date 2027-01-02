@@ -87,6 +87,10 @@ Modules must access external flake inputs through the `inputs` attribute, not as
 - **Official & Declarative First:** Prefer official tools over community forks or external shared services. Manage configuration declaratively in dotfiles; allow manual GUI steps only when declarative setup is impossible, and document them in the module's `design.md`.
 - **Narrow Permission Allowlists:** Keep agent command allowlists narrow (never add broad wildcards such as `Bash(curl*)` or `Bash(docker*)`).
 
+## Agent Configuration Parity
+
+A change to coding-agent configuration (hooks, guards, rules, settings, skills wiring) targets every agent configured in `modules/` (Claude Code, agy, pi, opencode, and any others) that supports the mechanism, through the shared adapter where one exists (see [the antigravity-cli design](modules/antigravity-cli/design.md#herdr-guards-run-through-an-adapter-not-a-port)). Change one agent only when the user names that agent; record any agent that cannot support the change, with the reason. For Claude Code hooks, [check-agent-hook-parity.py](.agents/skills/verify-change/scripts/check-agent-hook-parity.py) enforces this.
+
 ## Nix Development Rules
 
 - **Secrets Management:** Secrets are managed with sops-nix — never hardcode them in Nix files. Edit the per-module `secrets.yaml` files with the `sops` CLI, never the encrypted file directly. Reference secrets via `config.sops.secrets.<name>.path`.

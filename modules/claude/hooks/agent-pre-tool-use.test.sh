@@ -79,6 +79,11 @@ expect none wWORK "$m" read_file '{"Path":"a.txt"}'
 expect deny wUNKNOWN "$r" write_file '{"Path":"/Users/x/repo/a.txt","Content":"one"}'
 expect deny wTOP "$r" run_command '{"toolSummary":"no command line"}'
 
+expect none wWORK "$o" run_command "$(cmd 'git reset --hard')"
+echo dirty >"$o/dirty.txt"
+expect deny wWORK "$o" run_command "$(cmd 'git reset --hard')"
+rm "$o/dirty.txt"
+
 git -C "$o" remote add origin https://forge.example/o/r.git
 cat >"$work/bin/curl" <<'STUB'
 #!/bin/sh

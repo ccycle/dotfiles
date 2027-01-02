@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 HOOKS_DIR = os.path.dirname(os.path.abspath(__file__))
-GUARDS = ("top-workspace-guard.py", "main-checkout-edit-guard.py", "one-pr-guard.py")
+GUARDS = ("top-workspace-guard.py", "main-checkout-edit-guard.py", "one-pr-guard.py", "git-discard-guard.py")
 AGENT_TOOLS = {
     "antigravity": {
         "command": {"run_command": ("CommandLine", "Cwd")},
