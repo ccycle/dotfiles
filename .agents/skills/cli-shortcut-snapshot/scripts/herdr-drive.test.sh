@@ -3,8 +3,10 @@ set -uo pipefail
 
 repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 if [ -z "${HERDR_DRIVE_TEST_SHELL:-}" ]; then
-  HERDR_DRIVE_TEST_SHELL=1 exec nix shell --inputs-from "$repo_root" herdr nixpkgs#fzf nixpkgs#python3 -c bash "$0"
+  HERDR_DRIVE_TEST_SHELL=1 exec nix shell --inputs-from "$repo_root" herdr nixpkgs#fzf nixpkgs#python3 nixpkgs#cargo nixpkgs#rustc -c bash "$0"
 fi
+cargo build --release --quiet --manifest-path "$repo_root/modules/herdr/command-palette/Cargo.toml" || exit 1
+export PATH="$repo_root/modules/herdr/command-palette/target/release:$PATH"
 
 drive="$repo_root/.agents/skills/cli-shortcut-snapshot/scripts/herdr-drive.py"
 config="$repo_root/modules/herdr/config.toml"

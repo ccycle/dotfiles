@@ -2,7 +2,12 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-palette="$here/command-palette.py"
+repo_root="$(git -C "$here" rev-parse --show-toplevel)"
+if ! command -v cargo >/dev/null; then
+  PATH="$(nix build --inputs-from "$repo_root" nixpkgs#cargo nixpkgs#rustc --no-link --print-out-paths | grep -v -- '-man$' | sed 's|$|/bin|' | paste -sd: -):$PATH"
+fi
+cargo build --release --quiet --manifest-path "$here/Cargo.toml" || exit 1
+palette="$here/target/release/herdr-command-palette"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 failures=0
@@ -18,7 +23,6 @@ check() {
   fi
 }
 
-repo_root="$(git -C "$here" rev-parse --show-toplevel)"
 nix shell --inputs-from "$repo_root" herdr -c herdr --default-config >"$tmp/default-config.toml" || exit 1
 
 mkdir -p "$tmp/bin" "$tmp/home/.config/herdr"
@@ -81,14 +85,14 @@ printf 'ran-popup\n' > '$tmp/popup.out'
 key = "prefix+/"
 type = "popup"
 description = "command palette"
-command = "\$HOME/.config/herdr/scripts/command-palette.py"
+command = "herdr-command-palette"
 EOF
 
 export HERDR_CONFIG_PATH="$tmp/test-config.toml"
 
 FZF_EXIT=130 "$palette" >/dev/null 2>&1
 check "exits 0 when fzf is cancelled" [ "$?" -eq 0 ]
-check "excludes command-palette.py from fzf list" bash -c '! grep -q "command palette" "$0"' "$FZF_INPUT"
+check "excludes herdr-command-palette from fzf list" bash -c '! grep -q "command palette" "$0"' "$FZF_INPUT"
 check "formats key array with slash separator" grep -q "ctrl+shift+left / prefix+left" "$FZF_INPUT"
 check "uses command text fallback when description is omitted" grep -q "ran-popup" "$FZF_INPUT"
 

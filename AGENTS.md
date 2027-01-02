@@ -152,7 +152,7 @@ Age private keys are managed via rbw (Rust Bitwarden CLI) to eliminate plaintext
 ### Usage
 
 Use `sops-with-rbw` wrapper script instead of plain `sops`.
-Agents change one key at a time with [secret-rotate.sh](.agents/skills/credentials-manager/scripts/secret-rotate.sh) (see the [credentials-manager skill](.agents/skills/credentials-manager/SKILL.md)) and list key names with `yq 'keys' <file>`; decrypting or editing a whole file is for the user's own terminal and is refused by the [block-secret-screen-reads hook](modules/claude/hooks/block-secret-screen-reads.py). Because that hook blocks every Bash command naming `/run/secrets/` (including `test -e` or `ls`), verify secret installation via `sudo -n launchctl print system/org.nixos.sops-install-secrets` and consumer daemon logs instead of probing those paths directly:
+Agents change one key at a time with [secret-rotate.sh](.agents/skills/credentials-manager/scripts/secret-rotate.sh) (see the [credentials-manager skill](.agents/skills/credentials-manager/SKILL.md)) and list key names with `yq 'keys' <file>`; decrypting or editing a whole file is for the user's own terminal and is refused by the [block-secret-screen-reads hook](modules/claude/hooks/src/bin/block-secret-screen-reads.rs). Because that hook blocks every Bash command naming `/run/secrets/` (including `test -e` or `ls`), verify secret installation via `sudo -n launchctl print system/org.nixos.sops-install-secrets` and consumer daemon logs instead of probing those paths directly:
 
 ```bash
 # Agent: replace one key from a bws project

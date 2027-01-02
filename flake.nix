@@ -171,6 +171,12 @@
             gitui = inputs.nixpkgs.legacyPackages.${system}.callPackage ./modules/gitui/drv.nix {
               src = inputs.gitui;
             };
+            claude-hooks =
+              inputs.nixpkgs.legacyPackages.${system}.callPackage ./modules/claude/hooks/drv.nix
+                { };
+            herdr-command-palette =
+              inputs.nixpkgs.legacyPackages.${system}.callPackage ./modules/herdr/command-palette/drv.nix
+                { };
             pyzotero-cli =
               inputs.nixpkgs.legacyPackages.${system}.python3Packages.callPackage
                 ./modules/python/pyzotero-cli/drv.nix
@@ -221,6 +227,7 @@
                   inputs.nixpkgs.legacyPackages.${system}.jq
                   inputs.nixpkgs.legacyPackages.${system}.bashInteractive
                   inputs.herdr.packages.${system}.default
+                  inputs.self.packages.${system}.herdr-command-palette
                 ];
               };
             }

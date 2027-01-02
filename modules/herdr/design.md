@@ -44,9 +44,9 @@ The integration lives in this module rather than in [antigravity-cli](../antigra
 
 ## Command Palette
 
-herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [command-palette.py](command-palette.py) inside a popup to pick and run custom commands and built-in actions via `fzf`.
+herdr 0.9.5's `prefix+?` help overlay only views and filters static text, and `herdr-omni` does not read `[[keys.command]]`, so `prefix+space` launches [herdr-command-palette](command-palette/src/main.rs) inside a popup to pick and run custom commands and built-in actions via `fzf`.
 
-- [command-palette.py](command-palette.py) reads `config.toml` directly via `tomllib` so adding or editing a custom command updates the palette without maintaining a second command list.
+- The palette reads `config.toml` directly so adding or editing a custom command updates the palette without maintaining a second command list.
 - herdr has no method that triggers a built-in `keys.*` action by name, so the palette reproduces those the socket API can express.
   Actions that exist only in the client UI (help, settings, detach, the workspace picker, Go to, resize mode, the sidebar toggle) stay out rather than appear as rows that do nothing; `prefix+?` lists them.
   One-step moves that are unbound by default (pane resize, tab reorder) also stay out: repeating them through a popup is slower than binding a key.
@@ -57,6 +57,7 @@ prefix+ctrl+left and prefix+ctrl+right step back and forward through pane focus 
 ctrl+shift+arrow stays bound as a one-chord alias, but Terminal.app has no default mapping for it, so herdr never receives it there; the prefixed chord reaches herdr from any terminal that sends the standard ctrl+arrow sequence.
 herdr 0.9.5 has no such action: `last_pane` only toggles between two panes, and `previous_*` / `next_*` follow list order, not focus order.
 The socket API offers `events.subscribe` (`pane_focused`) and `pane.focus`, so the [focus-history](focus-history/home.nix) child module runs a launchd agent that records the stack and the two key commands walk it.
+The watcher and the key commands are one Rust binary, so a key press pays no interpreter start ([why](../claude/design.md#hooks-as-rust-binaries)); the palette is a separate crate because it is a separate feature.
 
 The watcher recognizes the focus events that `back` / `forward` cause as expected events, not by comparing against the current stack position: the events arrive after the command returns, so a second move may already have advanced the position.
 
@@ -120,7 +121,7 @@ A delivery that finds the new agent not ready keeps its log even when the prompt
 The directory, the agent kind and the kind-specific flags differ per machine and per consuming flake, so they live in an env file in the consumer's own repository, linked out of store so edits need no rebuild.
 The agent kind is therefore not checked at build time.
 
-"Never implement here" is enforced by a PreToolUse hook ([top-workspace-guard.py](../claude/hooks/top-workspace-guard.py)) that resolves the label of the session's own workspace, not by flags on the agent's command line.
+"Never implement here" is enforced by a PreToolUse hook ([top-workspace-guard](../claude/hooks/src/bin/top-workspace-guard.rs)) that resolves the label of the session's own workspace, not by flags on the agent's command line.
 herdr restores a pane's agent with `claude --resume <id>`, and anyone can start `claude` in the pane by hand, so no start path carries the flags reliably; the workspace label is the only signal every path shares.
 The prompt file in top.env is not an enforcement path: it tells the agent why it is refused and how to take a request.
 

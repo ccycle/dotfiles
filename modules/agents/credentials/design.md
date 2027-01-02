@@ -25,7 +25,7 @@ The longer window is the accepted cost of unattended work, so the limit is what 
 
 - Scope each token to the repositories and operations agents need, give it an expiry, and keep `github` write and read-only tokens separate.
 - Values reach only the process that authenticates: no exported variable in the agent's shell, no command-line argument, and each token command answers for one host.
-- Claude Code's `Read` deny rules and [the screen-read hook](../../claude/hooks/block-secret-screen-reads.py) refuse the secret paths, and the Gemini shell sandbox denies them. These stop accidents, not a determined process.
+- Claude Code's `Read` deny rules and [the screen-read hook](../../claude/hooks/src/bin/block-secret-screen-reads.rs) refuse the secret paths, and the Gemini shell sandbox denies them. These stop accidents, not a determined process.
 - Files sit under `/run/secrets`, not in the home directory, so they are outside backups and worktrees.
 
 ## Residual Risks

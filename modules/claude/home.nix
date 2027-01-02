@@ -2,8 +2,8 @@
   pkgs,
   lib,
   inputs,
-  config,
   osConfig,
+  system,
   ...
 }:
 let
@@ -14,11 +14,13 @@ let
     catalog.models.${localModel}
       or (throw "llm-server catalog has no codingAgentModel '${localModel}'");
   localBaseUrl = lib.removeSuffix "/v1" catalog.provider.baseURL;
+  claudeHooks = inputs.self.packages.${system}.claude-hooks;
+  declaredSettings = builtins.fromJSON (
+    builtins.replaceStrings [ "@claudeHooks@" ] [ "${claudeHooks}" ] (builtins.readFile ./settings.json)
+  );
   settings = pkgs.writeText "claude-settings.json" (
     builtins.toJSON (
-      lib.recursiveUpdate (lib.importJSON ./settings.json) (
-        lib.optionalAttrs tokenUsage.enable tokenUsage.claudeSettings
-      )
+      lib.recursiveUpdate declaredSettings (lib.optionalAttrs tokenUsage.enable tokenUsage.claudeSettings)
     )
   );
   # Upstream prepends an unwrapped gh to PATH, which would bypass the rbw read-only wrapper in ../git/github/gh/home.nix: https://github.com/ryoppippi/nix-claude-code/blob/6eb6dfee5454cf5270d6d94bb453cb6e956b3ef7/flake.nix#L35
@@ -27,6 +29,8 @@ let
   };
 in
 {
+  imports = [ ./hooks/home.nix ];
+
   home.packages = [
     (pkgs.writeShellScriptBin "claude" ''
       exec ${claude}/bin/claude --settings ${settings} "$@"
@@ -40,9 +44,6 @@ in
       exec ${claude}/bin/claude --settings ${settings} "$@"
     '')
   ];
-
-  home.file."${config.home.homeDirectory}/.claude/hooks".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/claude/hooks";
 
   programs.git.ignores = [
     ".claude/worktrees/"

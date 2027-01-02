@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-hook="$(cd "$(dirname "$0")" && pwd)/block-secret-screen-reads.py"
+hook="$("$(dirname "$0")/build-bins.sh")/block-secret-screen-reads"
 failures=0
 
 run_hook() {

@@ -260,7 +260,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/.claude/hooks/herdr-agent-state.sh session",
+            "command": "@claudeHooks@/bin/herdr-agent-state session",
             "timeout": 10
           }
         ]
@@ -272,15 +272,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/rm-rf-tmp-guard.py"
+            "command": "@claudeHooks@/bin/rm-rf-tmp-guard"
           },
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/git-discard-guard.py"
+            "command": "@claudeHooks@/bin/git-discard-guard"
           },
           {
             "type": "command",
-            "command": "test ! -f $HOME/.claude/hooks/one-pr-guard.py || python3 $HOME/.claude/hooks/one-pr-guard.py",
+            "command": "@claudeHooks@/bin/one-pr-guard",
             "timeout": 30
           }
         ]
@@ -290,7 +290,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/top-workspace-guard.py"
+            "command": "@claudeHooks@/bin/top-workspace-guard"
           }
         ]
       },
@@ -299,7 +299,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/protect-critical-files.sh"
+            "command": "@claudeHooks@/bin/protect-critical-files"
           }
         ]
       },
@@ -308,7 +308,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/main-checkout-edit-guard.py"
+            "command": "@claudeHooks@/bin/main-checkout-edit-guard"
           }
         ]
       },
@@ -317,7 +317,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/block-secret-screen-reads.py"
+            "command": "@claudeHooks@/bin/block-secret-screen-reads"
           }
         ]
       }
@@ -328,7 +328,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.claude/hooks/register-new-pr.py",
+            "command": "@claudeHooks@/bin/register-new-pr",
             "timeout": 30
           }
         ]
@@ -339,7 +339,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "test ! -f $HOME/.claude/hooks/closing-question-guard.py || python3 $HOME/.claude/hooks/closing-question-guard.py"
+            "command": "@claudeHooks@/bin/closing-question-guard"
           }
         ]
       }

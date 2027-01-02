@@ -2,7 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-hook="$here/top-workspace-guard.py"
+hook="$("$here/build-bins.sh")/top-workspace-guard"
 settings="$here/../settings.json"
 open_top="$here/../../herdr/open-top.sh"
 work=$(mktemp -d /tmp/top-workspace-guard-test.XXXXXX)
@@ -23,7 +23,7 @@ chmod +x "$work/bin/herdr"
 decision() {
   local workspace=$1 tool=$2 input=$3
   jq -nc --arg t "$tool" --argjson i "$input" '{tool_name:$t,tool_input:$i,cwd:"/Users/x/repo"}' |
-    env PATH="$work/bin:$PATH" HERDR_ENV=1 ${workspace:+HERDR_WORKSPACE_ID=$workspace} python3 "$hook" |
+    env PATH="$work/bin:$PATH" HERDR_ENV=1 ${workspace:+HERDR_WORKSPACE_ID=$workspace} "$hook" |
     jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
 }
 
@@ -110,7 +110,7 @@ expect deny "" Edit '{"file_path":"/Users/x/repo/file.md"}'
 expect deny wMISSING Edit '{"file_path":"/Users/x/repo/file.md"}'
 
 outside=$(jq -nc '{tool_name:"Edit",tool_input:{file_path:"/Users/x/f"},cwd:"/Users/x/repo"}' |
-  env -u HERDR_ENV PATH="$work/bin:$PATH" python3 "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"')
+  env -u HERDR_ENV PATH="$work/bin:$PATH" "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"')
 if [ "$outside" = none ]; then echo "ok   none  outside herdr"; else
   echo "FAIL edit outside herdr was $outside"
   failures=$((failures + 1))
@@ -120,15 +120,15 @@ for tool in Bash Edit Write NotebookEdit; do
   if jq -e --arg t "$tool" '
     .hooks.PreToolUse
     | any(.[]; (.matcher as $m | $t | test("^(?:" + $m + ")$"))
-        and any(.hooks[]; .command | endswith("top-workspace-guard.py")))' "$settings" >/dev/null; then
+        and any(.hooks[]; .command | endswith("top-workspace-guard")))' "$settings" >/dev/null; then
     echo "ok   settings.json runs the guard for $tool"
   else
-    echo "FAIL settings.json does not run top-workspace-guard.py for $tool"
+    echo "FAIL settings.json does not run top-workspace-guard for $tool"
     failures=$((failures + 1))
   fi
 done
 
-label=$(sed -n 's/^TOP_LABEL = "\(.*\)"$/\1/p' "$hook")
+label=$(sed -n 's/^const TOP_LABEL: &str = "\(.*\)";$/\1/p' "$here/src/bin/top-workspace-guard.rs")
 if grep -qF "label == \"$label\"" "$open_top"; then
   echo "ok   guard and open-top.sh agree on the top label"
 else

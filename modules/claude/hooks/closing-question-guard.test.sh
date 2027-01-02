@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-hook="$(dirname "$0")/closing-question-guard.py"
+hook="$("$(dirname "$0")/build-bins.sh")/closing-question-guard"
 work=$(mktemp -d /tmp/closing-question-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
@@ -20,7 +20,7 @@ decision() {
   shift
   transcript "$@" >"$work/t.jsonl"
   jq -nc --arg p "$work/t.jsonl" --argjson a "$active" '{hook_event_name:"Stop",transcript_path:$p,stop_hook_active:$a}' |
-    python3 "$hook" | jq -rs '.[0].decision // "pass"'
+    "$hook" | jq -rs '.[0].decision // "pass"'
 }
 
 failures=0

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-hook="$here/register-new-pr.py"
+hook="$("$here/build-bins.sh")/register-new-pr"
 work=$(mktemp -d /tmp/register-new-pr-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
@@ -24,7 +24,7 @@ run() {
   : >"$CALL_LOG"
   jq -nc --arg c "$cmd" --arg o "$stdout" --arg d "$repo" \
     '{tool_name:"Bash",tool_input:{command:$c},tool_response:{stdout:$o,stderr:""},cwd:$d}' |
-    HERDR_ENV=$herdr_env CALL_STATUS=$call_status python3 "$hook" 2>/dev/null && status=0 || status=$?
+    HERDR_ENV=$herdr_env CALL_STATUS=$call_status "$hook" 2>/dev/null && status=0 || status=$?
   printf '%s %s' "$status" "$(cat "$CALL_LOG")"
 }
 expect() {
@@ -73,10 +73,10 @@ done
 expect '0 ' 1 0 '' 'gh pr view 7 --web'
 
 wired=$(jq -r '.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$here/../settings.json")
-if grep -q 'register-new-pr.py' <<<"$wired"; then
-  echo "ok   settings.json runs register-new-pr.py on PostToolUse Bash"
+if grep -q 'register-new-pr' <<<"$wired"; then
+  echo "ok   settings.json runs register-new-pr on PostToolUse Bash"
 else
-  echo "FAIL settings.json does not run register-new-pr.py on PostToolUse Bash"
+  echo "FAIL settings.json does not run register-new-pr on PostToolUse Bash"
   failures=$((failures + 1))
 fi
 

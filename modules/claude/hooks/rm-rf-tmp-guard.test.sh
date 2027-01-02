@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-hook="$(dirname "$0")/rm-rf-tmp-guard.py"
+hook="$("$(dirname "$0")/build-bins.sh")/rm-rf-tmp-guard"
 work=$(mktemp -d /tmp/rm-guard-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/a/b"
@@ -16,7 +16,7 @@ ln -s "$wt/build" "$wt/inside"
 
 decision() {
   jq -nc --arg c "$1" --arg d "${cwd:-$work}" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
-    HOME="$work/home" python3 "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
+    HOME="$work/home" "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
 }
 
 failures=0

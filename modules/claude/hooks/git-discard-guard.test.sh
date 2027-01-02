@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-hook="$(cd "$(dirname "$0")" && pwd)/git-discard-guard.py"
+hook="$("$(dirname "$0")/build-bins.sh")/git-discard-guard"
 work=$(mktemp -d /tmp/git-discard-guard-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 
@@ -16,7 +16,7 @@ mkdir "$work/norepo"
 
 decision() {
   jq -nc --arg c "$2" --arg d "$work/$1" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
-    python3 "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
+    "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
 }
 
 failures=0

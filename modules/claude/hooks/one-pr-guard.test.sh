@@ -2,7 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-hook="$here/one-pr-guard.py"
+hook="$("$here/build-bins.sh")/one-pr-guard"
 work=$(cd "$(mktemp -d /tmp/one-pr-guard-test.XXXXXX)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
@@ -40,7 +40,7 @@ failures=0
 expect() {
   local want=$1 cwd=$2 cmd=$3 out got=allow
   out=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' |
-    PATH="$work/bin:$PATH" python3 "$hook")
+    PATH="$work/bin:$PATH" "$hook")
   [ -z "$out" ] || got=$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$out")
   if [ "$got" = "$want" ]; then
     printf 'ok   %-5s %q\n' "$got" "$cmd"
@@ -89,10 +89,10 @@ g "$main" switch -q -c clean-main
 expect allow "$main" 'fj pr create T'
 
 wired=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command' "$here/../settings.json")
-if grep -q 'one-pr-guard.py' <<<"$wired"; then
-  echo "ok   settings.json runs one-pr-guard.py on PreToolUse Bash"
+if grep -q 'one-pr-guard' <<<"$wired"; then
+  echo "ok   settings.json runs one-pr-guard on PreToolUse Bash"
 else
-  echo "FAIL settings.json does not run one-pr-guard.py on PreToolUse Bash"
+  echo "FAIL settings.json does not run one-pr-guard on PreToolUse Bash"
   failures=$((failures + 1))
 fi
 

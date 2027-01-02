@@ -2,7 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-hook="$here/agent-pre-tool-use.py"
+hook="$("$here/build-bins.sh")/agent-pre-tool-use"
 work=$(cd "$(mktemp -d /tmp/agent-pre-tool-use-test.XXXXXX)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
@@ -27,7 +27,7 @@ run_hook() {
   local workspace=$1 cwd=$2 tool=$3 args=$4
   jq -nc --arg t "$tool" --argjson a "$args" --arg c "$cwd" \
     '{toolCall:{id:"toolu_01",name:$t,args:$a},stepIdx:3,hookEventName:"PreToolUse",cwd:$c,workspacePaths:[$c],conversationId:"c",lastUserInput:"echo x > file"}' |
-    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" python3 "$hook" antigravity
+    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" "$hook" antigravity
 }
 
 failures=0
@@ -93,7 +93,7 @@ chmod +x "$work/bin/curl"
 for agent_call in 'antigravity run_command CommandLine' 'pi bash command' 'opencode shell command'; do
   read -r agent tool key <<<"$agent_call"
   out=$(jq -nc --arg t "$tool" --arg k "$key" --arg c "$o" '{toolCall:{name:$t,args:{($k):"fj pr create T"}},cwd:$c}' |
-    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID=wWORK python3 "$hook" "$agent")
+    env PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID=wWORK "$hook" "$agent")
   if jq -e '.decision == "deny" and (.reason | contains("already has a PR"))' <<<"$out" >/dev/null; then
     echo "ok   deny second PR ($agent)"
   else
@@ -105,7 +105,7 @@ done
 expect_deny_input() {
   local name=$1 input=$2 out
   shift 2
-  out=$(printf '%s' "$input" | python3 "$hook" "$@")
+  out=$(printf '%s' "$input" | "$hook" "$@")
   if jq -e '.decision == "deny"' <<<"$out" >/dev/null; then echo "ok   deny $name"; else
     echo "FAIL $name: $out"
     failures=$((failures + 1))

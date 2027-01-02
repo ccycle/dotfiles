@@ -6,16 +6,7 @@
 }:
 
 let
-  focusHistory = pkgs.writeShellApplication {
-    name = "herdr-focus-history";
-    runtimeInputs = [
-      herdrPackage
-      pkgs.python3
-    ];
-    text = ''
-      exec python3 -I ${./focus_history.py} "$@"
-    '';
-  };
+  focusHistory = pkgs.callPackage ./drv.nix { inherit herdrPackage; };
 in
 {
   home.packages = [ focusHistory ];

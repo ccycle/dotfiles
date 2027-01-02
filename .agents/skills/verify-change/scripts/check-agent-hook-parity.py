@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-import ast
 import json
 import re
 import sys
 from pathlib import Path
 
 CLAUDE_SETTINGS = "modules/claude/settings.json"
-ADAPTER = "modules/claude/hooks/agent-pre-tool-use.py"
+ADAPTER = "modules/claude/hooks/src/bin/agent-pre-tool-use.rs"
 OTHER_AGENT_HOOK_FILES = (
     "modules/antigravity-cli/hooks.json",
     "modules/pi/herdr-guards.ts",
     "modules/opencode/herdr-guards.js",
 )
 CLAUDE_ONLY = {
-    "rm-rf-tmp-guard.py": "emits only allow decisions that skip Claude Code's permission prompt; the adapter forwards deny only, and the other agents take no allow from a hook",
-    "protect-critical-files.sh": "a shell script; the adapter runs guards with python3, so it must become a .py guard before it can join the adapter",
-    "block-secret-screen-reads.py": "blocks with exit 2 and stderr instead of a deny decision; the adapter would report that as a guard failure, so it needs a deny-JSON output before it can join the adapter",
-    "herdr-agent-state.sh": "written by herdr's Claude integration; herdr installs its own integration for each other agent",
-    "closing-question-guard.py": "a Stop hook keyed on Claude Code's AskUserQuestion tool and stop_hook_active flag; the adapter runs before a tool call only, so the other agents rely on the rule text (see modules/claude/design.md)",
-    "register-new-pr.py": "a PostToolUse hook; the adapter and the other agents' shims run before a tool call only",
+    "rm-rf-tmp-guard": "emits only allow decisions that skip Claude Code's permission prompt; the adapter forwards deny only, and the other agents take no allow from a hook",
+    "protect-critical-files": "kept Claude-only when the hooks were ported to Rust, so the port changed no agent's behavior; it emits a deny decision and can join GUARDS",
+    "block-secret-screen-reads": "blocks with exit 2 and stderr instead of a deny decision; the adapter would report that as a guard failure, so it needs a deny-JSON output before it can join the adapter",
+    "herdr-agent-state": "a port of herdr's Claude integration script; herdr installs its own integration for each other agent",
+    "closing-question-guard": "a Stop hook keyed on Claude Code's AskUserQuestion tool and stop_hook_active flag; the adapter runs before a tool call only, so the other agents rely on the rule text (see modules/claude/design.md)",
+    "register-new-pr": "a PostToolUse hook; the adapter and the other agents' shims run before a tool call only",
 }
-HOOK_SCRIPT = re.compile(r"/\.claude/hooks/([\w.-]+\.(?:py|sh))")
+HOOK_BINARY = re.compile(r"@claudeHooks@/bin/([\w.-]+)")
+GUARDS = re.compile(r"^const GUARDS: \[&str; \d+\] = \[([^\]]*)\];$", re.M)
 
 
 def wired_claude_hooks(root):
@@ -31,15 +31,14 @@ def wired_claude_hooks(root):
         for group in groups
         for hook in group["hooks"]
     ]
-    return {name for command in commands for name in HOOK_SCRIPT.findall(command)}
+    return {name for command in commands for name in HOOK_BINARY.findall(command)}
 
 
 def adapter_guards(root):
-    tree = ast.parse((root / ADAPTER).read_text())
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "GUARDS" for t in node.targets):
-            return set(ast.literal_eval(node.value))
-    raise SystemExit(f"❌ {ADAPTER} has no top-level GUARDS tuple; update {__file__} to read the adapter's guard list.")
+    found = GUARDS.search((root / ADAPTER).read_text())
+    if not found:
+        raise SystemExit(f"❌ {ADAPTER} has no top-level `const GUARDS` array; update {__file__} to read the adapter's guard list.")
+    return set(re.findall(r'"([^"]+)"', found.group(1)))
 
 
 def main():

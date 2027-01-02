@@ -1,0 +1,11 @@
+agent-pre-tool-use
+block-secret-screen-reads
+closing-question-guard
+git-discard-guard
+herdr-agent-state
+main-checkout-edit-guard
+one-pr-guard
+protect-critical-files
+register-new-pr
+rm-rf-tmp-guard
+top-workspace-guard

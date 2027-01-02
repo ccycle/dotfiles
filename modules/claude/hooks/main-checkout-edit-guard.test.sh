@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-hook="$(cd "$(dirname "$0")" && pwd)/main-checkout-edit-guard.py"
+hook="$("$(dirname "$0")/build-bins.sh")/main-checkout-edit-guard"
 work=$(cd "$(mktemp -d /tmp/main-checkout-edit-guard-test.XXXXXX)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
@@ -24,7 +24,7 @@ decision() {
   [ "$tool" = NotebookEdit ] && key=notebook_path
   jq -nc --arg t "$tool" --arg c "$cwd" --arg f "$file" --arg k "$key" \
     '{tool_name:$t,tool_input:{($k):$f},cwd:$c}' |
-    HERDR_ENV="$herdr" python3 "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
+    HERDR_ENV="$herdr" "$hook" | jq -rs '.[0].hookSpecificOutput.permissionDecision // "none"'
 }
 
 failures=0
@@ -69,7 +69,7 @@ expect none "deployed skills from another repository's worktree" "" Write "$work
 expect none "deployed skills from the dotfiles main checkout" "" Write "$work/dots" "$HOME/.agents/skills/x/y"
 
 reason=$(jq -nc --arg c "$d" --arg f "$HOME/.agents/skills/x/y" \
-  '{tool_name:"Write",tool_input:{file_path:$f},cwd:$c}' | python3 "$hook" | jq -r .hookSpecificOutput.permissionDecisionReason)
+  '{tool_name:"Write",tool_input:{file_path:$f},cwd:$c}' | "$hook" | jq -r .hookSpecificOutput.permissionDecisionReason)
 for path in "$d/modules/agents/skills/" "$d/.agents/skills/"; do
   grep -qF "$path" <<<"$reason" || {
     echo "FAIL reason lacks $path: $reason"

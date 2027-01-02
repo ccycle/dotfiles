@@ -44,12 +44,13 @@ The config's directory is linked as `~/.config/herdr/scripts`, so bindings run t
 
 ## Trying a Popup Script by Hand
 
-A popup binding such as `prefix+space` runs the deployed script, which is the main checkout's.
-To try a worktree's unmerged script, run it in a real herdr pane from the worktree root,
+A popup binding such as `prefix+space` runs the deployed command.
+To try a worktree's unmerged command, build and run it in a real herdr pane from the worktree root,
 here for the command palette:
 
 ```bash
-HERDR_CONFIG_PATH=$PWD/modules/herdr/config.toml HERDR_ACTIVE_WORKSPACE_ID=$HERDR_WORKSPACE_ID HERDR_ACTIVE_TAB_ID=$HERDR_TAB_ID HERDR_ACTIVE_PANE_ID=$HERDR_PANE_ID modules/herdr/command-palette.py
+cargo build --release --manifest-path modules/herdr/command-palette/Cargo.toml
+HERDR_CONFIG_PATH=$PWD/modules/herdr/config.toml HERDR_ACTIVE_WORKSPACE_ID=$HERDR_WORKSPACE_ID HERDR_ACTIVE_TAB_ID=$HERDR_TAB_ID HERDR_ACTIVE_PANE_ID=$HERDR_PANE_ID modules/herdr/command-palette/target/release/herdr-command-palette
 ```
 
 - Selected entries really execute, against that tab and workspace.

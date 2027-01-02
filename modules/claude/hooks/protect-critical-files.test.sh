@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-hook="$(cd "$(dirname "$0")" && pwd)/protect-critical-files.sh"
+hook="$("$(dirname "$0")/build-bins.sh")/protect-critical-files"
 failures=0
 
 decision() {

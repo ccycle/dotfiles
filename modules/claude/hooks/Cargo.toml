@@ -1,0 +1,15 @@
+[package]
+name = "claude-hooks"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fancy-regex = "0.14"
+libc = "0.2"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

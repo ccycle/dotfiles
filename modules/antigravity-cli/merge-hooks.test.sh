@@ -31,11 +31,11 @@ fresh() {
 }
 
 hook_command_points_at_tracked_adapter() {
-  local script
-  script=$(jq -r '."dotfiles-guards".PreToolUse[0].hooks[0].command' "$declared" | sed -n 's|.*\$HOME/\.claude/hooks/\([^"]*\)".*|\1|p')
-  [ -n "$script" ] && [ -f "$here/../claude/hooks/$script" ]
+  local binary
+  binary=$(jq -r '."dotfiles-guards".PreToolUse[0].hooks[0].command | split(" ")[0]' "$declared")
+  [ -n "$binary" ] && [ -f "$here/../claude/hooks/src/bin/$binary.rs" ]
 }
-check "declared hook command runs a script tracked in modules/claude/hooks" hook_command_points_at_tracked_adapter
+check "declared hook command runs a binary built from modules/claude/hooks" hook_command_points_at_tracked_adapter
 
 missing_file_created() {
   local d

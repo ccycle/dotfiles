@@ -1,11 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
-
-const adapter = join(homedir(), ".claude", "hooks", "agent-pre-tool-use.py");
 
 function denyReason(name, args, cwd) {
-  const run = spawnSync("python3", [adapter, "pi"], {
+  const run = spawnSync("agent-pre-tool-use", ["pi"], {
     input: JSON.stringify({ toolCall: { name, args }, cwd }),
     encoding: "utf8",
     timeout: 10_000,

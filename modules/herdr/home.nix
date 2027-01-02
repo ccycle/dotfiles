@@ -10,6 +10,7 @@
   imports = [
     ./options.nix
     ./attachments/home.nix
+    ./command-palette/home.nix
     ./focus-history/home.nix
     ./daglite/home.nix
     ./ntfy-trigger/home.nix
@@ -42,9 +43,6 @@
 
   home.file."${config.home.homeDirectory}/.config/herdr/scripts/prompt-top.sh".source =
     config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/prompt-top.sh";
-
-  home.file."${config.home.homeDirectory}/.config/herdr/scripts/command-palette.py".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.custom.dotfiles.dir}/modules/herdr/command-palette.py";
 
   home.file."${config.home.homeDirectory}/.config/herdr/top.env".source =
     config.lib.file.mkOutOfStoreSymlink config.custom.herdr.top.envFile;

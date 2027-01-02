@@ -3,14 +3,13 @@ import os
 import socketserver
 import stat
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(os.environ["PYTHONPATH"]) / "focus_history.py"
+BINARY = os.environ["FOCUS_HISTORY_BIN"]
 EVENT_DELAY_SECONDS = 0.6
 
 
@@ -91,7 +90,7 @@ class PipelineTest(unittest.TestCase):
         self.state_file = root / "home/.local/state/herdr/focus-history.json"
         self.herdr = FakeHerdr(self.socket_path, ["a", "b", "c"], "a")
         self.watcher = subprocess.Popen(
-            [sys.executable, "-I", "-B", str(SCRIPT), "watch"], env=self.env
+            [BINARY, "watch"], env=self.env
         )
         self.addCleanup(self.cleanup)
         self.wait_for(lambda: self.herdr.subscribers and self.state()["stack"] == ["a"])
@@ -119,7 +118,7 @@ class PipelineTest(unittest.TestCase):
 
     def command(self, name):
         subprocess.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), name], env=self.env, check=True
+            [BINARY, name], env=self.env, check=True
         )
 
     def build_stack(self):
@@ -149,7 +148,7 @@ class PipelineTest(unittest.TestCase):
         self.watcher.kill()
         self.watcher.wait()
         self.watcher = subprocess.Popen(
-            [sys.executable, "-I", "-B", str(SCRIPT), "watch"], env=self.env
+            [BINARY, "watch"], env=self.env
         )
         self.wait_for(lambda: self.state()["stack"] == ["c"])
 

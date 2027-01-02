@@ -35,3 +35,6 @@ modules/static-reports/tests/e2e/test-results/
 **/.terraform/
 **/terraform.tfstate
 **/terraform.tfstate.backup
+modules/claude/hooks/target/
+modules/herdr/focus-history/target/
+modules/herdr/command-palette/target/

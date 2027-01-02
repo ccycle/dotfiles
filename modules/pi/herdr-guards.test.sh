@@ -11,8 +11,10 @@ node="$(nix build --inputs-from "$here" nixpkgs#nodejs --no-link --print-out-pat
 work=$(cd "$(mktemp -d /tmp/pi-herdr-guards-test.XXXXXX)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/bin" "$work/home/.claude" "$work/bare-home"
-ln -s "$here/../claude/hooks" "$work/home/.claude/hooks"
+hooks_bin=$("$here/../claude/hooks/build-bins.sh")
+mkdir -p "$work/bin" "$work/home" "$work/missing-adapter"
+printf '#!/bin/sh\nexit 127\n' >"$work/missing-adapter/agent-pre-tool-use"
+chmod +x "$work/missing-adapter/agent-pre-tool-use"
 cat >"$work/bin/herdr" <<'STUB'
 #!/bin/sh
 [ "$1 $2" = "workspace get" ] || exit 2
@@ -42,8 +44,8 @@ r=/Users/x/repo
 
 failures=0
 expect() {
-  local want=$1 workspace=$2 cwd=$3 tool=$4 input=$5 home=${6:-$work/home} got
-  got=$(env HOME="$home" PATH="$work/bin:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" \
+  local want=$1 workspace=$2 cwd=$3 tool=$4 input=$5 adapters=${6:-$hooks_bin} got
+  got=$(env HOME="$work/home" PATH="$work/bin:$adapters:$PATH" HERDR_ENV=1 HERDR_WORKSPACE_ID="$workspace" \
     "$node" "$work/drive.mjs" "$shim" "$tool" "$input" "$cwd" 2>&1) || got="crashed: $got"
   if [ "$got" = "$want" ]; then
     printf 'ok   %-4s %-8s %s %s\n' "$got" "$workspace" "$tool" "$input"
@@ -71,7 +73,7 @@ expect none wWORK "$m" read '{"path":"a.txt"}'
 
 expect deny wUNKNOWN "$r" write '{"path":"/Users/x/repo/a.txt","content":"one"}'
 expect deny wTOP "$r" bash '{"timeout":5}'
-expect deny wTOP "$r" write '{"path":"/Users/x/repo/a.txt"}' "$work/bare-home"
+expect deny wTOP "$r" write '{"path":"/Users/x/repo/a.txt"}' "$work/missing-adapter"
 
 git -C "$o" remote add origin https://forge.example/o/r.git
 cat >"$work/bin/curl" <<'STUB'
