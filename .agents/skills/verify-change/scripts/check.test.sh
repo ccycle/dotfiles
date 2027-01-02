@@ -86,3 +86,33 @@ expect "failing run containing origin/main prints no hint" 1 no false
 g remote set-url origin "$work/missing.git"
 g reset -q --hard HEAD~1
 expect "failed fetch still counts against the last known origin/main" 1 yes false
+
+perl -pe 's/^TIMEOUT_S = \d+$/TIMEOUT_S = 2/' "$(dirname "$source_script")/run-script-test.py" >"$scripts/run-script-test.py"
+grep -qx 'TIMEOUT_S = 2' "$scripts/run-script-test.py" || {
+  echo "FAIL could not shorten TIMEOUT_S"
+  exit 1
+}
+cat >"$work/bin/python3" <<STUB
+#!/bin/sh
+case "\$1" in
+*run-script-test.py) exec "$(command -v python3)" "\$@" ;;
+esac
+STUB
+printf 'sleep 60\n' >"$work/repo/hang.test.sh"
+printf 'true\n' >"$work/repo/quick.test.sh"
+g add hang.test.sh quick.test.sh
+
+started=$SECONDS status=0
+STUB_STRUCTURE_OK=true STUB_OUT="$work" GITHUB_ACTIONS=1 PATH="$work/bin:$PATH" \
+  "$scripts/check.sh" --no-build --script-tests >"$work/out" 2>&1 || status=$?
+if [ "$status" -ne 0 ] && [ $((SECONDS - started)) -lt 30 ] &&
+  grep -q 'hang.test.sh: timed out after 2 s' "$work/out" &&
+  grep -q 'sleep 60' "$work/out" &&
+  grep -q '✅ quick.test.sh' "$work/out" &&
+  grep -q '1 script test(s) failed' "$work/out"; then
+  echo "ok   a hung script test fails the run, naming the test, the limit and its processes"
+else
+  echo "FAIL hung script test not reported (status=$status)"
+  cat "$work/out"
+  exit 1
+fi

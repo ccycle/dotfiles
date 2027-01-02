@@ -266,7 +266,7 @@ function check_script_tests() {
     git ls-files -z '*.test.sh' ':!:modules/agents/skills/bws/scripts/bws-agent.test.sh' |
       xargs -0 -P "${jobs}" -n 1 bash -c '
         t="$1"
-        if out="$(bash "$t" 2>&1)"; then
+        if out="$(python3 .agents/skills/verify-change/scripts/run-script-test.py "$t" 2>&1)"; then
           printf "  ✅ %s\n" "$t"
         else
           printf "  ❌ %s\n%s\n" "$t" "$out" >&2

@@ -48,7 +48,7 @@ jobs:
 
           printf '%s\0' "${tests[@]}" | xargs -0 -n 1 -P 8 bash -c '
             log="$1/${2//\//__}.log"
-            if bash "$2" >"$log" 2>&1; then touch "$log.ok"; fi
+            if python3 .agents/skills/verify-change/scripts/run-script-test.py "$2" >"$log" 2>&1; then touch "$log.ok"; fi
           ' _ "$tmpdir"
 
           failed=()
