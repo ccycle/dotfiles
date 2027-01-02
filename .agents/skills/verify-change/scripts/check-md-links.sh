@@ -77,6 +77,12 @@ relpath() {
   printf '%s' "${out[*]}"
 }
 
+# Ignored files are absent from CI's checkout, so they must not count here
+# either, or the result depends on local untracked state.
+exists() {
+  [ -e "$1" ] && ! git check-ignore -q -- "$1" 2>/dev/null
+}
+
 # Resolve a reference written in $1 (the markdown file) to a link target that
 # is valid relative to that file. Directory-relative wins over repo-root-
 # relative: that is also how a reader would interpret the plain path.
@@ -85,11 +91,11 @@ resolve() {
   dir=$(dirname "$file")
   [ "$ref" = "$file" ] && return 1
   case "$ref" in .local/* | /*) return 1 ;; esac
-  if [ -e "$dir/$ref" ]; then
+  if exists "$dir/$ref"; then
     printf '%s' "$ref"
     return 0
   fi
-  if [ -e "$ref" ]; then
+  if exists "$ref"; then
     relpath "$dir" "$ref"
     return 0
   fi
@@ -129,8 +135,8 @@ while IFS=$'\t' read -r file line rule piece; do
   target="${target%%#*}"
   target="${target//%20/ }"
   case "$target" in '') continue ;; esac
-  if [ ! -e "$(dirname "$file")/$target" ] && [ ! -e "$target" ]; then
-    report "$file:$line: broken link - $target does not exist"
+  if ! exists "$(dirname "$file")/$target" && ! exists "$target"; then
+    report "$file:$line: broken link - $target does not exist or is gitignored"
   fi
 done < <([ "${#existing[@]}" -eq 0 ] || awk "$EXTRACT_AWK" "${existing[@]}")
 
