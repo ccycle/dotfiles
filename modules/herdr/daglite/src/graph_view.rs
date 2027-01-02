@@ -2308,6 +2308,31 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_lists_a_lone_tree() {
+        let lone = |child: bool, closed_tree: bool| {
+            let mut snap = Snapshot::default();
+            insert(&mut snap, top_level("a", &[]));
+            if child {
+                insert(&mut snap, make_issue("b", Some("a"), "b", &[]));
+            }
+            if closed_tree {
+                let mut done = top_level("z", &[]);
+                done.closed = true;
+                insert(&mut snap, done);
+            }
+            snap
+        };
+        for snap in [lone(false, false), lone(true, false), lone(true, true)] {
+            let mut vs = ViewState {
+                color: false,
+                ..ViewState::default()
+            };
+            let frame = render_frame(&snap, &mut vs, 100, 24);
+            assert!(split_sidebar(&frame).0.contains("title-a"), "{frame}");
+        }
+    }
+
+    #[test]
     fn next_human_switches_to_the_tree_holding_it() {
         let snap = demo_snapshot();
         let forest = forest(&snap, false, false);

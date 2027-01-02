@@ -24,6 +24,7 @@ blocked="$(env -u HERDR_PANE_ID "$bin" issue add --title "Fix the login redirect
 working="$(env -u HERDR_PANE_ID "$bin" issue add --title "Bump flake inputs" --check "all profiles build on every supported system after the inputs are bumped" --check "更新後もすべてのプロファイルがビルドでき、ログイン画面の表示が崩れていないことを確認する" --branch demo-working)"
 "$bin" observe runner --issue "$working" --slot w98:p1 working >/dev/null
 
+printf 'export GRAPH_DEMO_BLOCKED=%q\n' "$blocked"
 printf 'export GRAPH_DEMO_ROOT=%q\n' "$root"
 printf 'export GRAPH_DEMO_REPO=%q\n' "$root/repo"
 printf 'export XDG_CONFIG_HOME=%q\n' "$root/xdg"
