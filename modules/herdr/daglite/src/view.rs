@@ -11,7 +11,9 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::ingest;
 use daglite_core::cli::today;
-use daglite_core::model::{IssueStatus, Question, Requester, Session, Snapshot, TreeNode, word};
+use daglite_core::model::{
+    Issue, IssueStatus, Question, Requester, Session, Snapshot, TreeNode, word,
+};
 use daglite_core::query::{self, Shown};
 use daglite_core::store::{Store, database_path};
 
@@ -410,24 +412,100 @@ pub fn pane(store: &Store) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum Jump {
+    FocusAgent {
+        pane: String,
+    },
+    Resume {
+        worktree: String,
+        session_id: String,
+    },
+    FocusWorkspace {
+        workspace: String,
+    },
+    Refuse(String),
+}
+
+fn resumable(issue: &Issue, worktree_exists: bool) -> Result<Jump, String> {
+    let worktree = issue
+        .worktree_path
+        .as_ref()
+        .ok_or("no recorded worktree".to_string())?;
+    if !worktree_exists {
+        return Err(format!("its worktree {worktree} is gone"));
+    }
+    let session = issue
+        .sessions
+        .last()
+        .ok_or("no recorded agent session".to_string())?;
+    if session.harness != "claude" {
+        return Err(format!(
+            "its {} session cannot be resumed (only claude is supported)",
+            session.harness
+        ));
+    }
+    let session_id = session
+        .session_id
+        .as_ref()
+        .ok_or("its claude session has no session id".to_string())?;
+    Ok(Jump::Resume {
+        worktree: worktree.clone(),
+        session_id: session_id.clone(),
+    })
+}
+
+pub(crate) fn decide(
+    id: &str,
+    issue: &Issue,
+    open: ingest::OpenFor,
+    worktree_exists: bool,
+) -> Jump {
+    if let Some(pane) = open.agent {
+        return Jump::FocusAgent { pane };
+    }
+    match (resumable(issue, worktree_exists), open.workspace) {
+        (Ok(resume), _) => resume,
+        (Err(_), Some(workspace)) => Jump::FocusWorkspace { workspace },
+        (Err(why), None) => Jump::Refuse(format!(
+            "issue {id} has no live agent or open workspace, and {why}"
+        )),
+    }
+}
+
+fn herdr_focus(args: &[&str]) -> Result<(), String> {
+    let command = format!("herdr {}", args.join(" "));
+    let output = run_cmd(&herdr_bin(), args, None, 5).ok_or(format!("{command}: did not run"))?;
+    match output.success() {
+        true => Ok(()),
+        false => Err(format!("{command}: {}{}", output.stdout, output.stderr)),
+    }
+}
+
 pub fn jump(store: &Store, issue: &str) -> Result<(), String> {
     let snap = store.snapshot()?;
-    let mut listed = ingest::WorktreesByRoot::default();
-    for workspace in ingest::workspaces()? {
-        if ingest::owner(&snap, &workspace, &mut listed)?.as_deref() == Some(issue) {
-            let id = workspace.workspace_id;
-            let output = run_cmd(&herdr_bin(), &["workspace", "focus", &id], None, 5)
-                .ok_or("herdr workspace focus: did not run")?;
-            return match output.success() {
-                true => Ok(()),
-                false => Err(format!(
-                    "herdr workspace focus {id}: {}{}",
-                    output.stdout, output.stderr
-                )),
-            };
+    let record = snap
+        .issues
+        .get(issue)
+        .ok_or(format!("issue {issue} does not exist"))?;
+    let open = ingest::open_for(&snap, issue)?;
+    let exists = record
+        .worktree_path
+        .as_deref()
+        .is_some_and(|path| Path::new(path).is_dir());
+    match decide(issue, record, open, exists) {
+        Jump::FocusAgent { pane } => herdr_focus(&["agent", "focus", &pane]),
+        Jump::Resume {
+            worktree,
+            session_id,
+        } => {
+            let repository = record.links.repository.as_deref();
+            let pane = ingest::resume_claude(repository, &worktree, &session_id)?;
+            herdr_focus(&["agent", "focus", &pane])
         }
+        Jump::FocusWorkspace { workspace } => herdr_focus(&["workspace", "focus", &workspace]),
+        Jump::Refuse(why) => Err(why),
     }
-    Err(format!("issue {issue} has no open herdr workspace"))
 }
 
 #[cfg(test)]
@@ -681,6 +759,104 @@ mod tests {
         assert!(
             answer.contains("daglite question answer {4} --actor human --answer=\"$answer\")"),
             "{answer}"
+        );
+    }
+
+    fn resumable() -> Issue {
+        let (_, root, _, _, snap) = fixture();
+        snap.issues[&root].clone()
+    }
+
+    fn nothing_open() -> ingest::OpenFor {
+        ingest::OpenFor::default()
+    }
+
+    fn refusal(issue: &Issue, worktree_exists: bool) -> String {
+        match decide("I", issue, nothing_open(), worktree_exists) {
+            Jump::Refuse(why) => why,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_live_agent_is_focused_even_when_its_session_could_be_resumed() {
+        let open = ingest::OpenFor {
+            workspace: Some("w1".into()),
+            agent: Some("w1:p7".into()),
+        };
+        assert_eq!(
+            decide("I", &resumable(), open, true),
+            Jump::FocusAgent {
+                pane: "w1:p7".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_closed_claude_agent_is_resumed_in_its_worktree_by_the_newest_session() {
+        let mut issue = resumable();
+        issue.sessions.insert(
+            0,
+            Session {
+                session_id: Some("old".into()),
+                ..claude()
+            },
+        );
+        let resume = Jump::Resume {
+            worktree: "/w/login".into(),
+            session_id: "s-123".into(),
+        };
+        assert_eq!(decide("I", &issue, nothing_open(), true), resume);
+        let open = ingest::OpenFor {
+            workspace: Some("w1".into()),
+            agent: None,
+        };
+        assert_eq!(decide("I", &issue, open, true), resume);
+    }
+
+    #[test]
+    fn an_open_workspace_is_focused_when_its_agent_cannot_be_resumed() {
+        let mut issue = resumable();
+        issue.sessions[0].harness = "pi".into();
+        let open = ingest::OpenFor {
+            workspace: Some("w1".into()),
+            agent: None,
+        };
+        assert_eq!(
+            decide("I", &issue, open, true),
+            Jump::FocusWorkspace {
+                workspace: "w1".into()
+            }
+        );
+    }
+
+    #[test]
+    fn each_refusal_names_its_reason() {
+        let mut issue = resumable();
+        let prefix = "issue I has no live agent or open workspace, and";
+        assert_eq!(
+            refusal(&issue, false),
+            format!("{prefix} its worktree /w/login is gone")
+        );
+        issue.sessions[0].session_id = None;
+        assert_eq!(
+            refusal(&issue, true),
+            format!("{prefix} its claude session has no session id")
+        );
+        issue.sessions[0].harness = "pi".into();
+        assert_eq!(
+            refusal(&issue, true),
+            format!("{prefix} its pi session cannot be resumed (only claude is supported)")
+        );
+        issue.sessions.clear();
+        assert_eq!(
+            refusal(&issue, true),
+            format!("{prefix} no recorded agent session")
+        );
+        issue.worktree_path = None;
+        assert_eq!(
+            refusal(&issue, true),
+            format!("{prefix} no recorded worktree")
         );
     }
 

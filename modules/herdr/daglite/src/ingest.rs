@@ -82,15 +82,22 @@ enum HerdrEvent {
     },
 }
 
-fn herdr<T: DeserializeOwned>(args: &[&str], field: &str) -> Result<T, String> {
+fn herdr_result<T: DeserializeOwned>(args: &[&str], timeout_secs: u64) -> Result<T, String> {
     let command = format!("herdr {}", args.join(" "));
-    let output = run_cmd(&herdr_bin(), args, None, 5).ok_or(format!("{command}: did not run"))?;
+    let output =
+        run_cmd(&herdr_bin(), args, None, timeout_secs).ok_or(format!("{command}: did not run"))?;
     if !output.success() {
         return Err(format!("{command}: {}{}", output.stdout, output.stderr));
     }
     let mut reply: Value =
         serde_json::from_str(&output.stdout).map_err(|e| format!("{command}: {e}"))?;
-    serde_json::from_value(reply["result"][field].take()).map_err(|e| format!("{command}: {e}"))
+    serde_json::from_value(reply["result"].take()).map_err(|e| format!("{command}: {e}"))
+}
+
+fn herdr<T: DeserializeOwned>(args: &[&str], field: &str) -> Result<T, String> {
+    let mut result: Value = herdr_result(args, 5)?;
+    serde_json::from_value(result[field].take())
+        .map_err(|e| format!("herdr {}: {e}", args.join(" ")))
 }
 
 #[derive(Default)]
@@ -108,6 +115,93 @@ impl WorktreesByRoot {
 
 pub(crate) fn workspaces() -> Result<Vec<Workspace>, String> {
     herdr(&["workspace", "list"], "workspaces")
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct OpenFor {
+    pub(crate) workspace: Option<String>,
+    pub(crate) agent: Option<String>,
+}
+
+pub(crate) fn open_for(snapshot: &Snapshot, issue: &str) -> Result<OpenFor, String> {
+    let mut listed = WorktreesByRoot::default();
+    let mut owned = Vec::new();
+    for workspace in workspaces()? {
+        if owner(snapshot, &workspace, &mut listed)?.as_deref() == Some(issue) {
+            owned.push(workspace.workspace_id);
+        }
+    }
+    if owned.is_empty() {
+        return Ok(OpenFor::default());
+    }
+    let agents: Vec<Agent> = herdr(&["agent", "list"], "agents")?;
+    let agent = agents.into_iter().find(|a| owned.contains(&a.workspace_id));
+    Ok(OpenFor {
+        workspace: owned.into_iter().next(),
+        agent: agent.map(|a| a.pane_id),
+    })
+}
+
+#[derive(Deserialize)]
+struct PaneInfo {
+    pane_id: String,
+}
+
+#[derive(Deserialize)]
+struct OpenedWorktree {
+    already_open: bool,
+    workspace: Workspace,
+    root_pane: PaneInfo,
+}
+
+#[derive(Deserialize)]
+struct StartedAgent {
+    agent: Agent,
+}
+
+pub(crate) fn resume_claude(
+    repository: Option<&str>,
+    worktree: &str,
+    session_id: &str,
+) -> Result<String, String> {
+    let repository = repository.ok_or(format!("worktree {worktree} has no recorded repository"))?;
+    let opened: OpenedWorktree = herdr_result(
+        &[
+            "worktree",
+            "open",
+            "--cwd",
+            repo_root(repository, None),
+            "--path",
+            worktree,
+            "--no-focus",
+        ],
+        10,
+    )?;
+    let pane = match opened.already_open {
+        false => opened.root_pane.pane_id,
+        true => {
+            let workspace = &opened.workspace.workspace_id;
+            let args = [
+                "tab",
+                "create",
+                "--workspace",
+                workspace,
+                "--cwd",
+                worktree,
+                "--no-focus",
+            ];
+            herdr::<PaneInfo>(&args, "root_pane")?.pane_id
+        }
+    };
+    let name = Path::new(worktree)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(format!("worktree path {worktree} has no directory name"))?;
+    let args = [
+        "agent", "start", name, "--kind", "claude", "--pane", &pane, "--", "--resume", session_id,
+    ];
+    let started: StartedAgent = herdr_result(&args, 40)?;
+    Ok(started.agent.pane_id)
 }
 
 pub(crate) fn owner(
