@@ -76,11 +76,13 @@ let
       };
     };
     plugin = [ "@dietrichgebert/ponytail" ];
-    instructions = map (file: "${config.home.homeDirectory}/.config/opencode/memory/${file}") [
-      "MEMORY.md"
-      "USER.md"
-      "IDENTITY.md"
-    ];
+    instructions =
+      map (file: "${config.home.homeDirectory}/.config/opencode/memory/${file}") [
+        "MEMORY.md"
+        "USER.md"
+        "IDENTITY.md"
+      ]
+      ++ [ "${config.custom.dotfiles.dir}/modules/agents/rules/loop-engineering.md" ];
     provider = (builtins.listToAttrs (map providerFromCatalog catalogs)) // {
       kimi = {
         npm = "@ai-sdk/openai-compatible";

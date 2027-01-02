@@ -7,7 +7,7 @@
 let
   targetDirs = [
     ".claude/skills" # Claude Code
-    ".agents/skills" # Pi
+    ".agents/skills" # Pi, opencode
     ".gemini/config/skills" # Antigravity CLI (agy)
   ];
   homeRelative = map (dir: "${config.home.homeDirectory}/${dir}") targetDirs;

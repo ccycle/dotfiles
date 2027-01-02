@@ -89,7 +89,7 @@ Modules must access external flake inputs through the `inputs` attribute, not as
 
 ## Agent Configuration Parity
 
-A change to coding-agent configuration (hooks, guards, rules, settings, skills wiring) targets every agent configured in `modules/` (Claude Code, agy, pi, opencode, and any others) that supports the mechanism, through the shared adapter where one exists (see [the antigravity-cli design](modules/antigravity-cli/design.md#herdr-guards-run-through-an-adapter-not-a-port)). Change one agent only when the user names that agent; record any agent that cannot support the change, with the reason. For Claude Code hooks, [check-agent-hook-parity.py](.agents/skills/verify-change/scripts/check-agent-hook-parity.py) enforces this.
+A change to coding-agent configuration (hooks, guards, rules, settings, skills wiring) targets every agent configured in `modules/` (Claude Code, agy, pi, opencode, and any others) that supports the mechanism, through the shared adapter where one exists (see [the antigravity-cli design](modules/antigravity-cli/design.md#herdr-guards-run-through-an-adapter-not-a-port)). Change one agent only when the user names that agent; record any agent that cannot support the change, with the reason. For Claude Code hooks, [check-agent-hook-parity.py](.agents/skills/verify-change/scripts/check-agent-hook-parity.py) enforces this; for rules and skills deployment, [check-agent-config-parity.py](.agents/skills/verify-change/scripts/check-agent-config-parity.py) does.
 
 ## Nix Development Rules
 

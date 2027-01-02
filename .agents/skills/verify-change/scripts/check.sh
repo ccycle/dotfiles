@@ -113,6 +113,12 @@ function check_agent_hook_parity() {
   echo ""
 }
 
+function check_agent_config_parity() {
+  echo "=== 🤝 Checking rules and skills reach every agent ==="
+  python3 "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-agent-config-parity.py" "${REPO_ROOT}"
+  echo ""
+}
+
 function check_herdr_config() {
   echo "=== 🖥️ Checking herdr config ==="
   "${REPO_ROOT}/.agents/skills/verify-change/scripts/check-herdr-config.sh" "${REPO_ROOT}/modules/herdr/config.toml"
@@ -502,6 +508,7 @@ check_no_downstream_names
 check_drv_call_sites
 
 check_agent_hook_parity
+check_agent_config_parity
 check_herdr_config
 
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
