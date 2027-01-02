@@ -1412,10 +1412,10 @@ pub fn render_frame(
     let keys = match view_state.focus {
         Focus::List => " [↑↓/jk]Tree [Enter]Graph [s]Sidebar [n]Human [c]Done [q/Esc]Quit",
         Focus::Graph if show_sidebar => {
-            " [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [o]Open [m]Comment [y]Approve [d]Defer [c]Done [q]Quit"
+            " [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q]Quit"
         }
         Focus::Graph => {
-            " [hjkl/↑↓←→]Move [Enter]Info [s]Sidebar [n]Human [f]Jump [o]Open [m]Comment [y]Approve [d]Defer [c]Done [q/Esc]Quit"
+            " [hjkl/↑↓←→]Move [Enter]Info [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q/Esc]Quit"
         }
     };
     out.push_str(&wrap_ansi(
