@@ -10,9 +10,9 @@ Its classification moves into the view layer, and it is retired once this tool w
 
 ## Non-Goals
 
-- Extending dagr (upstream herdr-dagr, a different project): dagr is a run-graph viewer, not a task manager. Its contract is owned upstream, and DAGlite does not depend on it. Only two ideas are borrowed: attempts are appended and never overwritten, and every verification outcome carries an evidence tier.
+- Extending dagr (upstream herdr-dagr, a different project): dagr is a run-graph viewer, not a task manager. Its contract is owned upstream, and DAGlite does not depend on it.
 - A background daemon.
-- Running completion check commands. A check is recorded for the agent that verifies; the verdict is what the agent records.
+- Running a check's command on its own. No hook or reconcile runs one; it runs only when someone calls `daglite check run`.
 
 ## Why This Structure
 
@@ -28,9 +28,9 @@ The task model has three layers, each with one responsibility.
 2. **Ingest (the herdr plugin):** no daemon. A plugin `[[events]]` hook records what herdr reports, and `reconcile` reads the current workspaces, agents, worktrees, and PR states to catch what no hook delivered. The view pane reconciles in the background each time it opens.
 3. **View:** `daglite query` in the core, and in the plugin a herdr popup pane (plugin action `open-view`, bound in [the herdr config](../config.toml)) with a query box prefilled with `@human` that renders the same tree as `daglite query` and re-renders on every edit. Besides jumping to the selected issue's workspace, the pane takes the decisions that need no workspace: approve, defer, and a one-line answer to a question. A longer answer means jumping to the agent. `daglite query` stays the view for agents and shells.
 
-- **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list from `pane-lines` on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
+- **The query box is fzf, as in the herdr-attachments picker.** fzf with `--disabled` treats the input line as a query box and reloads the list on each change; rustyline reads one line at a time and cannot redraw the tree as it is typed, and a TUI framework would rebuild what fzf already does.
 - **The pane lists the stored state first and reconciles behind the list.** Reconcile asks herdr and the forges for current state and took 1.0 to 2.2 s on the live store (measured 2026-12-30), most of it PR lookups for issues with no PR link yet; reading the store takes about 15 ms. A background thread reconciles and then tells fzf, through its `--listen` socket, to reload with the query as it is by then, so the query box works while reconcile runs. A reconcile error goes into the header instead of being printed, since stderr would draw over fzf. fzf's `bg-transform` was tried first: in fzf 0.72 a `reload` it prints is not applied.
-- **A pane line is short; the details are in the preview.** fzf does not wrap, and the attribute bracket of the `query` text output pushed the title off a popup-wide line. The preview (`daglite pane-preview`) shows what the line leaves out. The query still matches attributes, so what a line hides can still be searched. Lines lead with their state and non-issue lines are cut by display width to the list's share of `FZF_COLUMNS`, so the verdict stays on screen. Issue lines are not cut: what follows the title is short, and the title is the dispatcher's to keep short.
+- **A pane line is short; the details are in the preview.** fzf does not wrap, and the attribute bracket of the `query` text output pushed the title off a popup-wide line. The preview (`daglite pane-preview`) shows what the line leaves out. The query still matches attributes, so what a line hides can still be searched. Lines lead with their state and non-issue lines are cut by display width to the list's share of `FZF_COLUMNS`, so the outcome stays on screen. Issue lines are not cut: what follows the title is short, and the title is the dispatcher's to keep short.
 - **No `events.subscribe` in the pane.** Hooks write to the store while the pane is open, and every edit or key action re-reads the store, so a subscription would only refresh a list nobody is editing.
 - **Approve and answer act on the selected line's own issue; jump and defer on its top-level issue.** A workspace belongs to the top-level issue, but approving the parent from a sub-issue line would pass checks nobody looked at. A question line does not match `@human`, so the answer key on an issue line takes that issue's oldest open question.
 
@@ -60,30 +60,29 @@ The task model has three layers, each with one responsibility.
 ## Issues
 
 - **Sub-issues, because one issue per worktree hid the work inside it.** With an issue only per dispatched worktree, the steps an agent took inside it were never recorded and the tree was one level deep. A dispatched agent first splits its work into sub-issues and marks each started and closed, so progress is visible while it works. Sub-issues are mandatory for dispatched agents: the dispatch prompt asks for them, because an agent that is not asked does not record them.
-- **A sub-issue is done when closed; a top-level issue when its criteria are verified and its PR merged.** A sub-issue has no worktree, PR, or agent of its own to observe, so explicit `start` and `close` events are its only signals. It needs no completion criterion; a top-level issue does, since nothing else could complete it. A sub-issue inherits its parent's worktree path when it names none.
-- **The requester is read, not claimed.** Under herdr, `issue add` records the agent of the pane in `HERDR_PANE_ID` (harness, model when herdr knows it, session id), or the human when the pane runs no agent or the variable is unset; the core's own binary always records the human. A flag would let any caller name anyone, and an agent asked to fill it in would be guessing. The assignee is set by flags, because only the dispatcher knows which agent it started.
+- **A sub-issue is done when closed; a top-level issue when its acceptance checks have passed and its PR, if it has one, is merged.** A sub-issue has no worktree, PR, or agent of its own to observe, so explicit `start` and `close` events are its only signals. It needs no acceptance check; a top-level issue does, since nothing else could complete it. A sub-issue inherits its parent's worktree path when it names none.
+- **The requester is read, not claimed.** Under herdr, `issue add` records the agent of the pane in `HERDR_PANE_ID` (harness, model when herdr knows it, session id), or the human when the pane runs no agent or the variable is unset; the core's own binary always records the human. A flag would let any caller name anyone, and an agent asked to fill it in would be guessing. The working agent is attached with `daglite session attach`, because only the dispatcher knows which agent it started.
 - **Worktree paths are stored canonical.** `/tmp` and `/private/tmp` name one directory on macOS, so comparing paths as given mismatches the same checkout.
-- **Requester fields are last-write-wins per field.** `issue edit` sets only the fields it names, so a later edit of one field never clears another.
 
 ## Ingest
 
 - **An issue is matched by repository and branch, not workspace id.** Herdr gives a reopened worktree a new workspace id (see [herdr-attachments](../attachments/design.md)). The workspace id is used only for an issue with no branch. When several issues link one branch, the newest one owns it, so a reused branch name does not revive an old issue. Sub-issues link nothing, so observations land on the top-level issue.
-- **Events of a workspace with no issue are ignored.** Sessions nobody dispatched have no completion criteria to judge them by.
-- **Top-level issues are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where an issue's completion criteria are written down. A prompt without them is refused, because an issue with no criterion can never complete. `--into` adds no issue: it continues the work of an existing one. `--issue` links the new worktree to an issue registered earlier, such as a review follow-up, so the follow-up is not registered twice.
+- **Events of a workspace with no issue are ignored.** Sessions nobody dispatched have no acceptance checks to judge them by.
+- **Top-level issues are registered by [dispatch.sh](../../agents/skills/herdr-worktree/scripts/dispatch.sh),** which is where an issue's acceptance checks are written down. A prompt without them is refused before a worktree is created, because a top-level issue cannot be registered without one. `--into` adds no issue: it continues the work of an existing one. `--issue` links the new worktree to an issue registered earlier, such as a review follow-up, so the follow-up is not registered twice.
 - **A closed pane or workspace is recorded as status `unknown`,** which is neither blocked nor working. A removed worktree does the same for every pane of its issue.
-- **PR state is read on workspace focus, for that workspace's issue only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While an issue has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the issue's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or an issue with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the issue's; `issue edit --pr` still sets it by hand.
+- **PR state is read on workspace focus, for that workspace's issue only,** so it stays fresh without polling or a cache lifetime. A merged or closed PR is not read again. While an issue has no PR link and its worktree exists, `reconcile` asks each configured forge among the repository's remotes for a PR whose head is the issue's branch, and records the link. A worktree can be removed before its workspace is ever focused, so the link and state are also looked up once on `worktree.removed`; `reconcile` does not ask for absent worktrees, or an issue with no PR would be queried forever. A branch carries [one PR](../../claude/design.md), so the first match is the issue's; `daglite issue edit --pull-request` still sets it by hand.
 - **PR lookups are shared with herdr-attachments through [pr-state](../pr-state/Cargo.toml),** a crate of its own so daglite does not build the picker's dependencies. Each plugin keeps its own `[forges]` table because each rejects unknown keys; a test keeps the two equal.
 - **Reconcile lists the worktrees of a repository once.** Every workspace and issue of one repository read the same `herdr worktree list`, so the listing is kept per repository root for one reconcile.
 - **Hooks can arrive out of order,** since herdr runs each as its own process. The next status change or `reconcile` corrects the state.
 
 ## Nudge
 
-Agents did not call `verify` on their own: on 2026-12-29 the store held 6 issues (then called tasks), 28 criteria, and 0 verdicts. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
+Agents did not record outcomes on their own: on 2026-12-29 the store held 6 issues (then called tasks), 28 acceptance checks, and no outcome. Registering is enforced by `dispatch.sh`, so recording results is enforced where the stop is seen.
 
-- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of an issue turns idle or done with criteria that have no verdict, the hook sends it `herdr agent prompt` with one `daglite verify --criterion <id>` template per such criterion and the `ask open` route for a question to the user.
-- **One nudge per attempt.** A `nudged` event names the attempt, and the fold marks it. The event is appended before the prompt is sent, so the append transaction's news check keeps concurrent hooks from sending twice. An agent that still does not record is left as it is; repeating the prompt would loop an agent that cannot judge a criterion.
+- **herdr pushes, not a per-agent stop hook.** Dispatched agents can be claude, agy, opencode, or pi (see [route.sh](../../agents/skills/herdr-worktree/scripts/route.sh)), and each has its own hook system or none. The `pane.agent_status_changed` hook sees every kind's stop, so when a pane of an issue turns idle or done with checks that have no outcome, the hook asks it through `herdr agent prompt` to record them, or to write down its question to the user. Human checks are left out, since the agent cannot pass them for the human.
+- **One nudge per agent run.** The nudge is recorded before the prompt is sent, so concurrent hooks cannot send it twice. An agent that still does not record is left as it is until it works again; repeating the prompt at once would loop an agent that cannot judge a check.
 - **No `--wait`, one line.** The hook returns while the agent works. The text is a single line, so no agent submits half of it at an embedded newline.
-- **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no issue has no criteria.
+- **Nothing for a blocked pane or an unregistered workspace.** A blocked agent waits on the user, and a workspace with no issue has no checks.
 
 ## Coordinator
 
@@ -99,9 +98,8 @@ The package keeps a `herdr-graph` symlink to `daglite` for agents dispatched bef
 - **A dagr extension:** depends on an upstream contract.
 - **A launchd daemon for ingest:** one more always-running process to supervise for data only the view reads.
 - **One JSONL file per writer:** ordering and validating references across files would be rebuilt by hand.
-- **Text-only completion criteria:** nothing tells the verifier what to run.
-- **Command-required completion criteria:** some criteria can only be judged by a person.
-- **Time-threshold decisions:** a stopped agent with unverified criteria already needs a decision.
+- **A command required on every acceptance check:** some checks can only be judged by an agent or a person.
+- **Time-threshold decisions:** a stop with unrecorded checks is nudged as soon as it is seen.
 - **A separate repository:** the tool is deployed and configured with the rest of this herdr setup.
 
 ## Plugin Event Hooks
