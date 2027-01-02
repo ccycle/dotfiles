@@ -143,6 +143,8 @@ class AttachmentsCLITests(unittest.TestCase):
         self.fzf_stdin_file = self.root / "fzf-stdin.txt"
         self.workspaces_file = self.root / "workspaces.json"
         self.workspaces_file.write_text('{"result":{"workspaces":[]}}', encoding="utf-8")
+        self.agents_file = self.root / "agents.json"
+        self.agents_file.write_text('{"result":{"agents":[]}}', encoding="utf-8")
         self.gh_exit_file.write_text("1", encoding="utf-8")
         self.gh_response_file.write_text("", encoding="utf-8")
 
@@ -155,7 +157,10 @@ case "$1 $2" in
   "workspace get")
     jq -c --arg id "$3" '.result.workspaces[] | select(.workspace_id == $id) | {{result: .}}' "{self.workspaces_file}" 2>/dev/null || echo '{{}}'
     ;;
-  "agent list") echo '{{"result":{{"agents":[]}}}}' ;;
+  "agent list") cat "{self.agents_file}" ;;
+  "agent get") jq -c --arg id "$3" '.result.agents[] | select(.pane_id == $id) | {{result: {{agent: .}}}}' "{self.agents_file}" ;;
+  "agent prompt") printf '%s' "$4" > "{self.root}/prompt.txt"; exit "$(cat "{self.root}/prompt-exit.txt" 2>/dev/null || echo 0)" ;;
+  "agent read") echo "agent answer" ;;
   *) echo '{{}}' ;;
 esac
 """,
@@ -383,6 +388,69 @@ exec "{REAL_GIT}" "$@"
 
         self.assertNotEqual(ctx_a["entry_key"], ctx_b["entry_key"])
         self.assertEqual(ctx_top["entry_key"], "ws__top")
+
+    def setup_reply(self, agent_status="idle", second_open=False):
+        repo = self.root / "dotfiles"
+        init_git_repo(repo, "main")
+        git_env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        workspaces = []
+        for i, branch in enumerate(["feat-a", "feat-b"]):
+            wt = self.root / branch
+            subprocess.run([REAL_GIT, "-C", str(repo), "worktree", "add", "-b", branch, str(wt)], check=True, env=git_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if i == 0 or second_open:
+                workspaces.append({"workspace_id": f"w{i}", "label": branch, "agent_status": agent_status,
+                                   "worktree": {"checkout_path": str(wt), "repo_key": str(repo / ".git"), "repo_name": "dotfiles"}})
+            self.run_cli(["add", "--cwd", str(wt), "https://forgejo.example.internal/o/r/pulls/630"])
+        self.write_workspaces(workspaces)
+        agents = [{"pane_id": "w0:p1", "workspace_id": "w0", "cwd": str(self.root / "feat-a"), "agent_status": agent_status},
+                  {"pane_id": "w0:p2", "workspace_id": "w0", "cwd": str(self.root), "agent_status": "working"}]
+        self.agents_file.write_text(json.dumps({"result": {"agents": agents}}), encoding="utf-8")
+
+    def test_reply_sends_stdin_to_the_agent_of_the_workspace_owning_a_pr_subpath(self):
+        self.setup_reply()
+        proc = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630/files#diff-1", "--wait", "1"], stdin_text="please rebase\n")
+        self.assertEqual((self.root / "prompt.txt").read_text(encoding="utf-8"), "please rebase")
+        self.assertIn("Sent to w0:p1 in feat-a (branch feat-a, open)", proc.stdout)
+        self.assertIn("agent answer", proc.stdout)
+        self.assertEqual(self.herdr_calls("agent wait w0:p1"), 1)
+
+    def test_reply_without_match_or_with_several_open_matches_lists_candidates(self):
+        self.setup_reply()
+        none = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/63"], stdin_text="x", check=False)
+        self.assertNotEqual(none.returncode, 0)
+        self.assertIn("no workspace has this link", none.stderr)
+        self.agents_file.write_text('{"result":{"agents":[]}}', encoding="utf-8")
+        self.write_workspaces([])
+        closed = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630"], stdin_text="x", check=False)
+        self.assertNotEqual(closed.returncode, 0)
+        self.assertIn("no open workspace", closed.stderr)
+        self.assertIn("feat-a (branch feat-a, closed_worktree)", closed.stderr)
+
+        self.assertFalse((self.root / "prompt.txt").exists())
+
+    def test_reply_with_several_open_matches_lists_candidates(self):
+        self.setup_reply(second_open=True)
+        many = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630"], stdin_text="x", check=False)
+        self.assertNotEqual(many.returncode, 0)
+        self.assertIn("2 open workspaces", many.stderr)
+        self.assertIn("feat-a (branch feat-a, open)", many.stderr)
+        self.assertIn("feat-b (branch feat-b, open)", many.stderr)
+
+    def test_reply_refuses_busy_agent_empty_message_and_unaccepted_prompt(self):
+        self.setup_reply(agent_status="blocked")
+        busy = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630"], stdin_text="x", check=False)
+        self.assertNotEqual(busy.returncode, 0)
+        self.assertIn("is blocked; try again when it is idle", busy.stderr)
+        self.assertEqual(self.herdr_calls("agent prompt"), 0)
+
+        self.agents_file.write_text(self.agents_file.read_text(encoding="utf-8").replace('"blocked"', '"done"'), encoding="utf-8")
+        empty = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630"], stdin_text="  \n", check=False)
+        self.assertIn("message on stdin is empty", empty.stderr)
+
+        (self.root / "prompt-exit.txt").write_text("1", encoding="utf-8")
+        stalled = self.run_cli(["reply", "https://forgejo.example.internal/o/r/pulls/630"], stdin_text="x", check=False)
+        self.assertNotEqual(stalled.returncode, 0)
+        self.assertIn("did not start on the message", stalled.stderr)
 
     def test_add_dedup_find_and_lifecycle(self):
         repo = self.root / "dotfiles"

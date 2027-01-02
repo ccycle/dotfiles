@@ -5,6 +5,7 @@ mod note_format;
 mod picker;
 mod plugin;
 mod proc_util;
+mod reply;
 mod store;
 mod sync;
 mod url_norm;
@@ -150,6 +151,13 @@ enum Commands {
         archived: bool,
         #[arg(long, help = "Print the matches as JSON")]
         json: bool,
+    },
+    #[command(about = "Send stdin as a prompt to the agent of the one open workspace that has this link", long_about = "Send stdin as a prompt to the agent of the one open workspace that has this link. The URL matches a link after normalization (fragments and PR sub-tabs dropped), never as a substring. Exits non-zero and lists the candidates when no or several open workspaces match, and refuses an agent that is not idle or done.")]
+    Reply {
+        #[arg(help = "URL of a link attached to the workspace")]
+        url: String,
+        #[arg(long, value_name = "SECONDS", help = "After sending, wait up to SECONDS for the agent to finish and print its latest output")]
+        wait: Option<u64>,
     },
     #[command(about = "Browse and act on attached links in an interactive fzf picker")]
     Picker {
@@ -647,6 +655,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
             }
         }
+        Commands::Reply { url, wait } => reply::cmd_reply(&url, wait)?,
         Commands::Picker { target, mode } => {
             let resolved_mode = mode.unwrap_or(config.picker.default_mode);
             cmd_picker(

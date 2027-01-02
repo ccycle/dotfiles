@@ -46,3 +46,25 @@ Attach a per-workspace link collection, one-line summary, and optional Markdown 
 - **PR review status rides on the PR state refresh:** Review decision, CI, mergeability, and unanswered comments are fetched in the same lookup as `pr_state` and cached on the link as `pr_status`, so the picker renders from the cache and never adds a network call of its own; freshness follows the existing focus sync and `sync.ttl_seconds`. Terminal PRs skip the extra calls. The cost is one wider `gh pr view` (about 0.5 s to 1.1 s per open GitHub PR) and three more Forgejo requests run in parallel (about 0.1 s). A lookup whose follow-up requests fail stores the state without status, and the row shows only `open` or `draft` rather than a guessed state. Rejected: async fill-in after the picker opens, which needs a background writer racing the picker's own reloads.
 - **"New comments" means someone else spoke last:** Neither `gh pr view --json` nor the Forgejo pull endpoint exposes unresolved review threads; getting them needs GraphQL on GitHub and one request per review on Forgejo. The status therefore flags a PR when the newest comment or comment-only review is not by the PR author, which misses a resolved-but-unreplied thread and is enough to say "the ball is in your court".
 - **One headline state per PR, not an instruction:** Each PR row leads with a single colored state (`changes requested`, `new comments`, `conflicts`, `CI failing`, `CI running`, `draft`, `review pending`, `mergeable`, `merged`, `closed`) and lists the remaining facts in parentheses. The headline is the first state that needs the author, ahead of states that only wait, so the color alone says whether a PR needs attention. Imperative labels (`fix CI`, `merge`) were tried first and dropped because they read as nagging in a list the user scans often.
+
+## Replying to an agent from iOS
+
+`herdr-attachments reply <url>` lets the user answer the agent that owns a link while reading the link in iOS Safari (an html-report page, a PR review tab, an issue), without an SSH terminal or the herdr TUI. An iOS Shortcut in the Safari share sheet runs it on the Mac over SSH with the typed text on stdin.
+
+- **Exact link match, not `find`:** `find` falls back to substring search, so `.../pulls/63` would also hit PR 630. `reply` compares the normalized URL with each link's `norm_url` only, so a PR sub-tab or fragment still resolves while an unrelated link never does. It sends nothing unless exactly one open workspace matches, and otherwise lists the candidates (with their lifecycle state) for the Shortcut to show.
+- **Refuse, do not queue:** A `working`, `blocked`, or `unknown` agent is refused instead of having text typed into a running turn or a permission dialog. Delivery uses the same acceptance check as `dispatch.sh --into` (`agent prompt --wait --until working|blocked|done`, then the agent's status), so a prompt herdr swallowed is reported as a failure, not a success.
+- **`--wait` is bounded by the caller:** `--wait <SECONDS>` waits for the turn to end and prints the latest 40 lines of the agent's screen, so the Shortcut can show the answer. The bound is a required value because the Shortcuts SSH action has its own timeout, and a long agent turn should end as "still working" output, not a dropped connection.
+- **Rejected:** claude.ai Artifact comments (reach only html-report pages, and only Claude Code reads them); a reply form with a tailnet HTTP receiver (a new daemon and a new authentication surface, where SSH already authenticates the phone).
+
+### iOS Shortcut setup (manual)
+
+Shortcuts cannot be declared in Nix. On the iPhone or iPad:
+
+1. Enable Remote Login on the Mac and add the Shortcuts-generated SSH public key to `~/.ssh/authorized_keys` of the Mac user (see the commented `authorized_keys` entry in [the ssh module](../../ssh/home.nix)).
+2. Create a shortcut, enable **Show in Share Sheet**, and accept **URLs** (from Safari).
+3. **Ask for Input** (Text) with the prompt "Message to agent".
+4. **Run Script Over SSH**: host is the Mac's tailnet name, user and SSH key as in step 1, **Input** is the Provided Input from step 3, script:
+   `herdr-attachments reply --wait 45 '<Shortcut Input>'` (insert the Shortcut Input variable between the quotes).
+5. **Show Result** with the output of step 4.
+
+A non-interactive SSH command runs `zsh -c`, which reads only `.zshenv`; the home-manager `~/.zshenv` puts `herdr-attachments` and `herdr` on `PATH`, and herdr's default session socket needs no `HERDR_*` variable. [reply-live.py](tests/reply-live/reply-live.py) runs `reply` in that environment against a throwaway herdr server.
