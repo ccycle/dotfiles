@@ -1,0 +1,4 @@
+query> status:completed
+DONE   p2 Fix the login redirect
+enter: jump  ctrl-x: defer  esc: close
+ctrl-o: approve  ctrl-r: answer

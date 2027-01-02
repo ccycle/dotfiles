@@ -4,7 +4,10 @@ use std::vec::IntoIter;
 
 use crate::model::TreeNode;
 
-pub const SAVED: &[(&str, &str)] = &[("human", "status:needs_human")];
+pub const SAVED: &[(&str, &str)] = &[(
+    "human",
+    "status:needs_human | status:in_review | status:stale",
+)];
 
 #[derive(Debug, PartialEq)]
 pub enum Query {
@@ -221,8 +224,11 @@ mod tests {
     fn saved_human_query_expands() {
         let human = parse("@human").unwrap();
         assert!(human.matches(&attrs("type:issue status:needs_human")));
+        assert!(human.matches(&attrs("type:issue status:in_review")));
+        assert!(human.matches(&attrs("type:issue status:stale")));
         assert!(!human.matches(&attrs("type:issue status:deferred")));
         assert!(!human.matches(&attrs("type:issue status:in_progress")));
+        assert!(!human.matches(&attrs("type:issue status:completed")));
         assert!(parse("@human -type:question").is_ok());
     }
 

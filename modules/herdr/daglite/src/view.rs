@@ -11,12 +11,14 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::ingest;
 use daglite_core::cli::today;
-use daglite_core::model::{IssueStatus, Requester, Session, Snapshot, TreeNode, word};
+use daglite_core::model::{IssueStatus, Question, Requester, Session, Snapshot, TreeNode, word};
 use daglite_core::query::{self, Shown};
 use daglite_core::store::{Store, database_path};
 
 pub const START_QUERY: &str = "@human";
 pub const DEFER_KEY: &str = "ctrl-x";
+pub const APPROVE_KEY: &str = "ctrl-o";
+pub const ANSWER_KEY: &str = "ctrl-r";
 
 fn issue_of<'a>(nodes: &'a [TreeNode], node: &'a TreeNode) -> &'a str {
     let mut current = node;
@@ -27,6 +29,34 @@ fn issue_of<'a>(nodes: &'a [TreeNode], node: &'a TreeNode) -> &'a str {
         }
     }
     &current.id
+}
+
+fn own_issue<'a>(snap: &Snapshot, nodes: &'a [TreeNode], node: &'a TreeNode) -> &'a str {
+    let mut current = node;
+    while !snap.issues.contains_key(&current.id) {
+        match nodes
+            .iter()
+            .find(|n| Some(&n.id) == current.parent.as_ref())
+        {
+            Some(up) => current = up,
+            None => break,
+        }
+    }
+    &current.id
+}
+
+fn open_question<'a>(snap: &'a Snapshot, node: &str, issue: &str) -> &'a str {
+    let open = |q: &&Question| q.answer.is_none();
+    snap.questions
+        .get(node)
+        .filter(open)
+        .or_else(|| {
+            snap.questions
+                .values()
+                .filter(open)
+                .find(|q| q.issue_id == issue)
+        })
+        .map_or("", |q| &q.id)
 }
 
 fn marker(status: &IssueStatus) -> &'static str {
@@ -122,11 +152,17 @@ pub fn lines(snap: &Snapshot, nodes: &[TreeNode], text: &str, width: usize) -> V
         Ok(parsed) => query::filter(nodes, &parsed)
             .iter()
             .map(|s| {
-                let issue = issue_of(nodes, s.node);
-                format!("{issue}\t{}\t{}", s.node.id, pane_line(snap, s, width))
+                let top = issue_of(nodes, s.node);
+                let issue = own_issue(snap, nodes, s.node);
+                let question = open_question(snap, &s.node.id, issue);
+                format!(
+                    "{top}\t{}\t{issue}\t{question}\t{}",
+                    s.node.id,
+                    pane_line(snap, s, width)
+                )
             })
             .collect(),
-        Err(error) => vec![format!("\t\t{error}")],
+        Err(error) => vec![format!("\t\t\t\t{error}")],
     }
 }
 
@@ -143,7 +179,7 @@ fn shell_quote(text: &str) -> String {
 fn store_lines(store: &Store, text: &str, width: usize) -> Vec<String> {
     match store.snapshot() {
         Ok(snap) => lines(&snap, &snap.nodes(today()), text, width),
-        Err(error) => vec![format!("\t\t{error}")],
+        Err(error) => vec![format!("\t\t\t\t{error}")],
     }
 }
 
@@ -235,15 +271,9 @@ pub fn preview(snap: &Snapshot, nodes: &[TreeNode], id: &str) -> String {
     if snap.issues.contains_key(id) {
         return issue_preview(snap, nodes, id);
     }
-    let mut issue = node.parent.as_deref();
-    while let Some(up) = issue.filter(|up| !snap.issues.contains_key(*up)) {
-        issue = nodes
-            .iter()
-            .find(|n| n.id == up)
-            .and_then(|n| n.parent.as_deref());
-    }
+    let issue = own_issue(snap, nodes, node);
     let mut text = format!("{}\nattributes: {}\n", node.label, node.attrs.join(" "));
-    if let Some(issue) = issue {
+    if snap.issues.contains_key(issue) {
         text.push_str(&format!(
             "\nin issue:\n{}",
             issue_preview(snap, nodes, issue)
@@ -316,19 +346,38 @@ fn reconcile_then_reload(socket: &Path, reload: &str, header: &str) {
     post_to_fzf(socket, &action);
 }
 
+fn header() -> String {
+    format!(
+        "enter: jump  {DEFER_KEY}: defer  esc: close\n{APPROVE_KEY}: approve  {ANSWER_KEY}: answer"
+    )
+}
+
+fn key_binds(me: &str, reload: &str) -> [String; 3] {
+    let answer = format!(
+        "[ -n {{4}} ] && {me} pane-preview {{4}} | sed '/^attributes: /q' \
+         && printf 'answer: ' && read -r answer && [ -n \"$answer\" ] \
+         && {me} question answer {{4}} --actor human --answer=\"$answer\""
+    );
+    [
+        format!("--bind={DEFER_KEY}:execute-silent({me} issue defer {{1}})+{reload}"),
+        format!("--bind={APPROVE_KEY}:execute-silent({me} issue approve {{3}})+{reload}"),
+        format!("--bind={ANSWER_KEY}:execute({answer})+{reload}"),
+    ]
+}
+
 pub fn pane(store: &Store) -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     let me = shell_quote(&me.to_string_lossy());
     let reload = format!("reload({me} pane-lines {{q}})");
-    let header = format!("enter: jump  {DEFER_KEY}: defer  esc: close");
+    let header = header();
     let socket = env::temp_dir().join(format!("daglite-{}.sock", ulid::Ulid::new()));
-    let args = [
+    let mut args = vec![
         "--ansi".into(),
         "--disabled".into(),
         "--no-sort".into(),
         "--layout=reverse".into(),
         "--delimiter=\t".into(),
-        "--with-nth=3..".into(),
+        "--with-nth=5..".into(),
         format!("--listen={}", socket.display()),
         format!("--query={START_QUERY}"),
         "--prompt=query> ".into(),
@@ -338,8 +387,8 @@ pub fn pane(store: &Store) -> Result<(), String> {
         format!("--bind=start:{reload}"),
         format!("--bind=change:{reload}"),
         format!("--bind=resize:{reload}"),
-        format!("--bind={DEFER_KEY}:execute-silent({me} issue defer {{1}})+{reload}"),
     ];
+    args.extend(key_binds(&me, &reload));
     let fzf = Command::new("fzf")
         .args(&args)
         .stdout(Stdio::piped())
@@ -462,19 +511,25 @@ mod tests {
 
     #[test]
     fn pane_lines_are_short_and_carry_no_attribute_bracket() {
-        let (dir, root, child, _, snap) = fixture();
+        let (dir, root, child, question, snap) = fixture();
         let all = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(all.iter().all(|l| !l.contains("[type:")), "{all:#?}");
         assert_eq!(
             all[0],
-            format!("{root}\t{root}\t* HUMAN  p1 Fix the login redirect  1/1  claude/opus")
+            format!(
+                "{root}\t{root}\t{root}\t{question}\t* HUMAN  p1 Fix the login redirect  1/1  claude/opus"
+            )
         );
         assert!(
-            all.contains(&format!("{root}\t{child}\t*   DONE   p2 Reproduce")),
+            all.contains(&format!(
+                "{root}\t{child}\t{child}\t\t*   DONE   p2 Reproduce"
+            )),
             "{all:#?}"
         );
         assert!(
-            all.contains(&format!("{root}\t{root}#2\t*   ------ docs updated")),
+            all.contains(&format!(
+                "{root}\t{root}#2\t{root}\t{question}\t*   ------ docs updated"
+            )),
             "{all:#?}"
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -482,12 +537,12 @@ mod tests {
 
     #[test]
     fn the_query_still_matches_attributes_not_on_the_line() {
-        let (dir, root, _, _, snap) = fixture();
+        let (dir, root, _, question, snap) = fixture();
         let nodes = snap.nodes(today());
         assert_eq!(lines(&snap, &nodes, "priority:p1 type:issue", 80).len(), 1);
         assert_eq!(
             lines(&snap, &nodes, "outcome:pending", 80)[1],
-            format!("{root}\t{root}#2\t*   ------ docs updated")
+            format!("{root}\t{root}#2\t{root}\t{question}\t*   ------ docs updated")
         );
         assert_eq!(
             lines(&snap, &nodes, "priority:p3", 80),
@@ -599,17 +654,34 @@ mod tests {
         let shown = lines(&snap, &snap.nodes(today()), "", 80);
         assert!(
             shown.contains(&format!(
-                "{root}\t{question}\t*   Q:OPEN Which callback URL?"
+                "{root}\t{question}\t{root}\t{question}\t*   Q:OPEN Which callback URL?"
             )),
             "{shown:#?}"
         );
         assert!(
             shown.contains(&format!(
-                "{root}\t{root}#1\t*   PASS   login e2e passes (npm run e2e: abc123)"
+                "{root}\t{root}#1\t{root}\t{question}\t*   PASS   login e2e passes (npm run e2e: abc123)"
             )),
             "{shown:#?}"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_header_lists_the_keys_that_approve_and_answer() {
+        let header = header();
+        assert!(header.contains("ctrl-o: approve"), "{header}");
+        assert!(header.contains("ctrl-r: answer"), "{header}");
+        let [_, approve, answer] = key_binds("daglite", "reload(x)");
+        assert_eq!(
+            approve,
+            "--bind=ctrl-o:execute-silent(daglite issue approve {3})+reload(x)"
+        );
+        assert!(answer.starts_with("--bind=ctrl-r:execute("), "{answer}");
+        assert!(
+            answer.contains("daglite question answer {4} --actor human --answer=\"$answer\")"),
+            "{answer}"
+        );
     }
 
     #[test]
