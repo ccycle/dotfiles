@@ -15,12 +15,12 @@ let
       or (throw "llm-server catalog has no codingAgentModel '${localModel}'");
   localBaseUrl = lib.removeSuffix "/v1" catalog.provider.baseURL;
   claudeHooks = inputs.self.packages.${system}.claude-hooks;
-  declaredSettings = builtins.fromJSON (
-    builtins.replaceStrings [ "@claudeHooks@" ] [ "${claudeHooks}" ] (builtins.readFile ./settings.json)
-  );
+  declaredSettings = builtins.fromJSON (builtins.readFile ./settings.json);
   settings = pkgs.writeText "claude-settings.json" (
-    builtins.toJSON (
-      lib.recursiveUpdate declaredSettings (lib.optionalAttrs tokenUsage.enable tokenUsage.claudeSettings)
+    builtins.replaceStrings [ "@claudeHooks@" ] [ "${claudeHooks}" ] (
+      builtins.toJSON (
+        lib.recursiveUpdate declaredSettings (lib.optionalAttrs tokenUsage.enable tokenUsage.claudeSettings)
+      )
     )
   );
   # Upstream prepends an unwrapped gh to PATH, which would bypass the rbw read-only wrapper in ../git/github/gh/home.nix: https://github.com/ryoppippi/nix-claude-code/blob/6eb6dfee5454cf5270d6d94bb453cb6e956b3ef7/flake.nix#L35
