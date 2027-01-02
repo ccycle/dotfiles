@@ -17,6 +17,7 @@ CLAUDE_ONLY = {
     "protect-critical-files.sh": "a shell script; the adapter runs guards with python3, so it must become a .py guard before it can join the adapter",
     "block-secret-screen-reads.py": "blocks with exit 2 and stderr instead of a deny decision; the adapter would report that as a guard failure, so it needs a deny-JSON output before it can join the adapter",
     "herdr-agent-state.sh": "written by herdr's Claude integration; herdr installs its own integration for each other agent",
+    "closing-question-guard.py": "a Stop hook keyed on Claude Code's AskUserQuestion tool and stop_hook_active flag; the adapter runs before a tool call only, so the other agents rely on the rule text (see modules/claude/design.md)",
     "register-new-pr.py": "a PostToolUse hook; the adapter and the other agents' shims run before a tool call only",
 }
 HOOK_SCRIPT = re.compile(r"/\.claude/hooks/([\w.-]+\.(?:py|sh))")
