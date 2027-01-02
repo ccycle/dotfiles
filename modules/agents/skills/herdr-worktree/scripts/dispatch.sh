@@ -256,7 +256,7 @@ if [ -n "$issue_id" ] || [ ${#issue_args[@]} -gt 0 ]; then
   fi &&
     daglite observe worktree --issue "$issue" true >/dev/null ||
     die "daglite could not register the issue of $name; its worktree exists in pane $pane_id but no agent was started"
-  prompt+=$(printf '\n\nYour daglite issue is %s. Before you start, split your work into sub-issues, one per step, with `daglite issue add --parent %s --title <step>`; mark each with `daglite issue start <id>` when you begin it and `daglite issue close <id>` when it is finished.' "$issue" "$issue")
+  prompt+=$(printf '\n\nYour daglite issue is %s. Before you start, split your work into sub-issues, one per step, with `daglite issue add --parent %s --title <step>`; mark each with `daglite issue start <id>` when you begin it and `daglite issue close <id>` when it is finished. If you publish output for the human to review (a report, an artifact URL, a file), record its link with `daglite issue edit %s --artifact <url-or-path>`.' "$issue" "$issue" "$issue")
 fi
 
 if command -v herdr-attachments >/dev/null 2>&1 && [ -n "$ws_id" ]; then

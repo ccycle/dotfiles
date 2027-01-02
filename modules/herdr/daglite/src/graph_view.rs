@@ -1058,6 +1058,9 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
         if let Some(wt) = &issue.worktree_path {
             lines.push(kv_line("Worktree", wt, "", w, color));
         }
+        for link in &issue.links.artifact {
+            lines.push(kv_line("Artifact", link, "\x1b[36m", w, color));
+        }
         if let Some(pr) = &issue.links.pull_request {
             let pr_st = issue
                 .pull_request_status
@@ -1173,10 +1176,9 @@ fn render_detail(snap: &Snapshot, view_state: &mut ViewState, w: usize, h: usize
 
     out.push_str(&wrap_ansi(&"─".repeat(w), "\x1b[90m", color));
     out.push('\n');
-    let footer = view_state
-        .status_msg
-        .as_deref()
-        .unwrap_or(" [j/k/↑↓]Scroll  [y]Approve  [d]Defer  [f]Jump  [Enter/Esc]Back");
+    let footer = view_state.status_msg.as_deref().unwrap_or(
+        " [j/k/↑↓]Scroll  [o]Open  [m]Comment  [y]Approve  [d]Defer  [f]Jump  [Enter/Esc]Back",
+    );
     out.push_str(&wrap_ansi(&pad_or_trim(footer, w), "\x1b[90m", color));
     out
 }
@@ -1410,10 +1412,10 @@ pub fn render_frame(
     let keys = match view_state.focus {
         Focus::List => " [↑↓/jk]Tree [Enter]Graph [s]Sidebar [n]Human [c]Done [q/Esc]Quit",
         Focus::Graph if show_sidebar => {
-            " [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q]Quit"
+            " [hjkl/↑↓←→]Move [Enter]Info [Esc]Trees [s]Sidebar [n]Human [f]Jump [o]Open [m]Comment [y]Approve [d]Defer [c]Done [q]Quit"
         }
         Focus::Graph => {
-            " [hjkl/↑↓←→]Move [Enter]Info [s]Sidebar [n]Human [f]Jump [y]Approve [d]Defer [c]Done [q/Esc]Quit"
+            " [hjkl/↑↓←→]Move [Enter]Info [s]Sidebar [n]Human [f]Jump [o]Open [m]Comment [y]Approve [d]Defer [c]Done [q/Esc]Quit"
         }
     };
     out.push_str(&wrap_ansi(
@@ -1744,6 +1746,44 @@ impl Drop for ResizeSignal {
     }
 }
 
+fn read_line(tty_in: &mut std::fs::File, out: &mut impl Write, prompt: &str, h: usize) -> String {
+    let _ = stty_on_tty(&["-raw", "echo", "icanon"]);
+    let _ = write!(out, "\x1b[{h};1H\x1b[2K{prompt}\x1b[?25h");
+    let _ = out.flush();
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while let Ok(1) = tty_in.read(&mut byte) {
+        if byte[0] == b'\n' {
+            break;
+        }
+        line.push(byte[0]);
+    }
+    let _ = write!(out, "\x1b[?25l");
+    let _ = stty_on_tty(&["raw", "-echo", "min", "1", "time", "0"]);
+    String::from_utf8_lossy(&line).trim().to_string()
+}
+
+fn open_artifacts(issue: &Issue) -> Result<String, String> {
+    if issue.links.artifact.is_empty() {
+        return Err(
+            "no artifact recorded; the agent sets one with daglite issue edit --artifact".into(),
+        );
+    }
+    for link in &issue.links.artifact {
+        let status = Command::new("open")
+            .arg(link)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("open {link}: {e}"))?;
+        if !status.success() {
+            return Err(format!("open {link}: {status}"));
+        }
+    }
+    Ok(format!("Opened {}.", issue.links.artifact.join(", ")))
+}
+
 fn read_key(tty_in: &mut std::fs::File) -> Result<Option<char>, String> {
     let mut first = [0u8; 1];
     match tty_in.read(&mut first) {
@@ -1823,7 +1863,7 @@ fn navigate(key: char, vs: &mut ViewState, snap: &Snapshot, forest: &Forest, w: 
             vs.focus = Focus::Graph;
         }
         's' => vs.sidebar = Some(!vs.sidebar.unwrap_or(w >= NARROW_W)),
-        'y' | 'd' | 'f' if in_list => {}
+        'y' | 'd' | 'f' | 'o' | 'm' if in_list => {}
         _ => return Nav::Unhandled,
     }
     Nav::Handled
@@ -1917,6 +1957,25 @@ pub fn run_interactive(mut store: Option<&mut Store>) -> Result<(), String> {
                             Err(e) => Some(format!("Defer error: {e}")),
                         }
                     };
+                } else {
+                    vs.status_msg = Some("Demo mode (read-only).".into());
+                }
+            }
+            'o' => {
+                if let Some(issue) = vs.selected.as_deref().and_then(|id| snap.issues.get(id)) {
+                    vs.status_msg =
+                        Some(open_artifacts(issue).unwrap_or_else(|e| format!("Open error: {e}")));
+                }
+            }
+            'm' => {
+                if let (Some(s), Some(id)) = (store.as_deref_mut(), vs.selected.clone()) {
+                    let text = read_line(&mut tty_in, &mut out, "comment (empty cancels): ", h);
+                    if !text.is_empty() {
+                        vs.status_msg = Some(match ingest::comment(s, &id, &text) {
+                            Ok(()) => "Comment sent to the agent.".into(),
+                            Err(e) => format!("Comment not sent: {e}"),
+                        });
+                    }
                 } else {
                     vs.status_msg = Some("Demo mode (read-only).".into());
                 }

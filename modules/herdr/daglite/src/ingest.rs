@@ -351,15 +351,47 @@ fn remind_unverified(store: &mut Store, issue: &str, slot: &str) -> Result<(), S
         "daglite: you stopped with acceptance checks that have no recorded outcome. Record each one now. {}. If a check cannot be judged: daglite check inconclusive <id> --note '<why>'. If you stopped to wait for the human, record the question with daglite question ask --issue {issue} '<question>' and stop.",
         commands.join("; ")
     );
-    let args = ["agent", "prompt", slot, &text];
-    match run_cmd(&herdr_bin(), &args, None, 5) {
-        Some(output) if output.success() => Ok(()),
-        Some(output) => Err(format!(
-            "herdr agent prompt {slot}: {}{}",
-            output.stdout, output.stderr
-        )),
-        None => Err(format!("herdr agent prompt {slot}: did not run")),
+    prompt_agent(slot, &text)
+}
+
+fn prompt_agent(target: &str, text: &str) -> Result<(), String> {
+    let output = run_cmd(&herdr_bin(), &["agent", "prompt", target, text], None, 5)
+        .ok_or(format!("herdr agent prompt {target}: did not run"))?;
+    if output.success() {
+        return Ok(());
     }
+    let message = [&output.stderr, &output.stdout].into_iter().find_map(|stream| {
+        let reply: Value = serde_json::from_str(stream).ok()?;
+        reply["error"]["message"].as_str().map(String::from)
+    });
+    Err(match message {
+        Some(message) => message,
+        None => format!(
+            "herdr agent prompt {target}: {}{}",
+            output.stdout, output.stderr
+        ),
+    })
+}
+
+pub fn comment(store: &mut Store, issue: &str, text: &str) -> Result<(), String> {
+    let snap = store.snapshot()?;
+    let item = snap
+        .issues
+        .get(issue)
+        .ok_or(format!("unknown issue {issue}"))?;
+    let pane = snap
+        .agent_pane(issue)
+        .ok_or(format!("issue {issue} has no agent pane"))?;
+    let artifacts = match item.links.artifact.is_empty() {
+        true => String::new(),
+        false => format!(" (artifacts: {})", item.links.artifact.join(", ")),
+    };
+    let line = format!(
+        "daglite: the human commented on issue {issue} ({title:?}){artifacts}: {text:?}. Fix the artifact, republish it to the same link, and stop.",
+        title = item.title
+    );
+    prompt_agent(pane, &line)?;
+    store.comment_issue(Actor::Human, issue, text).map(drop)
 }
 
 pub fn requester() -> Result<Requester, String> {
@@ -589,15 +621,7 @@ pub fn notify_coordinator(store: &mut Store, issue: &str, reason: &str) -> Resul
         status.name(),
         title = item.title
     );
-    let args = ["agent", "prompt", coord.target.as_str(), &text];
-    match run_cmd(&herdr_bin(), &args, None, 5) {
-        Some(output) if output.success() => Ok(()),
-        Some(output) => Err(format!(
-            "herdr agent prompt {}: {}{}",
-            coord.target, output.stdout, output.stderr
-        )),
-        None => Err(format!("herdr agent prompt {}: did not run", coord.target)),
-    }
+    prompt_agent(&coord.target, &text)
 }
 
 pub fn cleanup_worktree(store: &mut Store, issue: &str) -> Result<bool, String> {

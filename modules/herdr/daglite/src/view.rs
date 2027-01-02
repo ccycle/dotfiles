@@ -237,6 +237,10 @@ fn issue_preview(snap: &Snapshot, nodes: &[TreeNode], id: &str) -> String {
         ),
         ("worktree", issue.worktree_path.clone()),
         ("pull request", issue.links.pull_request.clone()),
+        (
+            "artifacts",
+            Some(issue.links.artifact.join(", ")).filter(|a| !a.is_empty()),
+        ),
         ("due", issue.due_date.clone()),
         (
             "blocked by",

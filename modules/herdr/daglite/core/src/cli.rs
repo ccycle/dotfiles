@@ -108,6 +108,17 @@ impl IssueArgs {
                     .map_err(|e| format!("--worktree-path {}: {e}", p.display()))
             })
             .transpose()?;
+        let mut links = self.links;
+        links.artifact = links
+            .artifact
+            .into_iter()
+            .map(|a| match a.contains("://") {
+                true => Ok(a),
+                false => std::fs::canonicalize(&a)
+                    .map(|real| real.to_string_lossy().into_owned())
+                    .map_err(|e| format!("--artifact {a}: {e}")),
+            })
+            .collect::<Result<_, _>>()?;
         Ok(IssuePatch {
             title,
             description: self.description,
@@ -116,7 +127,7 @@ impl IssueArgs {
             worktree_path,
             priority: self.priority,
             due_date: self.due_date,
-            links: self.links,
+            links,
         })
     }
 }

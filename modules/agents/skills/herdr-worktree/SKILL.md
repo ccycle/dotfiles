@@ -48,7 +48,7 @@ The prompt file should:
 - Keep the first `# ` heading at most 64 characters: it becomes the daglite issue title, and `dispatch.sh` refuses a longer one where `daglite` is installed
 - Follow the heading with a one-paragraph problem statement of at most 1024 characters: it becomes the issue description, and `dispatch.sh` refuses a longer one
 - End with a line `Done when:` followed by one `- ` item per checkable completion criterion; `dispatch.sh` registers them as the issue's completion criteria and refuses a prompt without them where `daglite` is installed
-- Do not write sub-issues into the prompt: `dispatch.sh` assigns the issue to the started agent and tells it its issue id, to split its work into sub-issues with `daglite issue add --parent <id>`, and to mark each with `daglite issue start` and `daglite issue close`
+- Do not write sub-issues into the prompt: `dispatch.sh` assigns the issue to the started agent and tells it its issue id, to split its work into sub-issues with `daglite issue add --parent <id>`, to mark each with `daglite issue start` and `daglite issue close`, and to record any output it publishes for review with `daglite issue edit <id> --artifact`
 - Use RELATIVE paths only (never absolute paths, since each worktree has its own
   root directory)
 - Be specific about what the agent should accomplish

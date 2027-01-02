@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS issues (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS issue_artifacts (
+    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    link TEXT NOT NULL,
+    PRIMARY KEY (issue_id, link)
+);
+
 CREATE TABLE IF NOT EXISTS issue_dependencies (
     issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     blocker_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
@@ -258,6 +264,17 @@ fn check_blocker_cycle(tx: &Transaction, issue_id: &str, blocker_id: &str) -> Re
     Ok(())
 }
 
+fn add_artifacts(tx: &Transaction, issue_id: &str, links: &[String]) -> Result<(), String> {
+    for link in links {
+        tx.execute(
+            "INSERT OR IGNORE INTO issue_artifacts (issue_id, link) VALUES (?1, ?2)",
+            params![issue_id, link],
+        )
+        .map_err(sql)?;
+    }
+    Ok(())
+}
+
 fn record_event(
     tx: &Transaction,
     issue_id: Option<&str>,
@@ -406,6 +423,7 @@ impl Store {
                             branch,
                             pull_request: pull_request_url,
                             workspace: workspace_id,
+                            artifact: Vec::new(),
                         },
                         pull_request_status,
                         worktree_present: worktree_present.map(|v| v != 0),
@@ -433,6 +451,22 @@ impl Store {
                 let (issue_id, blocker_id) = row.map_err(sql)?;
                 if let Some(issue) = snap.issues.get_mut(&issue_id) {
                     issue.blocked_by.push(blocker_id);
+                }
+            }
+        }
+
+        {
+            let mut stmt = self
+                .0
+                .prepare("SELECT issue_id, link FROM issue_artifacts ORDER BY rowid")
+                .map_err(sql)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(sql)?;
+            for row in rows {
+                let (issue_id, link) = row.map_err(sql)?;
+                if let Some(issue) = snap.issues.get_mut(&issue_id) {
+                    issue.links.artifact.push(link);
                 }
             }
         }
@@ -763,6 +797,8 @@ impl Store {
             }
         }
 
+        add_artifacts(&tx, &id, &patch.links.artifact)?;
+
         for (idx, check) in checks.iter().enumerate() {
             let pos = (idx + 1) as i64;
             let check_id = format!("{id}#{pos}");
@@ -901,6 +937,7 @@ impl Store {
             )
             .map_err(sql)?;
         }
+        add_artifacts(&tx, issue_id, &patch.links.artifact)?;
         if let Some(blockers) = &patch.blocked_by {
             tx.execute(
                 "DELETE FROM issue_dependencies WHERE issue_id = ?1",
@@ -1036,6 +1073,29 @@ impl Store {
         let event_id = record_event(&tx, Some(issue_id), actor, "issue_resumed", json!({}), &now)?;
         tx.commit().map_err(sql)?;
         Ok(Some(event_id))
+    }
+
+    pub fn comment_issue(
+        &mut self,
+        actor: Actor,
+        issue_id: &str,
+        text: &str,
+    ) -> Result<String, String> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sql)?;
+        ensure_issue_exists(&tx, issue_id)?;
+        let event_id = record_event(
+            &tx,
+            Some(issue_id),
+            actor,
+            "issue_commented",
+            json!({ "text": text }),
+            &now_iso(),
+        )?;
+        tx.commit().map_err(sql)?;
+        Ok(event_id)
     }
 
     pub fn approve_issue(
@@ -1470,6 +1530,79 @@ mod tests {
         assert_eq!(snap.issues.len(), 2);
         assert_eq!(snap.issues[&root].checks.len(), 1);
         assert_eq!(snap.issues[&root].worktree_present, Some(true));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn artifacts_accumulate_comments_are_events_and_sub_issues_reach_the_root_agent() {
+        let (dir, mut store) = temp_store("daglite-artifacts");
+        let links = |artifact: &[&str]| IssuePatch {
+            links: ExternalLinks {
+                artifact: artifact.iter().map(|a| a.to_string()).collect(),
+                ..ExternalLinks::default()
+            },
+            ..IssuePatch::default()
+        };
+        let root = store
+            .create_issue(
+                Actor::Human,
+                Requester::Human,
+                "Review".into(),
+                vec![check("looks right", CheckGate::Human)],
+                links(&["https://example.test/report"]),
+            )
+            .unwrap();
+        let child = store
+            .create_issue(
+                Actor::Agent,
+                Requester::Human,
+                "Step".into(),
+                vec![],
+                IssuePatch {
+                    parent_id: Some(root.clone()),
+                    ..IssuePatch::default()
+                },
+            )
+            .unwrap();
+        store
+            .edit_issue(
+                Actor::Agent,
+                &root,
+                links(&["https://example.test/report", "/tmp/second.html"]),
+            )
+            .unwrap();
+        store
+            .edit_issue(Actor::Agent, &root, IssuePatch::default())
+            .unwrap();
+
+        let snap = store.snapshot().unwrap();
+        assert_eq!(
+            snap.issues[&root].links.artifact,
+            ["https://example.test/report", "/tmp/second.html"]
+        );
+        assert_eq!(snap.agent_pane(&child), None);
+
+        store
+            .observe_runner(&root, "w1:p1", RunnerStatus::Unknown)
+            .unwrap();
+        store
+            .observe_runner(&root, "w1:p2", RunnerStatus::Working)
+            .unwrap();
+        assert_eq!(store.snapshot().unwrap().agent_pane(&child), Some("w1:p2"));
+
+        store
+            .comment_issue(Actor::Human, &child, "tighten the intro")
+            .unwrap();
+        assert!(store.comment_issue(Actor::Human, "nope", "x").is_err());
+        let last = store.latest_event().unwrap().unwrap();
+        assert_eq!(
+            (last.issue_id.as_deref(), last.kind.as_str(), &last.payload),
+            (
+                Some(child.as_str()),
+                "issue_commented",
+                &json!({ "text": "tighten the intro" })
+            )
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -156,6 +156,11 @@ pub struct ExternalLinks {
     pub pull_request: Option<String>,
     #[arg(long, help = "Workspace identifier (e.g. herdr workspace id)")]
     pub workspace: Option<String>,
+    #[arg(
+        long,
+        help = "Review artifact URL or file path; repeat for several. Added to the issue's artifacts"
+    )]
+    pub artifact: Vec<String>,
 }
 
 pub const MAX_TITLE_CHARS: usize = 64;
@@ -319,6 +324,14 @@ fn tree_node(
 }
 
 impl Snapshot {
+    pub fn agent_pane<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        self.root(id)
+            .runners
+            .iter()
+            .find(|(_, r)| r.status != RunnerStatus::Unknown)
+            .map(|(slot, _)| slot.as_str())
+    }
+
     fn root<'a>(&'a self, id: &'a str) -> &'a Issue {
         let issue = &self.issues[id];
         issue
